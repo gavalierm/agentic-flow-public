@@ -29,10 +29,10 @@ import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OW
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine } from '../scripts/results.mjs';
-import { parseReply, PROTOCOL_EXAMPLE } from '../scripts/protocol.mjs';
+import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs';
 import { summaryState, WAITING, DONE } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
-import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
+import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts } from '../scripts/topic-turn.mjs';
 import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
@@ -60,6 +60,9 @@ export const EMPTY_SECTION_REASON = (heading) => `the reply has the heading ${he
 export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
 export const COUNT_REASON = (said, saved, topics) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky ${topics ? `of the held topics ${saved.questions}` : '0 (this thread holds no topic)'}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${topics ? saved.tasks : 0}. The blocks are the content of these sections, so they survive a takeover and a new session: save the handover with the items (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") or write the blocks as saved; ${topics ? 'an item that is answered, done, refused or replaced by another way leaves both' : 'a question or task for the operator needs a held topic (spec 10.1)'} (spec 10.2, 10.3 item 1)`;
+const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
+// Operator 2026-11-28: the fold of the items; the reply carries the counts, and in full only what the operator did not see.
+export const FOLD_REASON = (reply, said, fold) => `the operator folded the items for the operator in this thread, and the reply does not match: before the state line it needs the line "${FOLD_LINE(fold.tasks, fold.questions)}" (the handover of the held topics holds ${fold.questions} question(s) and ${fold.tasks} task(s)) and no block of the items the operator already saw; in full, numbered under its heading, goes only an item they did not see yet: ${fold.newQuestions.length} under **Otázky na operátora:**${fold.newQuestions.length ? ` (${quoted(fold.newQuestions)})` : ''}, ${fold.newTasks.length} under **Úlohy pre operátora:**${fold.newTasks.length ? ` (${quoted(fold.newTasks)})` : ''}. The reply has ${reply.fold ? `the line "${FOLD_LINE(reply.fold.tasks, reply.fold.questions)}"` : 'no such line'} and blocks with ${said.questions} question(s) and ${said.tasks} task(s). An item you added or removed goes into the handover first (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") (P-061, spec 10.3 item 1)`;
 const factsText = (facts, alarms) => [
   ...facts.map(({ topic, facts: f }) => `topic ${topic.id}: ${f.next.length} next step(s), ${f.questions ?? 0} open question(s), ${f.tasks ?? 0} task(s) for the operator${f.alarms.length ? `, alarm ${f.alarms.map((a) => a.kind).join('+')}` : ''}`),
   ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
@@ -82,7 +85,7 @@ export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 const count = (items) => (Array.isArray(items) ? items.length : 0);
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false, fold = null }) {
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   if (!reply.state) return NO_STATE_REASON;
@@ -96,7 +99,10 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
   const saved = { questions: facts.reduce((n, f) => n + f.facts.questions, 0), tasks: facts.reduce((n, f) => n + f.facts.tasks, 0) };
   const said = { questions: count(reply.questions), tasks: count(reply.tasks) };
-  if (said.questions !== saved.questions || said.tasks !== saved.tasks) return COUNT_REASON(said, saved, facts.length > 0);
+  // Folded (and an item exists): the line with the counts of the handover, and blocks only with the items not seen yet.
+  if (fold && saved.questions + saved.tasks > 0) {
+    if (reply.fold?.questions !== saved.questions || reply.fold?.tasks !== saved.tasks || said.questions !== fold.newQuestions.length || said.tasks !== fold.newTasks.length) return FOLD_REASON(reply, said, fold);
+  } else if (said.questions !== saved.questions || said.tasks !== saved.tasks) return COUNT_REASON(said, saved, facts.length > 0);
   if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
   const asks = facts.some((f) => f.facts.questions > 0 && !isDiscussionMode(f.topic));
   // A turn that goes on with a next step needs no dialog: it would hold the continuation (the question stays in the reply).
@@ -197,7 +203,8 @@ export async function run(input) {
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
   const qKey = questionsKey(facts);
   const seen = !!qKey && before.questions_seen === qKey;
-  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true }) : null;
+  const fold = foldFacts(before.items_fold, work);
+  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
@@ -205,6 +212,9 @@ export async function run(input) {
     return { decision: 'block', reason: `${violation}\n${FINAL_REPLY}` };
   }
   if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
+  // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too; the reply
+  // of a bell turn is not counted as seen, its new items stay in full until the operator's next turn. Only a checked reply counts.
+  if (fold && turnSource === 'operator' && typeof msg === 'string' && !input.stop_hook_active && (fold.newQuestions.length || fold.newTasks.length || before.items_fold.length !== fold.questions + fold.tasks)) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(work) });
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.

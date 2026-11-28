@@ -11,6 +11,7 @@ import { turnAlarms, turnFields } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
 import { threadTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
+import { FOLD_LINE } from './protocol.mjs';
 
 /**
  * Plan O2: the continuation goes to the mail with resume_at (end of the turn + this), so the mail rings it also with the same
@@ -71,8 +72,36 @@ export function operatorItemsLine(topics) {
   const open = topics.map((t) => ({ id: t.id, questions: (handoverQuestions(t.handover) || []).length, tasks: handoverTasks(t.handover) || [] })).filter((t) => t.questions + t.tasks.length > 0);
   if (!open.length) return null;
   const tasks = (t) => (t.tasks.length ? ` (${t.tasks.map((s) => `"${String(s).slice(0, 160)}"`).join(', ')})` : '');
-  return `${open.map((t) => `the handover of topic ${t.id} holds ${t.questions} open question(s) and ${t.tasks.length} task(s) for the operator${tasks(t)}`).join(', ')}: an item this message answers, reports done, refuses or replaces by another way leaves the handover in this turn (save.mjs handover <topic> --questions "<the rest>" --tasks "<the rest>"; "" empties a section); so does a task whose result you can read yourself (a device, a file, a service): compare it with what you read in this turn, read that state when your work reaches the system, and drop the task or its done part without the operator's report; a task the operator refuses is not given again, do the work the way the message says (P-058)`;
+  // Only with a task: a turn with questions alone keeps the short line (the line stays in the context of every operator turn).
+  const own = open.some((t) => t.tasks.length) ? ` so does a task whose result you can read yourself (a device, a file, a service): compare it with what you read in this turn, read that state when your work reaches the system, and drop the task or its done part without the operator's report;` : '';
+  return `${open.map((t) => `the handover of topic ${t.id} holds ${t.questions} open question(s) and ${t.tasks.length} task(s) for the operator${tasks(t)}`).join(', ')}: an item this message answers, reports done, refuses or replaces by another way leaves the handover in this turn (save.mjs handover <topic> --questions "<the rest>" --tasks "<the rest>"; "" empties a section);${own} a task the operator refuses is not given again, do the work the way the message says (P-058)`;
 }
+
+/**
+ * Fold of the items for the operator (operator 2026-11-28: in a long discussion the two blocks grew in every reply and
+ * the answer got lost). The thread state `items_fold` holds the keys of the items the operator saw in full; an array
+ * (also empty) means the fold is on. While it is on, a reply carries the line FOLD_LINE with the counts of the handover
+ * instead of the blocks; an item whose key is not in the list is new and goes once in full under its heading, so a
+ * question added under the fold is never hidden. An item whose text changes in the handover is new again.
+ */
+const itemKey = (id, kind, text) => `${id}\u0000${kind}\u0000${String(text).trim()}`;
+/** Keys of the items for the operator of the topics (questions `q`, tasks `t`). */
+export const itemKeys = (topics) => topics.flatMap((t) => [...(handoverQuestions(t.handover) || []).map((s) => itemKey(t.id, 'q', s)), ...(handoverTasks(t.handover) || []).map((s) => itemKey(t.id, 't', s))]);
+/** The fold of the thread over its topics: null when off, else the counts and the new items ({ questions, tasks, newQuestions, newTasks }). */
+export function foldFacts(shown, topics) {
+  if (!Array.isArray(shown)) return null;
+  const seen = new Set(shown);
+  const items = (read, kind) => topics.flatMap((t) => (read(t.handover) || []).map((s) => ({ text: String(s).trim(), fresh: !seen.has(itemKey(t.id, kind, s)) })));
+  const q = items(handoverQuestions, 'q');
+  const t = items(handoverTasks, 't');
+  return { questions: q.length, tasks: t.length, newQuestions: q.filter((i) => i.fresh).map((i) => i.text), newTasks: t.filter((i) => i.fresh).map((i) => i.text) };
+}
+/** The line of every turn while the fold is on and the handover holds an item: the agent writes the folded form at once. */
+export const foldTurnLine = (f) => (f && f.questions + f.tasks > 0
+  ? `items folded by the operator: instead of the blocks **Otázky na operátora:** and **Úlohy pre operátora:** write the line "${FOLD_LINE(f.tasks, f.questions)}" (handover counts at the end of the turn) before the state line; only an item the operator did not see yet${f.newQuestions.length + f.newTasks.length ? ` (now ${f.newQuestions.length} question(s), ${f.newTasks.length} task(s))` : ''} goes once in full under its heading`
+  : null);
+export const FOLD_ON_LINE = 'the operator folds the items for the operator in this thread (until they ask to show them again): confirm it in one sentence';
+export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: from this reply on write the full blocks **Otázky na operátora:** and **Úlohy pre operátora:** again, no line with counts';
 
 /** The open questions of the held topics as one key: the operator saw them (their turn or a dialog) when it is unchanged. */
 export const questionsKey = (facts) => facts.flatMap((f) => (f.facts.questionItems || []).map((q) => `${f.topic.id}\u0000${String(q).trim()}`)).sort().join('\u0001');

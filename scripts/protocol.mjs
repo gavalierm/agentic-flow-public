@@ -23,6 +23,18 @@ function waitTarget(rest) {
 
 export const QUESTIONS_MARK = '**Otázky na operátora:**';
 export const TASKS_MARK = '**Úlohy pre operátora:**';
+/** The line that stands for both blocks while the operator has them folded (operator 2026-11-28): only the counts. */
+export const FOLD_LINE = (tasks, questions) => `Úlohy: (${tasks}), Otázky: (${questions})`;
+const FOLD_PART = '[*_]*(Úlohy|Ulohy|Otázky|Otazky)[*_]*[ \\t]*:[*_]*[ \\t]*\\((\\d+)\\)';
+const FOLD_RE = new RegExp(`(^|\\n)[ \\t>]*${FOLD_PART}[ \\t]*,[ \\t]*${FOLD_PART}[ \\t]*(?=\\n|$)`, 'iu');
+/** The fold line of a reply: { tasks, questions } (either order), or null. */
+function foldLine(body) {
+  const m = FOLD_RE.exec(body);
+  if (!m) return null;
+  const isTasks = (w) => /^[uú]/i.test(w);
+  if (isTasks(m[2]) === isTasks(m[4])) return null;
+  return isTasks(m[2]) ? { tasks: Number(m[3]), questions: Number(m[5]) } : { tasks: Number(m[5]), questions: Number(m[3]) };
+}
 const QUESTIONS_BLOCK = /(^|\n)[ \t]*[*_]*(?:Otázky|Otazky|Otázka|Otazka)[ \t]+na[ \t]+(?:operátora|operatora)[*_]*[ \t]*:[*_]*[ \t]*/iu;
 const TASKS_BLOCK = /(^|\n)[ \t]*[*_]*(?:Úlohy|Ulohy|Úloha|Uloha)[ \t]+pre[ \t]+(?:operátora|operatora)[*_]*[ \t]*:[*_]*[ \t]*/iu;
 // The single heading before the split (P-061 until 2026-11-11); "Pre teba" is the marker before v0.9.43. Both still parse.
@@ -91,10 +103,11 @@ function handoverSection(before) {
  * mark when it has one, or null; for `čakám`
  * what it waits for (`waitFor`, null when the line does not say it). Only `čakám` may carry text after the word. `handover`:
  * an old Handover section before the state line, else null (tolerated, never required); `onlyProtocol`: nothing but the
- * state line (and such a section) in the reply.
+ * state line (and such a section, and the fold line) in the reply; `fold`: the counts of the fold line
+ * `Úlohy: (N), Otázky: (N)`, or null.
  */
 export function parseReply(text) {
-  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null };
+  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, fold: null };
   if (typeof text !== 'string' || !text.trim()) return out;
   const lines = text.replace(/\s+$/, '').split('\n');
   const last = lines[lines.length - 1].replace(/[*_`>]/g, '').trim();
@@ -112,9 +125,11 @@ export function parseReply(text) {
   const before = lines.slice(0, -1);
   const { section, start } = m ? handoverSection(before) : { section: null, start: before.length };
   if (section) out.handover = section;
-  out.onlyProtocol = !!m && !before.slice(0, start).join('').trim();
   const body = before.slice(0, start).join('\n');
   const prose = body.replace(/```[\s\S]*?```/g, '');
+  out.fold = foldLine(prose);
+  // The fold line is skeleton, not an answer: a reply of that line and the state line hides the result like the state line alone.
+  out.onlyProtocol = !!m && !(out.fold ? body.replace(FOLD_RE, '$1') : body).trim();
   const numbering = {};
   out.questions = blockItems(prose, QUESTIONS_BLOCK, numbering);
   out.tasks = blockItems(prose, TASKS_BLOCK, numbering);
