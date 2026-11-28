@@ -10,12 +10,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { topicDir } from './topic.mjs';
 import { layoutOf } from './layout.mjs';
+import { transcriptTail } from './bypass.mjs';
+import { readThreadState, patchThreadState, threadStateFile } from './config.mjs';
+import { toPosix } from './util.mjs';
 
 export const NUDGE_RATIO = 0.8;
 /** The large context window (1M): a context over the policy window runs on it, auto-compaction did not come at the policy
  * window (a project 2026-11-18: "~223k of 200k", later 468k, the line repeated for tens of turns). */
 export const LARGE_WINDOW = 1_000_000;
+// PostToolUse reads the tail at every tool call until the nudge: 1 MB, not the 2 MB of the turn readers (P-079).
 const TAIL_BYTES = 1024 * 1024;
+
+/** The auto-compact window of the policy (P-026): the adapters write it into the settings of the harness. */
+export function policyWindow(policy) {
+  return policy?.compaction?.auto_compact_window_tokens ?? 200000;
+}
+
+/**
+ * The window this session really runs with. The program that starts Claude Code can set its own over the project
+ * settings (T3 Code: the provider option autoCompactWindow, passed with --settings and the env below): with 500000 there
+ * 24 of 27 auto-compactions came at ~467k, the nudge for the policy window came at 160k, ~300k tokens before the
+ * compaction, and 40 % of the calls ran over the policy window (166 sessions, 2026-11-28). The env counts, then the policy.
+ */
+export function sessionWindow(policy, env = process.env) {
+  const real = Number(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
+  return real > 0 ? real : policyWindow(policy);
+}
 
 /** The summary as a state (Claude Code PreCompact stdout, Codex compact_prompt). No line limit: a terse summary lost the work. */
 export const COMPACT_PROMPT = [
@@ -58,16 +78,8 @@ export function compactInstructions({ held = [], brainDir = null, now = Date.now
  * (measured 2026-11-22: 77.9k for a context of 39k): the last request of the main model (`usage.iterations`) is the context.
  */
 export function contextTokens(transcriptPath) {
-  if (!transcriptPath) return null;
-  let text = '';
-  try {
-    const size = fs.statSync(transcriptPath).size;
-    const len = Math.min(size, TAIL_BYTES);
-    const buf = Buffer.alloc(len);
-    const fd = fs.openSync(transcriptPath, 'r');
-    try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
-    text = buf.toString('utf8');
-  } catch { return null; }
+  const text = transcriptTail(transcriptPath, TAIL_BYTES);
+  if (!text) return null;
   const lines = text.split('\n');
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const l = lines[i];
@@ -97,6 +109,81 @@ export function compactNudge({ tokens, window, state = {}, held = [], ratio = NU
     line: `context: ~${k(tokens)} of ${k(window)} tokens, auto-compaction comes at ${k(window)}: save the handover of topic ${id} now, while the whole context is here (save.mjs handover ${id} with all six sections: the task verbatim with the operator's standing instructions, Hotové with the facts that verify it, the exact Ďalší krok); then go on with the work (P-026)`,
     patch: { compact_nudged: true },
   };
+}
+
+// Operator messages across a compaction (operator 2026-11-28: a detail that is important and did not reach the handover
+// must not be lost). Measured on 68 compactions of 14 days: the summary held 80 % of 782 operator messages word for word,
+// 55 % of the ones over 200 chars. So the messages do not depend on the summary: the prompt hook keeps them in the thread
+// state, and the first hook after a compaction puts into the context the ones the summary does not hold word for word.
+/** Chars of operator messages the thread state keeps for one context (the oldest fall off). */
+export const OPERATOR_LOG_CHARS = 40000;
+/** Chars of one line of kept messages: under the 10 000 chars the harness keeps of one hook output. */
+export const KEPT_CHARS = 8000;
+
+/** State patch: the operator's message joins `operator_log` ([{ at, text }]). */
+export function operatorLog(cur, text, at) {
+  const log = [...(Array.isArray(cur?.operator_log) ? cur.operator_log : []), { at, text: String(text).slice(0, 20000) }];
+  let size = log.reduce((n, m) => n + m.text.length, 0);
+  while (log.length > 1 && size > OPERATOR_LOG_CHARS) size -= log.shift().text.length;
+  return { operator_log: log };
+}
+
+const flat = (s) => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The text of the last compaction summary in the transcript tail written at or after `since` (ISO), or null. */
+export function compactSummary(transcriptPath, since = null) {
+  const lines = (transcriptTail(transcriptPath, TAIL_BYTES) || '').split('\n');
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (!lines[i].includes('"isCompactSummary"')) continue;
+    let d;
+    try { d = JSON.parse(lines[i]); } catch { continue; }
+    if (!d.isCompactSummary || (since && d.timestamp && d.timestamp < since)) continue;
+    const c = d.message?.content;
+    return typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => x?.text || '').join('\n') : '';
+  }
+  return null;
+}
+
+/**
+ * After a compaction (thread state `compact_keep_pending`, set by PreCompact): the operator messages of the compacted
+ * context that the summary does not hold word for word, verbatim, oldest first. Returns { line, patch } once the summary
+ * is in the transcript (line null when it holds every message), null while it is not there yet. The messages over
+ * KEPT_CHARS stay in the thread state (`operator_kept`) and the line names the file.
+ */
+export function keptMessages({ state = {}, transcriptPath, stateFile = null }) {
+  if (!state.compact_keep_pending) return null;
+  const summary = compactSummary(transcriptPath, state.compacted_at || null);
+  if (summary === null) return null;
+  const log = Array.isArray(state.operator_log) ? state.operator_log : [];
+  const before = log.filter((m) => !state.compacted_at || m.at <= state.compacted_at);
+  const text = flat(summary);
+  const lost = before.filter((m) => flat(m.text) && !text.includes(flat(m.text)));
+  const patch = { compact_keep_pending: false, operator_log: log.filter((m) => !before.includes(m)), operator_kept: null };
+  if (!lost.length) return { line: null, patch };
+  const shown = [];
+  let size = 0;
+  for (const m of [...lost].reverse()) {
+    if (shown.length && size + m.text.length > KEPT_CHARS) break;
+    shown.unshift(m); size += m.text.length;
+  }
+  const rest = lost.length - shown.length;
+  const head = `compaction: the summary does not hold ${lost.length} of ${before.length} operator message(s) of the compacted context word for word; ${rest ? `the newest ${shown.length} follow` : 'they follow'} verbatim, oldest first${rest ? `; the ${rest} older one(s) are in ${stateFile || 'the thread state'} under operator_kept` : ''}:`;
+  return { line: [head, ...shown.map((m) => `[operator ${m.at}] ${m.text}`)].join('\n'), patch: rest ? { ...patch, operator_kept: lost.slice(0, rest) } : patch };
+}
+
+/**
+ * The line of keptMessages for a hook of the main thread (PostToolUse and UserPromptSubmit: the first one after the
+ * compaction gives it, so a turn that starts right after an idle compaction has the messages at once). Null otherwise.
+ * `state`: the thread state the caller has already read (PostToolUse runs at every tool call, P-079).
+ */
+export function keptLine(ctx, input, state = null) {
+  if (input.agent_id || input.agent_type || !ctx.brainDir || !ctx.thread) return null;
+  state ||= readThreadState(ctx.brainDir, ctx.thread);
+  if (!state.compact_keep_pending) return null;
+  const r = keptMessages({ state, transcriptPath: input.transcript_path, stateFile: toPosix(threadStateFile(ctx.brainDir, ctx.thread)) });
+  if (!r) return null;
+  patchThreadState(ctx.brainDir, ctx.thread, r.patch);
+  return r.line;
 }
 
 /** After a compaction: the age of the handover against the compaction, so the newer of the two counts (P-026). */

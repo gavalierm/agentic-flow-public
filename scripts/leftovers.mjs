@@ -11,7 +11,7 @@
 // untracked junk goes).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git } from './util.mjs';
+import { git, toPosix } from './util.mjs';
 import { layoutFor, ROLE_BRAIN, ROLE_REPO } from './layout.mjs';
 
 /** Folders and files that are generated, never work (operator 2026-11-16: "materialy which held only pycache"). */
@@ -41,7 +41,6 @@ export function human(bytes) {
 /** "2083 file(s), 317 MB". */
 export const sizeText = (s) => `${s.files} file(s), ${human(s.bytes)}`;
 
-const posix = (p) => String(p).split(path.sep).join('/');
 const ROLE = (role) => (role === ROLE_REPO || role === 'project' ? ROLE_REPO : ROLE_BRAIN);
 
 /**
@@ -214,7 +213,7 @@ export function tmpFiles(abs, { keep = [], base = abs } = {}) {
       try {
         const st = fs.lstatSync(p);
         if (skip.has(a)) kept += diskBytes(st, keptSeen);
-        else files.push({ path: posix(path.relative(base, p)), bytes: diskBytes(st, seen) });
+        else files.push({ path: toPosix(path.relative(base, p)), bytes: diskBytes(st, seen) });
       } catch { /* gone */ }
     }
   };

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PLUGIN_ROOT, readJson } from './util.mjs';
+import { PLUGIN_ROOT, readJson, escapeRe } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { readSkills } from './records.mjs';
 import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix } from './skills-sync.mjs';
@@ -240,7 +240,7 @@ export function checkProject(ctx, only = null) {
  * path through another skill's folder (`<other-skill>/<base>`, the script moved there) does not (a project 2026-11-18).
  */
 export function namesOwnScript(text, base, skillName) {
-  const esc = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = escapeRe(base);
   for (const m of String(text).matchAll(new RegExp(`(?:([\\w.-]+)/)?${esc}(?![\\w.-])`, 'g'))) {
     if (m.index > 0 && /[\w.-]/.test(text[m.index - 1]) && !m[1]) continue; // part of a longer name
     if (!m[1] || m[1] === skillName) return true;

@@ -23,7 +23,7 @@ import { recordPublish } from '../scripts/artifacts.mjs';
 import { shownFile, tmpOwner, syncResults, savedLine } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
-import { contextTokens, compactNudge } from '../scripts/compact.mjs';
+import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
 
 export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message; once per read step)', principles: ['P-001', 'P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
 
@@ -158,12 +158,13 @@ export function readBudget(ctx, input) {
 export function compactLine(ctx, input) {
   if (input.agent_id || input.agent_type || !ctx.brainDir || !ctx.thread) return null;
   const state = readThreadState(ctx.brainDir, ctx.thread);
-  if (state.compact_nudged) return null;
-  const window = ctx.policy?.compaction?.auto_compact_window_tokens ?? 200000;
-  const r = compactNudge({ tokens: contextTokens(input.transcript_path), window, state, held: heldTopics(ctx.brainDir, ctx.thread) });
-  if (!r) return null;
+  // after a compaction: the operator messages its summary does not hold (the same state read, P-079)
+  const kept = keptLine(ctx, input, state);
+  if (state.compact_nudged) return kept;
+  const r = compactNudge({ tokens: contextTokens(input.transcript_path), window: sessionWindow(ctx.policy), state, held: heldTopics(ctx.brainDir, ctx.thread) });
+  if (!r) return kept;
   patchThreadState(ctx.brainDir, ctx.thread, r.patch);
-  return r.line;
+  return [r.line, kept].filter(Boolean).join('\n');
 }
 
 /** Files the finished tool call changed (file tools, shell targets and in-place edits). */

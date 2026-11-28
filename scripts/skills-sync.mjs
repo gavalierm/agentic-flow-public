@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { PLUGIN_ROOT, copyDir, readJson, writeJson, readText, writeText } from './util.mjs';
+import { PLUGIN_ROOT, copyDir, readJson, writeJson, readText, writeText, escapeRe } from './util.mjs';
 import { withLock } from './lock.mjs';
 import { dataPath, dataRel } from './layout.mjs';
 import { resolveBrain } from './config.mjs';
@@ -97,7 +97,6 @@ export function deployedSkillName(projectDir, name) {
   return personaSkillPrefix(projectDir) + name;
 }
 
-const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * Paths to an own skill folder of the persona (D-0065): .claude/skills/<name> or .agents/skills/<name> whose segment before
  * .claude is the persona repo folder (any root: literal, $H, $HOME, ~), or that is relative (starts the path token, also

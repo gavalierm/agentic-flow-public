@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isInside, localTime } from './util.mjs';
+import { isInside, localTime, escapeRe } from './util.mjs';
 import { LAYOUT, dataPath, dataRel, dataLayoutVersion, layoutFor, layoutOf, workDirFor, workLabel, topicHome, topicWorkLabel, separateProject, hasData, hasScratch } from './layout.mjs';
 
 // Layout 1; a message names the folder of the repository it is about (materialyDir(root)).
@@ -282,13 +282,12 @@ export function resultEntry({ at, agent, task, result }) {
   return `\n## ${at} ${agent}${task ? ` – ${task.replace(/\s+/g, ' ')}` : ''}\n\n${String(result || '').trim()}\n`;
 }
 
-const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Work file paths in a text, by layout (memoized): layout 1 `scratch/...`, layout 2 `temy/<topic>/tmp/...`.
 const SCRATCH_REFS = new Map();
 function scratchRef(version) {
   if (!SCRATCH_REFS.has(version)) {
     const L = layoutFor(version);
-    const dir = L.scratch !== null ? esc(L.scratch) : `${esc(L.topics)}\\/[^/\\s\`'")]+\\/${esc(L.topicTmp)}`;
+    const dir = L.scratch !== null ? escapeRe(L.scratch) : `${escapeRe(L.topics)}\\/[^/\\s\`'")]+\\/${escapeRe(L.topicTmp)}`;
     SCRATCH_REFS.set(version, new RegExp(`(?:^|[\\s\`'"(])((?:\\/[^\\s\`'")]+\\/)?${dir}\\/[^\\s\`'"),;]+)`, 'g'));
   }
   return SCRATCH_REFS.get(version);

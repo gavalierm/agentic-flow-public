@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { hasDiacritics } from './keys.mjs';
+import { escapeRe } from './util.mjs';
 import { layoutFor, ROLE_BRAIN } from './layout.mjs';
 
 // P-011 (flow v2 kap. 9): six sections. Ďalší krok, Otvorené otázky and Úlohy pre operátora are lists of items, the facts
@@ -231,14 +232,13 @@ export function checkExceptions(text, file, immutable = []) {
 // Brain paths of the checks below, from the map (layout.mjs) of one layout version (memoized); a check has the relative
 // path only, no brain root, so the caller names the version of the brain (default 1) and the role of the repo (the
 // knowledge of a project repo in layout 3 is in .brain/, scripts/repo-knowledge.mjs).
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const AGENTIC_OWNER = 'agentic';
 const CHECKS = new Map();
 function checksFor(version = 1, role = ROLE_BRAIN) {
   const key = `${version}/${role}`;
   if (CHECKS.has(key)) return CHECKS.get(key);
   const map = layoutFor(version, role);
-  const L = Object.fromEntries(['local', 'topics', 'handover', 'skills', 'exceptions', 'memory', 'decisions'].map((n) => [n, esc(map[n])]));
+  const L = Object.fromEntries(['local', 'topics', 'handover', 'skills', 'exceptions', 'memory', 'decisions'].map((n) => [n, escapeRe(map[n])]));
   const c = {
     map,
     HANDOVER_PATH: new RegExp(`^${L.topics}/[^/]+/${L.handover}$`),

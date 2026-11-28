@@ -18,6 +18,7 @@ import { dataRel, workIgnoreLine } from '../scripts/layout.mjs';
 import { ensureSecretsDir } from '../scripts/secrets.mjs';
 import { workDir } from '../scripts/topic-files.mjs';
 import { threadId } from '../scripts/config.mjs';
+import { policyWindow } from '../scripts/compact.mjs';
 
 export const MANAGED_KEYS = ['enabledPlugins', 'autoMemoryEnabled', 'autoCompactWindow', 'permissions'];
 
@@ -38,7 +39,7 @@ export function claudeSettings(policy, brainRel, channel = 'stable') {
   return {
     enabledPlugins: enabledPluginsFor(channel),
     autoMemoryEnabled: policy.harness?.native_memory === true,
-    autoCompactWindow: policy.compaction?.auto_compact_window_tokens ?? 200000,
+    autoCompactWindow: policyWindow(policy),
     permissions: { ask },
   };
 }

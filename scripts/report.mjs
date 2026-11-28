@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { DEFAULT_TOKEN_FILE, DEFAULT_API_URL, gh } from './github.mjs';
 import { recordIssue } from './issue-watch.mjs';
 import { commsSettings, runClient, mailClientHas, MAIL_ONCE_VERSION, parseAddress, formatAddress, addressArgs, ambiguousLine, markMaintainerMail, MAIL_FIX } from './comms.mjs';
-import { PLUGIN_ROOT, toPosix, writeJson } from './util.mjs';
+import { PLUGIN_ROOT, toPosix, writeJson, escapeRe } from './util.mjs';
 import { withLock } from './lock.mjs';
 import { channelOf } from './config.mjs';
 import { parseFrontmatter, asList } from './frontmatter.mjs';
@@ -59,7 +59,7 @@ export function peopleNames(brainDir) {
 /** A name with its Slovak and Czech case endings ("Štepán", "Štepánovi"; "Hana", "Hany"). */
 function nameRe(name) {
   const stem = name.length >= 4 && /[aeiouyáéíóúý]$/iu.test(name) ? name.slice(0, -1) : name;
-  return new RegExp(`(?<!\\p{L})${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\p{L}*`, 'gu');
+  return new RegExp(`(?<!\\p{L})${escapeRe(stem)}\\p{L}*`, 'gu');
 }
 
 /**
@@ -82,7 +82,7 @@ export function scrub(text, ctx = {}, env = process.env) {
   if (home) { swap(toPosix(home), '~'); swap(home, '~'); }
   // Bare project and brain names, longest first (`shop-brain` before `shop`).
   const names = [ctx.projectDir, ctx.brainDir].filter(Boolean).map((d) => path.basename(d)).filter((n) => n.length > 3).sort((a, b) => b.length - a.length);
-  for (const name of names) s = s.replace(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), '<project>');
+  for (const name of names) s = s.replace(new RegExp(`\\b${escapeRe(name)}\\b`, 'g'), '<project>');
   for (const name of peopleNames(ctx.brainDir).sort((a, b) => b.length - a.length)) s = s.replace(nameRe(name), '<person>');
   s = s.split(B).join('<brain>').split(P).join('<project>');
   s = s

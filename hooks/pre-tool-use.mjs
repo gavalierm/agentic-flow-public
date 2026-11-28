@@ -7,7 +7,7 @@ import path from 'node:path';
 import { missingTaskPaths } from '../scripts/waker.mjs';
 import { readHookInput, emit, permissionOutput, contextOutput, isMain } from '../scripts/hooks-io.mjs';
 import { dialogAnsweredInTurn, loadContext, loadPolicy, allowOutside, machineRoot, mainCheckout, markerAbove, DOMAIN_MARKER, WORKTREES_DIR, servicesDir, readThreadState, updateThreadState, patchThreadState, personaWritable, brainWritable, personaWritableDirs, brainEntries, SCRATCH_DIR, resolveBrain, threadStateFile } from '../scripts/config.mjs';
-import { git, isInside, toPosix, PLUGIN_ROOT, machineConfigDir, realPathLoose } from '../scripts/util.mjs';
+import { git, isInside, toPosix, PLUGIN_ROOT, machineConfigDir, realPathLoose, escapeRe } from '../scripts/util.mjs';
 import { readDrift } from '../scripts/drift.mjs';
 import { parse, programIndex } from '../scripts/shell-parse.mjs';
 import { findRelatesTo } from '../scripts/find.mjs';
@@ -181,8 +181,7 @@ export function historyOperation(normalized, asks, except = []) {
   // The options of git itself stand before the subcommand: `git -C <dir> reset --hard` is `git reset --hard` (it passed
   // without the operator, broad test 2026-11-23).
   normalized = String(normalized).replace(/\bgit((?:\s+(?:-[Cc]|--git-dir|--work-tree)(?:\s+|=)\S+)+)(?=\s)/g, 'git');
-  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const hit = (a) => new RegExp(`(^|[\\s;&|("'])${esc(a)}(?=\\s|$|[;&|)"'])`).test(normalized);
+  const hit = (a) => new RegExp(`(^|[\\s;&|("'])${escapeRe(a)}(?=\\s|$|[;&|)"'])`).test(normalized);
   // `git clean -nd`, `-ndx`, `-dn`: a dry run in a flag cluster lists files and removes nothing (the listed `git clean -n` is only the bare flag).
   const dryRunOnly = (a) => a === 'git clean' && [...normalized.matchAll(/(?:^|[\s;&|("'])git clean((?:\s+-[^\s;&|)"']+)*)/g)]
     .every((m) => m[1].split(/\s+/).some((f) => f === '--dry-run' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(f)));
@@ -273,8 +272,7 @@ export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchor
   const op = historyOperation(text, policy?.harness?.ask_commands || [], policy?.harness?.ask_commands_except || []);
   const words = [];
   if (op) {
-    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    for (const m of text.matchAll(new RegExp(`(?:^|[\\s;&|("'])${esc(op)}((?:\\s+[^\\s;&|)]+)*)`, 'g'))) {
+    for (const m of text.matchAll(new RegExp(`(?:^|[\\s;&|("'])${escapeRe(op)}((?:\\s+[^\\s;&|)]+)*)`, 'g'))) {
       for (const w of m[1].trim().split(/\s+/)) {
         const v = w.replace(/^['"]+|['"]+$/g, '');
         if (v && !v.startsWith('-') && !/^[<>]/.test(v)) words.push(v);
@@ -306,7 +304,7 @@ export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchor
 /** The text names the target: a path as namesPath (absolute, relative or its file name), another word as a whole word. */
 export function namesTarget(text, target, cwd = process.cwd()) {
   if (path.isAbsolute(target)) return namesPath(text, target, cwd);
-  const esc = String(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = escapeRe(target);
   return new RegExp(`(^|[^\\w./-])${esc}($|[^\\w/-])`, 'i').test(toPosix(text));
 }
 
@@ -1424,7 +1422,6 @@ export function sharedCheckoutGit(ctx, command, cwd) {
   return null;
 }
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const realOr = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
 const samePath = (a, b) => toPosix(realOr(path.resolve(gitBashPath(String(a))))) === toPosix(realOr(path.resolve(gitBashPath(String(b)))));
 
@@ -1605,7 +1602,7 @@ export function dialogMarks(toolInput, operatorText = '', topicIds = []) {
   const add = (kind, raw) => { const m = raw.replace(/[.,;:!?]+$/, ''); if (!String(operatorText).includes(m) && !found.some((f) => f.mark === m)) found.push({ kind, mark: m }); };
   for (const [kind, re] of MARKS) text = text.replace(re, (m) => { add(kind, m); return ' '; });
   for (const id of topicIds) {
-    const re = new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+    const re = new RegExp(`(?<![\\w-])${escapeRe(id)}(?![\\w-])`);
     if (re.test(text)) add('topic ID', id);
   }
   return found;

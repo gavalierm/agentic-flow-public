@@ -25,7 +25,7 @@
 // unless the message was the supervisor's instruction (plan O7: done within the mandate, spec 5.2).
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix } from '../scripts/util.mjs';
+import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe } from '../scripts/util.mjs';
 import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv } from '../scripts/config.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
@@ -371,7 +371,7 @@ function previousHolders(ctx, id, holder = {}) {
   if (holder?.took_over_from) found.push(String(holder.took_over_from).split(' on ')[0]);
   const log = git(['log', '--reverse', '--format=%s', '--', topicRel(ctx.brainDir, id, 'holderFile')], { cwd: ctx.brainDir });
   let current = null;
-  const claim = new RegExp(`^topic claim ${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} by (\\S+)( \\(force)?`);
+  const claim = new RegExp(`^topic claim ${escapeRe(id)} by (\\S+)( \\(force)?`);
   for (const line of log.ok ? log.stdout.split('\n') : []) {
     const m = claim.exec(line);
     if (!m) continue;

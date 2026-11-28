@@ -1,7 +1,7 @@
 // Single writer for the brain repository (P-040, P-037, P-025, P-013).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT } from './util.mjs';
+import { git, gitRetry, gitRemote, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, readThreadState } from './config.mjs';
 import { rightsChanges, rightsRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
@@ -177,7 +177,6 @@ export function withLock(lock, fn, busy = 'busy') {
 }
 
 /** Regex source of a literal path part (the map in layout.mjs), for the brain path patterns below. */
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * Brain path patterns of one layout version (memoized). Layout 1: holder.json beside topic.json; layout 2: one .tema.json
  * is the topic file and carries the holder, so there is no separate holder file pattern (holderFile null).
@@ -186,17 +185,17 @@ const PATTERNS = new Map();
 export function patternsFor(version = 1) {
   if (PATTERNS.has(version)) return PATTERNS.get(version);
   const L = layoutFor(version);
-  const topics = esc(L.topics);
-  const logs = esc(L.logs);
-  const holderFile = L.holderFile === L.topicFile ? null : new RegExp(`^${topics}/([^/]+)/${esc(L.holderFile)}$`);
+  const topics = escapeRe(L.topics);
+  const logs = escapeRe(L.logs);
+  const holderFile = L.holderFile === L.topicFile ? null : new RegExp(`^${topics}/([^/]+)/${escapeRe(L.holderFile)}$`);
   const p = {
     oneFile: !holderFile,
     topics: L.topics,
     archive: L.topicArchive,
     topicPath: new RegExp(`^${topics}/([^/]+)/(.+)$`),
     holderFile,
-    handoverFile: new RegExp(`^${topics}/([^/]+)/${esc(L.handover)}$`),
-    topicFile: new RegExp(`^${topics}/([^/]+)/${esc(L.topicFile)}$`),
+    handoverFile: new RegExp(`^${topics}/([^/]+)/${escapeRe(L.handover)}$`),
+    topicFile: new RegExp(`^${topics}/([^/]+)/${escapeRe(L.topicFile)}$`),
     // Files that may change on both sides without being a disagreement (P-037, P-030).
     syncExceptions: [holderFile, new RegExp(`^${logs}/[^/]+\\.log$`), new RegExp(`^${logs}/[^/]+/[^/]+\\.log$`)].filter(Boolean),
   };

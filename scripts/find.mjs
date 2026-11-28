@@ -4,7 +4,7 @@
 import { allRecords, readDecisions, normalizedNames } from './records.mjs';
 import { normalizeKey, tokens } from './keys.mjs';
 import { foreignAuthor, byTag } from './authors.mjs';
-import { machineRecords } from './stores.mjs';
+import { machineRecords, decisionRefs } from './stores.mjs';
 
 // A record outside the session brain carries its store (brain or repo name); a session brain match prints as before.
 function line(r) {
@@ -25,14 +25,41 @@ const words = (query) => {
   };
 };
 
+const valid = (r, validOnly) => !validOnly || r.kind !== 'decision' || !r.status || r.status === 'valid';
+
 const relates = (target, validOnly) => {
   const t = String(target).replace(/\\/g, '/').replace(/^\.\//, '');
   const base = t.split('/').pop();
   return (r) => r.relates_to.some((v) => {
     const x = String(v).replace(/\\/g, '/').replace(/^\.\//, '');
     return x === t || t.endsWith('/' + x) || x.endsWith('/' + t) || (x === base && !x.includes('/') && base === t) || normalizeKey(x) === normalizeKey(t);
-  }) && (!validOnly || r.kind !== 'decision' || !r.status || r.status === 'valid');
+  }) && valid(r, validOnly);
 };
+
+// A decision or a principle named only in the body of a record is a link to it too: of the 126 links between the 53
+// decisions of the workflow repo 53 were only in the body and --relates-to did not return them (measured 2026-11-28).
+// Only an ID target (D-NNNN, <store>/D-NNNN, P-NNN): a path or a key in a body is free text (D-0029), so the lookup of
+// the PreToolUse hook (a file path) reads the frontmatter alone, as before.
+const ID_TARGET = /^(?:([A-Za-z0-9][\w.-]*)\/)?(D-\d{4})$|^(P-\d{3})$/i;
+const cites = (target) => {
+  const m = ID_TARGET.exec(String(target).trim());
+  if (!m) return null;
+  const id = (m[2] || m[3]).toUpperCase();
+  const own = (r) => String(r.id || r.key).toUpperCase() === id;
+  if (m[3]) {
+    const re = new RegExp(`(^|[^\\w-])${id}\\b`);
+    return (r) => !own(r) && re.test(r.body || '');
+  }
+  return (r) => !own(r) && decisionRefs(r.body || '').some((ref) => ref.id === id && (!m[1] || !ref.store || ref.store === m[1]));
+};
+
+/** Records linked to the target: in relates_to first, then the ones that only name an ID target in the body (in: 'cited'). */
+function related(recs, target, validOnly) {
+  const front = recs.filter(relates(target, validOnly));
+  const cited = cites(target);
+  const body = cited ? recs.filter((r) => !front.includes(r) && valid(r, validOnly) && cited(r)) : [];
+  return [...front.map(line), ...body.map((r) => ({ ...line(r), in: 'cited' }))];
+}
 
 const similar = (key) => {
   const [type, ...rest] = String(key).split('-');
@@ -54,9 +81,9 @@ export function findWords(brainDir, query, domain = null) {
   return select(allRecords(brainDir, domain), words(query));
 }
 
-/** Records with the target path/thing in relates_to (P-008). Matches exact value, or basename, or path suffix. */
+/** Records with the target path/thing in relates_to (P-008): exact value, basename or path suffix; an ID also named in a body. */
 export function findRelatesTo(brainDir, target, { validOnly = false, domain = null } = {}) {
-  return select(allRecords(brainDir, domain), relates(target, validOnly));
+  return related(allRecords(brainDir, domain), target, validOnly);
 }
 
 /** Similar keys of the same type: share at least one name token (P-031, save refuses silently creating a near duplicate). */
@@ -94,7 +121,38 @@ export function findBodyAll(ctx, query) {
 }
 
 export function findRelatesToAll(ctx, target, { validOnly = false } = {}) {
-  return select(machineRecords(ctx), relates(target, validOnly));
+  return related(machineRecords(ctx), target, validOnly);
+}
+
+// A query in another form of the word ("limit súbežných testov na stroji" for the record "Limit subeznej prace: slot
+// testov") matched nothing, so the agent took the record as missing (measured 2026-11-28). Two words are one word when
+// they share 4+ first letters and each ends at most 3 letters later (the endings of Slovak and English inflection).
+const sameWord = (a, b) => {
+  if (a === b) return true;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  return i >= 4 && a.length - i <= 3 && b.length - i <= 3;
+};
+export const CLOSEST_MAX = 5;
+
+/**
+ * The closest records when none holds every word: at least half of the query words of 3+ letters (two when the query
+ * has two or more) in key, name, title, aliases or description, most words first, CLOSEST_MAX lines (words: 'n/m').
+ * The CLI's fallback after the body; save and error keep the exact find().
+ */
+export function findClosestAll(ctx, query) {
+  const want = tokens(query).filter((t) => t.length > 2);
+  if (!want.length) return [];
+  const need = Math.max(Math.min(2, want.length), Math.ceil(want.length / 2));
+  return machineRecords(ctx)
+    .map((r) => {
+      const have = [...new Set([r.key, r.name, r.title, r.description, ...r.aliases].filter(Boolean).flatMap((v) => tokens(v)))];
+      return { r, n: want.filter((t) => have.some((h) => sameWord(t, h))).length };
+    })
+    .filter((x) => x.n >= need)
+    .sort((a, b) => b.n - a.n || (a.r.path < b.r.path ? -1 : 1))
+    .slice(0, CLOSEST_MAX)
+    .map((x) => ({ ...line(x.r), words: `${x.n}/${want.length}` }));
 }
 
 export function findSimilarAll(ctx, key) {
@@ -117,5 +175,5 @@ export function withAuthors(matches, authors) {
 }
 
 export function formatMatches(matches) {
-  return matches.map((m) => `${m.path}${m.in === 'body' ? '' : `: ${m.description}`}${byTag(m.by)}${m.store ? ` [store ${m.store}]` : ''}`).join('\n');
+  return matches.map((m) => `${m.path}${m.in === 'body' ? '' : `: ${m.description}`}${m.in === 'cited' ? ' [named in the body]' : ''}${m.words ? ` [${m.words} words]` : ''}${byTag(m.by)}${m.store ? ` [store ${m.store}]` : ''}`).join('\n');
 }

@@ -12,6 +12,9 @@ export const machineConfigDir = (env = process.env) => path.join(env.HOME || os.
 // A closed pipe (e.g. `| head`) must not crash a script.
 process.stdout.on('error', (err) => { if (err.code === 'EPIPE') process.exit(0); });
 
+/** A text as a literal inside a RegExp. The one copy: the same line stood in 18 places of 13 files (2026-11-28); the migrations keep theirs. */
+export const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export function readJson(file, fallback = undefined) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));

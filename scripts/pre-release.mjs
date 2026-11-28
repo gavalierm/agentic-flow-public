@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gitAccessProblem } from './brain.mjs';
 import { DOMAIN_MARKER as DOMAIN_MARKER_FILE } from './config.mjs';
-import { git, gitRemote, readJson, PLUGIN_ROOT } from './util.mjs';
+import { git, gitRemote, readJson, toPosix, PLUGIN_ROOT } from './util.mjs';
 import { domainBrains, unmarkedDomains } from './stores.mjs';
 import { layoutOf, layoutRole, dataLayoutVersion, dataPath, dataName, ROLE_BRAIN, ROLE_REPO } from './layout.mjs';
 import { deployIgnoreGaps, deployIgnoreLines } from './data-index.mjs';
@@ -32,11 +32,10 @@ import { loadContext } from './config.mjs';
 /** The handoff records of 1.8.1 in a topic folder (P-055, D-0082): [{ to, project }]. */
 export const HANDOFFS_FILE = 'handoffs.json';
 
-const posix = (p) => String(p).split(path.sep).join('/');
 const short = (sha) => String(sha || '').slice(0, 7);
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const same = (a, b) => real(a) === real(b);
-const MIGRATE = posix(path.join(PLUGIN_ROOT, 'bin', 'migrate.mjs'));
+const MIGRATE = toPosix(path.join(PLUGIN_ROOT, 'bin', 'migrate.mjs'));
 
 /** Mail context of a brain: its own (loadContext of the brain), else the session's with the brain's folders. */
 function brainCtx(dir, sessionCtx) {
@@ -92,12 +91,12 @@ function branchFindings(id, name, dir, cache) {
     const known = rsha && git(['cat-file', '-e', `${rsha}^{commit}`], { cwd: dir }).ok;
     if (known && git(['merge-base', '--is-ancestor', sha, rsha], { cwd: dir }).ok) continue;
     const why = !rsha ? 'not on origin' : known ? `origin ${short(rsha)} lacks commits of it` : `origin has ${short(rsha)}, which this machine lacks (fetch and compare)`;
-    out.push({ kind: 'branch', repo: name, branch, text: `${name}: ${branch} (${short(sha)}) ${why}: git -C ${posix(dir)} push origin ${branch}` });
+    out.push({ kind: 'branch', repo: name, branch, text: `${name}: ${branch} (${short(sha)}) ${why}: git -C ${toPosix(dir)} push origin ${branch}` });
   }
   for (const wt of st.worktrees.filter((w) => w.branch && mine(w.branch) && fs.existsSync(w.path))) {
     const s = git(['--no-optional-locks', 'status', '--porcelain'], { cwd: wt.path });
     const files = s.stdout.split('\n').filter(Boolean).map((l) => l.replace(/^\s*\S{1,2}\s+/, ''));
-    if (files.length) out.push({ kind: 'dirty', repo: name, branch: wt.branch, text: `${name}: worktree ${posix(wt.path)} (${wt.branch}) has uncommitted changes (${files.slice(0, 5).join(', ')}${files.length > 5 ? ', …' : ''}): commit them on ${wt.branch}, then push` });
+    if (files.length) out.push({ kind: 'dirty', repo: name, branch: wt.branch, text: `${name}: worktree ${toPosix(wt.path)} (${wt.branch}) has uncommitted changes (${files.slice(0, 5).join(', ')}${files.length > 5 ? ', …' : ''}): commit them on ${wt.branch}, then push` });
   }
   return out;
 }
@@ -134,16 +133,16 @@ export function preRelease({ root = null, ctx = null, brains = null, env = proce
   const topics = [];
   const doms = new Map();
   // A domain folder without .agentic-domain is invisible to this check and to the move to data 2.1 (doma-pc 2026-11-16).
-  for (const u of base ? unmarkedDomains(base) : []) findings.push({ kind: 'domain-marker', where: path.basename(u.dir), text: `${posix(u.dir)} has no ${DOMAIN_MARKER_FILE}, though its repos name the brain ${u.brain}: this check and migrate --to 2.1 do not see the domain; write ${posix(path.join(u.dir, DOMAIN_MARKER_FILE))} with {"brain": "${u.brain}"}, then run the check again` });
+  for (const u of base ? unmarkedDomains(base) : []) findings.push({ kind: 'domain-marker', where: path.basename(u.dir), text: `${toPosix(u.dir)} has no ${DOMAIN_MARKER_FILE}, though its repos name the brain ${u.brain}: this check and migrate --to 2.1 do not see the domain; write ${toPosix(path.join(u.dir, DOMAIN_MARKER_FILE))} with {"brain": "${u.brain}"}, then run the check again` });
   for (const b of list) {
     const version = dataLayoutVersion(b.dir);
     const where = `${b.domainRoot ? `${path.basename(b.domainRoot)}/` : ''}${b.name}`;
-    if (version === 1) findings.push({ kind: 'layout1', where, text: `brain ${posix(b.dir)} is in data 1: 2.0 needs data 2.0 (O22): node ${MIGRATE} ${posix(b.dir)} (preview), then node ${MIGRATE} ${posix(b.dir)} --apply [--confirmed <tsv>]` });
+    if (version === 1) findings.push({ kind: 'layout1', where, text: `brain ${toPosix(b.dir)} is in data 1: 2.0 needs data 2.0 (O22): node ${MIGRATE} ${toPosix(b.dir)} (preview), then node ${MIGRATE} ${toPosix(b.dir)} --apply [--confirmed <tsv>]` });
     const policy = readJson(dataPath(b.dir, 'policy'), {}) || {};
     const autoProjects = Object.keys(policy?.topics?.auto?.projects || {});
     if (autoProjects.length && !Array.isArray(policy?.topics?.shared_checkouts)) {
-      const shared = autoProjects.map((p) => posix(path.relative(b.domainRoot || path.dirname(b.dir), path.resolve(b.dir, p))));
-      notes.push(`${where}: shared checkouts (D-0038) come from topics.shared_checkouts in 2.0, topics.auto.projects is no longer read: add "shared_checkouts": ${JSON.stringify(shared)} under topics of ${posix(path.relative(b.dir, dataPath(b.dir, 'policy')))} (migrate --to 2.1 carries it)`);
+      const shared = autoProjects.map((p) => toPosix(path.relative(b.domainRoot || path.dirname(b.dir), path.resolve(b.dir, p))));
+      notes.push(`${where}: shared checkouts (D-0038) come from topics.shared_checkouts in 2.0, topics.auto.projects is no longer read: add "shared_checkouts": ${JSON.stringify(shared)} under topics of ${toPosix(path.relative(b.dir, dataPath(b.dir, 'policy')))} (migrate --to 2.1 carries it)`);
     }
     // A repo git refuses (dubious ownership: cloned through another account) fails every check below without a word.
     let domRepos = [];
@@ -156,13 +155,13 @@ export function preRelease({ root = null, ctx = null, brains = null, env = proce
       if (v === 1 || access) continue;
       const role = v === 3 ? layoutRole(d) : (d === b.dir ? ROLE_BRAIN : ROLE_REPO);
       const found = leftovers(d, { version: v, role });
-      if (found.junk.length) findings.push({ kind: 'leftovers', where, text: `${posix(d)}: ${junkText(found.junk)} outside git, left by a move of the data: node ${MIGRATE} ${posix(d)}${v === 3 ? ' --to 2.1' : ''} --check --fix removes them` });
-      if (found.other.length) findings.push({ kind: 'leftovers', where, text: `${posix(d)}: outside git in folders of an older data layout, left by a move of the data: ${leftoverLines(found.other, { max: 5 }).join('; ')}; triage with the operator: remove what is not needed, move work into the work folder of its topic` });
+      if (found.junk.length) findings.push({ kind: 'leftovers', where, text: `${toPosix(d)}: ${junkText(found.junk)} outside git, left by a move of the data: node ${MIGRATE} ${toPosix(d)}${v === 3 ? ' --to 2.1' : ''} --check --fix removes them` });
+      if (found.other.length) findings.push({ kind: 'leftovers', where, text: `${toPosix(d)}: outside git in folders of an older data layout, left by a move of the data: ${leftoverLines(found.other, { max: 5 }).join('; ')}; triage with the operator: remove what is not needed, move work into the work folder of its topic` });
       const work = repoWorkFinding(d, workMap(v, role));
       if (work) findings.push({ kind: 'work-files', where, text: work.text });
       // A deployed web repo whose deploy ignore files do not exclude every path of the workflow (gma 2026-11-16).
-      if (role === ROLE_REPO) for (const l of branchProblems(d)) findings.push({ kind: 'topic-branch', where, text: `${posix(d)}: ${l}` });
-      if (role === ROLE_REPO) for (const l of deployIgnoreLines(deployIgnoreGaps(d), `node ${MIGRATE} ${posix(d)}${v === 3 ? ' --to 2.1' : ''} --check --fix`)) findings.push({ kind: 'deploy-ignore', where, text: `${posix(d)}: ${l}` });
+      if (role === ROLE_REPO) for (const l of branchProblems(d)) findings.push({ kind: 'topic-branch', where, text: `${toPosix(d)}: ${l}` });
+      if (role === ROLE_REPO) for (const l of deployIgnoreLines(deployIgnoreGaps(d), `node ${MIGRATE} ${toPosix(d)}${v === 3 ? ' --to 2.1' : ''} --check --fix`)) findings.push({ kind: 'deploy-ignore', where, text: `${toPosix(d)}: ${l}` });
     }
     if (version !== 3) {
       const dom = domainOf(b.dir);
@@ -228,11 +227,11 @@ export function preRelease({ root = null, ctx = null, brains = null, env = proce
   for (const [where, ids] of noTasks) notes.push(`${where}: ${ids.length} handover(s) without "${TASKS_SECTION}" (${ids.join(', ')}): the first save handover of each under 2.0 writes it, the turn end blocks until then (P-011 of 2.0 has six sections); migrate --to 2.1 adds it`);
   for (const d of doms.values()) {
     const repos = d.repos.map((r) => ({ name: path.basename(r), version: dataLayoutVersion(r) }));
-    const tsv = posix(path.join(d.domainDir || path.dirname(d.brain), 'migrate-2-3.tsv'));
+    const tsv = toPosix(path.join(d.domainDir || path.dirname(d.brain), 'migrate-2-3.tsv'));
     const first = [d.version === 1 ? path.basename(d.brain) : null, ...repos.filter((r) => r.version === 1).map((r) => r.name)].filter(Boolean);
     migrate.push({
       brain: d.brain,
-      text: `${posix(d.brain)} (data ${dataName(d.version)})${repos.length ? `, repos ${repos.map((r) => `${r.name} (data ${dataName(r.version)})`).join(', ')}` : ''}: ${first.length ? `first 1 -> 2.0 for ${first.join(', ')} (node ${MIGRATE} <repo> --apply); then ` : ''}node ${MIGRATE} ${posix(d.brain)} --to 2.1 --write-triage ${tsv}; node ${MIGRATE} ${posix(d.brain)} --to 2.1 --apply --confirmed ${tsv} [--approve <tsv>]; node ${MIGRATE} ${posix(d.brain)} --to 2.1 --check`,
+      text: `${toPosix(d.brain)} (data ${dataName(d.version)})${repos.length ? `, repos ${repos.map((r) => `${r.name} (data ${dataName(r.version)})`).join(', ')}` : ''}: ${first.length ? `first 1 -> 2.0 for ${first.join(', ')} (node ${MIGRATE} <repo> --apply); then ` : ''}node ${MIGRATE} ${toPosix(d.brain)} --to 2.1 --write-triage ${tsv}; node ${MIGRATE} ${toPosix(d.brain)} --to 2.1 --apply --confirmed ${tsv} [--approve <tsv>]; node ${MIGRATE} ${toPosix(d.brain)} --to 2.1 --check`,
     });
   }
   return { root: base, brains: list.length, topics: topics.length, findings, notes, migrate };

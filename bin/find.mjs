@@ -4,7 +4,7 @@
 // No match in key, name, title, aliases or description: the record bodies, printed as paths only (D-0029).
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
-import { findAll, findWordsAll, findBodyAll, findRelatesToAll, findSimilarAll, formatMatches, withAuthors } from '../scripts/find.mjs';
+import { findAll, findWordsAll, findBodyAll, findClosestAll, findRelatesToAll, findSimilarAll, formatMatches, withAuthors } from '../scripts/find.mjs';
 import { recordAuthors } from '../scripts/authors.mjs';
 import { catalogConfig } from '../scripts/catalog/config.mjs';
 import { findCatalog, formatCatalogBlock } from '../scripts/catalog/find.mjs';
@@ -46,6 +46,10 @@ try {
     if (!matches.length) {
       matches = findBodyAll(ctx, q);
       if (matches.length && !args.json) process.stdout.write(`no match in key, name, aliases or description: ${q}; in the body of:\n`);
+    }
+    if (!matches.length) {
+      matches = findClosestAll(ctx, q);
+      if (matches.length && !args.json) process.stdout.write(`no record has all the words: ${q}; closest:\n`);
     }
     try {
       const cfg = catalogConfig(ctx.projectDir);

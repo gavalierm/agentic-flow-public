@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git, PLUGIN_ROOT } from './util.mjs';
+import { git, PLUGIN_ROOT, escapeRe } from './util.mjs';
 import { normalizeKey, tokens } from './keys.mjs';
 import { machineStores, machineRecords, refProblem, storeOptions, memoryArgs } from './stores.mjs';
 import { LAYOUT, dataRel, layoutFor, layoutVersions, topicWorkLabel } from './layout.mjs';
@@ -133,9 +133,8 @@ export function checkSources(ctx, store, values) {
 
 /** Work-file paths (scratch/) named in a body: they vanish when the work files are cleaned (consolidate, D-0036). */
 // Every layout: scratch/ (1), temy/<topic>/tmp/ (2), topics/<topic>/tmp/ (3); a record may name work files of a repo in any.
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const TOPIC_WORK = [...new Set(layoutVersions().map((v) => layoutFor(v)).filter((L) => L.topicTmp).map((L) => `${escRe(L.topics)}\\/[\\w.-]+\\/${escRe(L.topicTmp)}`))];
-const WORK_DIRS = `(?:${[escRe(LAYOUT.scratch), ...TOPIC_WORK].join('|')})`;
+const TOPIC_WORK = [...new Set(layoutVersions().map((v) => layoutFor(v)).filter((L) => L.topicTmp).map((L) => `${escapeRe(L.topics)}\\/[\\w.-]+\\/${escapeRe(L.topicTmp)}`))];
+const WORK_DIRS = `(?:${[escapeRe(LAYOUT.scratch), ...TOPIC_WORK].join('|')})`;
 const SCRATCH_PATH = new RegExp(`(?:^|[\\s(\`'"[])(\\/?(?:[\\w.~-]+\\/)*${WORK_DIRS}\\/[^\\s)\`'"\\],;]+)`, 'gm');
 export function scratchPaths(body) {
   const found = [...String(body || '').matchAll(SCRATCH_PATH)].map((m) => m[1].replace(/[.,;:]+$/, ''));

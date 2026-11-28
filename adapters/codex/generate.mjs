@@ -11,7 +11,7 @@ import { syncBrainSkills, ensureGitignore, harnessSkills } from '../../scripts/s
 import { assembleRules } from '../../scripts/rules.mjs';
 import { adapterSkillSources } from '../../scripts/repo-knowledge.mjs';
 import { toToml } from './toml.mjs';
-import { COMPACT_PROMPT as SHARED_COMPACT_PROMPT } from '../../scripts/compact.mjs';
+import { COMPACT_PROMPT as SHARED_COMPACT_PROMPT, policyWindow } from '../../scripts/compact.mjs';
 import { dataPath, dataRel, dataLayoutVersion, workIgnoreLine } from '../../scripts/layout.mjs';
 import { workDir } from '../../scripts/topic-files.mjs';
 import { threadId } from '../../scripts/config.mjs';
@@ -42,7 +42,7 @@ export function codexConfig(policy, brainRel, brainVersion = 1) {
   filesystem[':workspace_roots'] = { [`${harnessSkills('codex').gitignore}**`]: 'deny' };
   return {
     // P-026: compaction window from policy; compact_prompt shapes the summary as a state.
-    model_auto_compact_token_limit: policy.compaction?.auto_compact_window_tokens ?? 200000,
+    model_auto_compact_token_limit: policyWindow(policy),
     compact_prompt: COMPACT_PROMPT,
     // P-015: deny paths as a permission profile. UNVERIFIED: `default_permissions` must not be combined with a
     // user-level `sandbox_mode`; `extends = ":workspace"` is expected to keep workspace-write for the project.

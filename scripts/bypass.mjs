@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { isInside, toPosix } from './util.mjs';
+import { isInside, toPosix, escapeRe } from './util.mjs';
 
 const MAX_DENIALS = 20;
 const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
@@ -267,13 +267,13 @@ function resultText(c) {
   return '';
 }
 
-/** The last TRANSCRIPT_TAIL bytes of the session transcript, or null. */
-export function transcriptTail(transcriptPath) {
+/** The last `bytes` (TRANSCRIPT_TAIL) of the session transcript, or null. */
+export function transcriptTail(transcriptPath, bytes = TRANSCRIPT_TAIL) {
   if (!transcriptPath) return null;
   try {
     const size = fs.statSync(transcriptPath).size;
     const fd = fs.openSync(transcriptPath, 'r');
-    const len = Math.min(size, TRANSCRIPT_TAIL);
+    const len = Math.min(size, bytes);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, size - len);
     fs.closeSync(fd);
@@ -413,7 +413,7 @@ export function withLift(state, question, answer, at = new Date().toISOString())
 export function namesPath(text, p, cwd) {
   const names = [toPosix(p), toPosix(path.relative(cwd, p)), path.basename(p)].filter((n) => n && n.length >= 3 && n !== '..');
   const t = toPosix(text);
-  if (names.some((n) => new RegExp('(^|[^\\w.-])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\w-])').test(t))) return true;
+  if (names.some((n) => new RegExp('(^|[^\\w.-])' + escapeRe(n) + '($|[^\\w-])').test(t))) return true;
   const target = toPosix(p);
   const wide = [os.homedir(), cwd].map((d) => toPosix(path.resolve(d)));
   const quoted = [...t.matchAll(/`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'/g)].map((m) => m[1] || m[2] || m[3]);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
-import { COMPACT_PROMPT, compactInstructions, contextTokens, compactNudge, handoverAgeLine } from '../scripts/compact.mjs';
+import { COMPACT_PROMPT, compactInstructions, contextTokens, compactNudge, handoverAgeLine, sessionWindow } from '../scripts/compact.mjs';
 import { readThreadState, writeThreadState } from '../scripts/config.mjs';
 import { topicDir } from '../scripts/topic.mjs';
 import { layoutOf } from '../scripts/layout.mjs';
@@ -45,6 +45,12 @@ test('compactNudge: at 80 % of the window once, only with a held topic', () => {
   // over the policy window the context runs on the large one: no "~223k of 200k" (2026-11-18)
   assert.equal(compactNudge({ tokens: 223000, window: 200000, held }), null);
   assert.match(compactNudge({ tokens: 850000, window: 200000, held }).line, /~850k of 1000k tokens/);
+  // the window of the program that started the session counts over the policy: with 500k no nudge at 165k (2026-11-28)
+  const policy = { compaction: { auto_compact_window_tokens: 200000 } };
+  assert.equal(sessionWindow(policy, {}), 200000);
+  assert.equal(sessionWindow(policy, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' }), 500000);
+  assert.equal(compactNudge({ tokens: 165000, window: sessionWindow(policy, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' }), held }), null);
+  assert.match(compactNudge({ tokens: 405000, window: 500000, held }).line, /~405k of 500k tokens/);
 });
 
 test('the summary prompt keeps operator messages verbatim and has no line limit; Codex uses the same text and no PreCompact hook', () => {
@@ -84,11 +90,30 @@ test('PreCompact hook: plain stdout with the prompt and the age of the handover,
     const tr = path.join(fx.root, 't.jsonl');
     fs.writeFileSync(tr, assistant({ input_tokens: 1, cache_read_input_tokens: 170000, output_tokens: 10 }) + '\n');
     const tool = { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'x' }, tool_response: 'ok', transcript_path: tr };
-    assert.match(fx.hook('post-tool-use.mjs', tool).context, /context: ~170k of 200k tokens.*save\.mjs handover work/);
-    assert.doesNotMatch(fx.hook('post-tool-use.mjs', tool).context, /auto-compaction/);
+    // the window of the program that started the session counts (the env of the test run itself may hold one)
+    assert.equal(fx.hook('post-tool-use.mjs', tool, { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } }).context, '');
+    const own = { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '' } };
+    assert.match(fx.hook('post-tool-use.mjs', tool, own).context, /context: ~170k of 200k tokens.*save\.mjs handover work/);
+    assert.doesNotMatch(fx.hook('post-tool-use.mjs', tool, own).context, /auto-compaction/);
     assert.doesNotMatch(fx.hook('post-tool-use.mjs', { ...tool, agent_id: 'w1' }).context, /auto-compaction/);
     fx.hook('session-start.mjs', { source: 'compact' });
     assert.equal(readThreadState(fx.brain, fx.thread).compact_nudged, false);
+
+    // Operator messages across a compaction (operator 2026-11-28: an important detail must not be lost; the summaries
+    // of 14 days held 80 % of the messages word for word). The prompt hook keeps them, PreCompact marks the check, and
+    // the first hook after the summary gives back verbatim the ones it does not hold, once.
+    assert.equal(readThreadState(fx.brain, fx.thread).compact_keep_pending, true);
+    fx.hook('user-prompt-submit.mjs', { prompt: 'the port is 8443, not 443' });
+    const logged = readThreadState(fx.brain, fx.thread).operator_log;
+    assert.deepEqual(logged.map((m) => m.text), ['the port is 8443, not 443']);
+    const before = new Date(Date.now() - 1000).toISOString();
+    writeThreadState(fx.brain, fx.thread, { ...readThreadState(fx.brain, fx.thread), compacted_at: new Date().toISOString(), compact_keep_pending: true, compact_nudged: true,
+      operator_log: [{ at: before, text: 'Use the   blue\nbutton, never the red one' }, { at: before, text: logged[0].text }, { at: new Date(Date.now() + 60000).toISOString(), text: 'said after the compaction' }] });
+    assert.equal(fx.hook('post-tool-use.mjs', tool).context, ''); // the summary is not in the transcript yet: the check waits
+    fs.appendFileSync(tr, line({ type: 'user', isCompactSummary: true, timestamp: new Date(Date.now() + 1000).toISOString(), message: { role: 'user', content: 'Summary. The operator said: use the blue button, never the red one. The port changed.' } }) + '\n');
+    assert.match(fx.hook('post-tool-use.mjs', tool).context, /^compaction: the summary does not hold 1 of 2 operator message\(s\)[^\n]*\n\[operator \S+\] the port is 8443, not 443$/);
+    assert.equal(fx.hook('post-tool-use.mjs', tool).context, '');
+    assert.deepEqual(readThreadState(fx.brain, fx.thread).operator_log.map((m) => m.text), ['said after the compaction']);
   } finally { fx.cleanup(); }
 });
 

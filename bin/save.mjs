@@ -67,7 +67,7 @@ import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, result
 import { hasDataIndex, sourcesFileRel, sourcesWith } from '../scripts/data-index.mjs';
 import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName } from '../scripts/skills-sync.mjs';
 import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
-import { isInside, nowIso } from '../scripts/util.mjs';
+import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/results.mjs';
@@ -220,7 +220,6 @@ const recordRoot = (ctx, repo) => (repo ? dataPath(path.join(ctx.domain.root, re
 /** How a message names the knowledge of a repo: `<repo>/agentic` (layout 1), `<repo>` (layout 2: the repo root). */
 const repoHome = (ctx, repo) => [repo, dataRel(path.join(ctx.domain.root, repo), 'projectKnowledge')].filter(Boolean).join('/');
 /** Regex source of a literal path part (the map in layout.mjs). */
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Owner folder of the agent's skills inside skills/ (P-032): an owner name, not a data folder of the map. */
 const AGENTIC_OWNER = 'agentic';
 
@@ -1081,7 +1080,7 @@ function saveMove(ctx) {
   const rel = toPosixPath(src).replace(/^\.\//, '').replace(/\/$/, '');
   const abs = path.join(ctx.brainDir, rel);
   // Brain paths that move (memory, decisions, an agentic skill), from the map of the brain and of the repo (layout.mjs).
-  const L = Object.fromEntries(['memory', 'decisions', 'skills'].map((n) => [n, esc(layoutOf(ctx.brainDir)[n])]));
+  const L = Object.fromEntries(['memory', 'decisions', 'skills'].map((n) => [n, escapeRe(layoutOf(ctx.brainDir)[n])]));
   const MOVE_MEMORY = new RegExp(`^${L.memory}/[^/]+\\.md$`);
   const MOVE_DECISION = new RegExp(`^${L.decisions}/[^/]+\\.md$`);
   const MOVE_SKILL = new RegExp(`^${L.skills}/${AGENTIC_OWNER}/[^/]+(/SKILL\\.md)?$`);

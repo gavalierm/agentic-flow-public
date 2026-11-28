@@ -15,7 +15,8 @@ import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, i
 import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
 import { setTimer, untilMet, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
-import { PLUGIN_ROOT, toPosix, localTime } from '../scripts/util.mjs';
+import { PLUGIN_ROOT, toPosix, localTime, escapeRe } from '../scripts/util.mjs';
+import { operatorLog, keptLine } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob, noTopicJob } from '../scripts/drift.mjs';
@@ -31,7 +32,6 @@ export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 li
 // plainly asks for, is done and announced, not turned into a question (P-059).
 export const QUESTION_TURN_LINE = 'the operator asks (question, explanation, check) and gives no instruction to change: answer it and propose a new change, do not make it (P-063); a step the operator already approved in this topic, or the one the question plainly asks for (a criticism of the channel when reporting is approved: send the mail there), is no new change: do it and say so, do not ask about it (P-059); a proposal of the operator asked as a question („nemalo by…?“, „čo keby…?“) is approved once you verified it and agree: do it and say so, do not ask „súhlasíš s návrhom?“ (P-059)';
 
-const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Pilot nudge-why 2026-11-14: a task quoting „to je chyba“ or saying „ak je to chyba hooku“ got „error reported“ although
 // the operator reported nothing. An error report is a phrase starting at a word boundary, outside quotes and code, not after
 // a conditional (ak, či, if, whether).
@@ -546,7 +546,8 @@ export async function run(input) {
   // notice alone (a task end) is none.
   const progress = turnSource === 'operator' && ownPlain(input.prompt) ? { progress_at: startedAt } : {};
   // D-0039: the operator's own words (this prompt and the one before) let a dialog use the marks the operator used.
-  const operatorPrompts = (cur) => (turnSource === 'operator' && typeof input.prompt === 'string' ? { operator_prompts: [input.prompt.slice(0, 20000), ...(cur.operator_prompts || []).slice(0, 1)] } : {});
+  // The log of the context keeps every one of them across a compaction (scripts/compact.mjs, keptMessages).
+  const operatorPrompts = (cur) => (turnSource === 'operator' && typeof input.prompt === 'string' ? { operator_prompts: [input.prompt.slice(0, 20000), ...(cur.operator_prompts || []).slice(0, 1)], ...operatorLog(cur, input.prompt, startedAt) } : {});
   // T3-WORKAROUND(t3-stale-session) t3code#38764: turns another Claude session of this T3 thread wrote since this session's last prompt.
   const split = state && process.env.T3CODE_THREAD_ID ? staleSessionCatchUp(input, state) : { patch: {}, block: '' };
   // The state was read before the mail was asked: the write sets this turn's keys in the current state (updateThreadState),
@@ -557,7 +558,9 @@ export async function run(input) {
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).
-  return contextOutput('UserPromptSubmit', limited.text + rulesBlock + (split.block ? `\n\n${split.block}` : ''));
+  // After a compaction: the operator messages its summary lost, outside the line limit (they are the operator's words).
+  const kept = state ? keptLine(ctx, input) : null;
+  return contextOutput('UserPromptSubmit', limited.text + rulesBlock + (split.block ? `\n\n${split.block}` : '') + (kept ? `\n\n${kept}` : ''));
 }
 
 if (isMain(import.meta.url)) {
