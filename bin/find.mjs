@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // find.mjs <query> | --relates-to <path> | --similar <key>   [--json]
+// A text query also lists the scripts of the skills that hold its words in the file name or the first comment line.
 // Searches every knowledge store of the machine (D-0028); a match outside the session brain names its store.
 // No match in key, name, title, aliases or description: the record bodies, printed as paths only (D-0029).
 import { parseArgs, fail } from '../scripts/util.mjs';
@@ -9,6 +10,7 @@ import { recordAuthors } from '../scripts/authors.mjs';
 import { catalogConfig } from '../scripts/catalog/config.mjs';
 import { findCatalog, formatCatalogBlock } from '../scripts/catalog/find.mjs';
 import { listTopicRecords } from '../scripts/topic-files.mjs';
+import { findScripts } from '../scripts/skill-scripts.mjs';
 import path from 'node:path';
 import { toPosix } from '../scripts/util.mjs';
 
@@ -27,6 +29,7 @@ try {
   let label;
   let catalog = null; // data catalog block (only for a text query and a repo with a source)
   let topics = []; // topic folders of that id (text query, not in --json)
+  let scripts = []; // scripts of the skills by file name and first comment line (text query, not in --json)
   if (args['relates-to']) {
     matches = findRelatesToAll(ctx, args['relates-to']);
     label = `relates-to ${args['relates-to']}`;
@@ -39,6 +42,7 @@ try {
     matches = findAll(ctx, q);
     label = q;
     try { topics = topicMatches(ctx.brainDir, q.trim()); } catch { topics = []; }
+    try { scripts = args.json ? [] : findScripts(ctx.brainDir, q); } catch { scripts = []; }
     if (!matches.length) {
       matches = findWordsAll(ctx, q);
       if (matches.length && !args.json) process.stdout.write(`no exact match: ${q}; word matches:\n`);
@@ -62,8 +66,9 @@ try {
     // without a catalog the output is the same array as before; with one, a catalog key joins it
     process.stdout.write(JSON.stringify(catalog ? { matches, catalog: catalog.res.matches } : matches) + '\n');
   } else {
-    if (matches.length || !topics.length) process.stdout.write((matches.length ? formatMatches(matches) : `no match: ${label}`) + '\n');
+    if (matches.length || !(topics.length || scripts.length)) process.stdout.write((matches.length ? formatMatches(matches) : `no match: ${label}`) + '\n');
     if (topics.length) process.stdout.write(topics.join('\n') + '\n');
+    if (scripts.length) process.stdout.write(scripts.join('\n') + '\n');
     if (catalog && catalog.res.total) process.stdout.write(formatCatalogBlock(catalog.res, catalog.cfg) + '\n');
   }
 } catch (err) {

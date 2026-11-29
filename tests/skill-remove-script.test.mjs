@@ -10,7 +10,7 @@ import { setup } from './helpers.mjs';
 test('skill --remove-script removes the file; a script still named in the body or a missing file is refused', () => {
   const fx = setup({ thread: 'rs1', remote: false });
   try {
-    for (const f of ['keep.sh', 'gone.sh']) fs.writeFileSync(path.join(fx.root, f), `#!/bin/sh\necho ${f}\n`);
+    for (const f of ['keep.sh', 'gone.sh']) fs.writeFileSync(path.join(fx.root, f), `#!/bin/sh\n# Prints its own file name, for the test of script removal.\necho ${f}\n`);
     const body = 'Spusti `sh keep.sh` a potom `sh gone.sh`.\n\nnie ručne, lebo sa zabudne krok';
     let r = fx.run('save.mjs', ['skill', 'rs-demo', '--description', 'Použi, keď skúšaš odstránenie skriptu.', '--origin', 'routine', '--content', body, '--script', `${path.join(fx.root, 'keep.sh')},${path.join(fx.root, 'gone.sh')}`]);
     assert.equal(r.status, 0, r.out);

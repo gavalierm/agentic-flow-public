@@ -76,7 +76,8 @@ import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mj
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript } from '../scripts/skill-check.mjs';
-import { skillPlan, budgetLine } from '../scripts/test-header.mjs';
+import { skillPlan, budgetLine, isTestFile } from '../scripts/test-header.mjs';
+import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
 import { personRedirect, requireOperatorRepo, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
 import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
@@ -142,6 +143,27 @@ export function nonEnglishScriptTokens(base, skillText = '', scriptNames = [base
 function checkScriptName(src, base, skillText, scriptNames) {
   const bad = nonEnglishScriptTokens(base, skillText, scriptNames);
   if (bad.length) fail(`--script ${src}: the name must be English; not English: ${bad.join(', ')}. Name the action and its target, e.g. \`deploy-cloudflare.sh\`, not \`nasad-produkciu.sh\` or \`deploy-production.sh\`. A proper name (product, supplier, service) passes when the skill text names it with a capital letter, e.g. \`Cloudflare\` (P-049)`);
+}
+
+/**
+ * One --script file of a skill, checked (name, size): { base, content, about }. `about` (what the script does, its first
+ * comment) is asked only of a script the skill does not hold yet (`heldFile(base)`: its path in the store), else null: find
+ * shows that line, so the next agent finds the script instead of writing a second one (scripts/skill-scripts.mjs).
+ */
+function skillScriptFile(src, skillText, scriptFiles, heldFile) {
+  const file = path.resolve(src);
+  const base = path.basename(file);
+  if (!SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)`);
+  checkScriptName(src, base, skillText, scriptFiles);
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`--script ${src}: file not found`);
+  if (fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
+  const content = fs.readFileSync(file, 'utf8');
+  let about = null;
+  if (SCRIPT_FILE.test(base) && !isTestFile(base, content) && !fs.existsSync(heldFile(base))) {
+    about = scriptAbout(content);
+    if (about.length < ABOUT_MIN) fail(`--script ${src}: a new script starts with a comment that says what it does and when to use it (one sentence, at least ${ABOUT_MIN} chars, after the shebang; find.mjs shows it), e.g. "// Kontrola presmerovaní z CSV proti živému webu: cieľ odpovedá 200, žiadna reťaz."; nothing saved`);
+  }
+  return { base, content, about };
 }
 
 export function scriptRunner(base, platform = process.platform, content = '') {
@@ -940,19 +962,16 @@ function saveSkill(ctx) {
   }
   // Scripts of the skill (P-030 "skill with a script"): copied next to SKILL.md; skills-sync deploys the whole directory.
   const scripts = [];
+  const newScripts = [];
   const runners = new Map();
   const scriptFiles = asList(args.script).map((x) => path.basename(path.resolve(x)));
   for (const src of asList(args.script)) {
-    const file = path.resolve(src);
-    const base = path.basename(file);
-    if (!SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)`);
-    checkScriptName(src, base, ops[0].content, scriptFiles);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`--script ${src}: file not found`);
-    if (fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
-    const scriptRel = `${path.posix.dirname(toPosixPath(rel))}/${base}`;
-    ops.push({ path: scriptRel, content: fs.readFileSync(file, 'utf8') });
+    const sc = skillScriptFile(src, ops[0].content, scriptFiles, (b) => path.join(ctx.brainDir, path.dirname(rel), b));
+    const scriptRel = `${path.posix.dirname(toPosixPath(rel))}/${sc.base}`;
+    ops.push({ path: scriptRel, content: sc.content });
+    if (sc.about !== null) newScripts.push({ file: sc.base, about: sc.about });
     scripts.push(scriptRel);
-    runners.set(scriptRel, scriptRunner(base, process.platform, ops[ops.length - 1].content));
+    runners.set(scriptRel, scriptRunner(sc.base, process.platform, sc.content));
   }
   // Skill health (skill workflow:skill-check): a broken skill is not saved.
   const skillDir = path.join(ctx.brainDir, path.dirname(rel));
@@ -982,6 +1001,8 @@ function saveSkill(ctx) {
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'refactored'} existing skill ${hit.skillName}` : `new skill ${name} (origin: ${origin})`);
+  // A new script against the scripts of the other skills, by words (scripts/skill-scripts.mjs); a hint, never a gate.
+  if (res.committed) for (const sc of newScripts) { try { const line = similarScriptsLine(ctx.brainDir, sc, hit ? hit.skillName : name); if (line) out(line); } catch { /* a hint never fails the save */ } }
   // A new skill is compared with the existing ones by function, not only by name (scripts/skill-overlap.mjs); a hint, never a gate.
   if (!hit && res.committed) {
     try {
@@ -1052,15 +1073,10 @@ function saveRepoSkill(ctx, repo, name) {
   const runners = new Map();
   const scriptFiles = asList(args.script).map((x) => path.basename(path.resolve(x)));
   for (const src of asList(args.script)) {
-    const file = path.resolve(src);
-    const base = path.basename(file);
-    if (!SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)`);
-    checkScriptName(src, base, text, scriptFiles);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`--script ${src}: file not found`);
-    if (fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
-    ops.push({ path: `${path.posix.dirname(rel)}/${base}`, content: fs.readFileSync(file, 'utf8') });
-    scripts.push(base);
-    runners.set(base, scriptRunner(base, process.platform, ops[ops.length - 1].content));
+    const sc = skillScriptFile(src, text, scriptFiles, (b) => path.join(dirAbs, b));
+    ops.push({ path: `${path.posix.dirname(rel)}/${sc.base}`, content: sc.content });
+    scripts.push(sc.base);
+    runners.set(sc.base, scriptRunner(sc.base, process.platform, sc.content));
   }
   const scriptTexts2 = Object.fromEntries(ops.slice(1).map((o) => [path.posix.basename(o.path), o.content]));
   const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), text, scriptTexts2, []) : { ops: [], line: '' };

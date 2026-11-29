@@ -432,15 +432,11 @@ export function threadStateFile(brainDir, id) {
   return dataPath(brainDir, 'local', 'threads', `${threadFileName(id)}.json`);
 }
 
-// State written before v0.9.15 under the raw id (Linux, macOS); read once, the next write moves it to the encoded name.
-function legacyThreadState(brainDir, id) {
-  if (threadFileName(id) === String(id)) return null;
-  try { return readJson(dataPath(brainDir, 'local', 'threads', `${id}.json`), null); } catch { return null; }
-}
-
 export function readThreadState(brainDir, id) {
   if (!brainDir || !id) return { thread: id, turn_source: 'operator', pending_signals: [] };
-  const state = readJson(threadStateFile(brainDir, id), null) || legacyThreadState(brainDir, id) || {};
+  // No read of a state file under the raw id (written before v0.9.15): a thread that came back after 22 days took its
+  // timer from 2026-11-07 out of it, and Stop asked for "čakám" on an alarm long past (report of alice 2026-11-29).
+  const state = readJson(threadStateFile(brainDir, id), null) || {};
   return { thread: id, turn_source: 'operator', pending_signals: [], ...state };
 }
 
