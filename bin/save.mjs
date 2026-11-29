@@ -73,6 +73,7 @@ import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote
 import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
+import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript } from '../scripts/skill-check.mjs';
 import { skillPlan, budgetLine } from '../scripts/test-header.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
@@ -972,6 +973,14 @@ function saveSkill(ctx) {
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'refactored'} existing skill ${hit.skillName}` : `new skill ${name} (origin: ${origin})`);
+  // A new skill is compared with the existing ones by function, not only by name (scripts/skill-overlap.mjs); a hint, never a gate.
+  if (!hit && res.committed) {
+    try {
+      const existing = [...readSkills(ctx.brainDir).map((x) => ({ id: x.skillName, description: x.data.description })), ...workflowSkills()];
+      const line = skillCheckLine(ctx, existing, { name, description: args.description, body: String(args.content) });
+      if (line) out(line);
+    } catch { /* a hint never fails the save */ }
+  }
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (brain and deployed copy; save.mjs share removes them in the other brain too)`);
   if (rotation.line) out(rotation.line);
   // D-0065: in a persona its own skill is deployed as <persona>-<name>; the brain keeps the name.

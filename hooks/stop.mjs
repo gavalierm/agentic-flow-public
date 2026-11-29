@@ -195,7 +195,10 @@ export async function run(input) {
   const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, before.timer))) } : before;
   const now = Date.now();
   const alarms = threadAlarms(alarmState, mail, now);
-  const facts = work.map((topic) => ({ topic, facts: topicFacts(topic, alarms, { turnEnd: now, now }) }));
+  // Topic main counts with its items for the operator (bob 2026-11-29: a main thread whose handover of main held 3 questions
+  // got "this thread holds no topic" at every reply; save handover main takes --questions and --tasks). Its next step gives no
+  // continuation and its record gets no turn state (P-045): the work files, results and continuation below stay on `work`.
+  const facts = held.map((topic) => ({ topic, facts: topicFacts(topic, alarms, { turnEnd: now, now, itemsOnly: isMainTopic(topic) }) }));
   const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || alarms.background.length || alarms.awaiting.length ? WAITING : DONE);
   const turnSource = before.turn_source || 'operator';
   // Only whether a dialog was asked in this turn (PreToolUse keeps its time), not its content (10.3 item 3).
@@ -203,7 +206,7 @@ export async function run(input) {
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
   const qKey = questionsKey(facts);
   const seen = !!qKey && before.questions_seen === qKey;
-  const fold = foldFacts(before.items_fold, work);
+  const fold = foldFacts(before.items_fold, held);
   const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
@@ -214,11 +217,11 @@ export async function run(input) {
   if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
   // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too; the reply
   // of a bell turn is not counted as seen, its new items stay in full until the operator's next turn. Only a checked reply counts.
-  if (fold && turnSource === 'operator' && typeof msg === 'string' && !input.stop_hook_active && (fold.newQuestions.length || fold.newTasks.length || before.items_fold.length !== fold.questions + fold.tasks)) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(work) });
+  if (fold && turnSource === 'operator' && typeof msg === 'string' && !input.stop_hook_active && (fold.newQuestions.length || fold.newTasks.length || before.items_fold.length !== fold.questions + fold.tasks)) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(held) });
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.
-  const updates = facts.map((f) => ({ id: f.topic.id, patch: turnUpdate(ctx, f.topic, f.facts, before) })).filter((u) => u.patch);
+  const updates = facts.filter((f) => !isMainTopic(f.topic)).map((f) => ({ id: f.topic.id, patch: turnUpdate(ctx, f.topic, f.facts, before) })).filter((u) => u.patch);
   // P-078: the results bound to their work files follow them (a changed source is copied over its result) and the work
   // files shown to the operator or cited by the handover are saved, in the commit of the topic state.
   const synced = work.map((t) => {

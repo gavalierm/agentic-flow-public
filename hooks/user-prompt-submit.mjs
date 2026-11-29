@@ -510,7 +510,8 @@ export async function run(input) {
   const foldAsk = state && turnSource === 'operator' && kind === null ? foldCommand(input.prompt, ctx.policy) : null;
   const fold = foldAsk && (foldAsk.cmd === 'fold' || folded) ? foldAsk : null;
   const foldCmd = fold?.bare === true;
-  const workTopics = held.filter((t) => !isMainTopic(t));
+  // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
+  const workTopics = held;
   const foldShown = fold?.cmd === 'fold' ? (folded ? state.items_fold : itemKeys(workTopics)) : fold?.cmd === 'unfold' ? null : state?.items_fold;
   if (fold?.cmd === 'fold' && !folded) extras.push(FOLD_ON_LINE);
   if (fold?.cmd === 'unfold') extras.push(FOLD_OFF_LINE);

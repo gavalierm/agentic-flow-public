@@ -317,13 +317,21 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     const here = toPosix(workDir(ctx));
     version.push(`work files: ${here}/ (gitignored${v1 ? '' : `; per topic ${topicWorkLabel(ctx.brainDir, ctx.projectDir)}, the topic this thread holds or main`}); the harness "scratchpad directory" in the system temp dir is not used here: Write/Edit and shell commands there go to ${v1 ? 'this scratch/' : 'this folder'} (read the file there), other writes outside the project (/tmp, $TMPDIR, mktemp) are refused (P-052)`);
   }
-  version.push(...notices);
+  // The limit lines stand first, not in the last section (2026-11-29: over 10 000 chars the harness keeps this output in a
+  // file and shows its first 2 KB; the lines stood at the end, so in 36 of 37 starts of one project no agent saw that a
+  // limit was passed, and in 8 of them the agent never opened the file with the indexes).
+  const limitLines = notices.filter((n) => n.startsWith('limit: '));
+  version.push(...notices.filter((n) => !n.startsWith('limit: ')));
   parts.push(`${BOOT_MARKERS[5]}\n${version.join('\n')}`);
 
-  let text = parts.join('\n\n') + '\n';
+  const body = parts.join('\n\n') + '\n';
   const limit = limits.boot_context_chars ?? 9500;
-  const overLimit = text.length > limit;
-  if (overLimit) text += `\nlimit: boot context ${text.length} chars > ${limit}; nothing was trimmed (the harness shows a hook output over 10 000 chars only as a 2 KB preview), shorten rules or run consolidate (P-022)\n`;
+  const overLimit = body.length + limitLines.join('\n').length > limit;
+  if (overLimit) {
+    const largest = parts.map((x) => ({ name: x.split('\n', 1)[0].replace(/^## /, ''), chars: x.length })).sort((x, y) => y.chars - x.chars).slice(0, 3);
+    limitLines.unshift(`limit: boot context ${body.length} chars > ${limit}; nothing was trimmed, but the harness shows a hook output over 10 000 chars only as this 2 KB preview: read the saved file it names once (the indexes and the open topics are there), then shorten rules or run consolidate (P-022); largest: ${largest.map((x) => `${x.name} ${x.chars}`).join(', ')}`);
+  }
+  const text = limitLines.length ? `${limitLines.join('\n')}\n\n${body}` : body;
   return { text, chars: text.length, overLimit, notices, rules, source };
 }
 

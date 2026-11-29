@@ -47,13 +47,15 @@ export function threadAlarms(state, mail, now = Date.now()) {
  * The facts of one held topic (10.2): `next` (items of Ďalší krok; none while the topic is paused, its end is an alarm),
  * `questions` and `tasks` (item counts, null when the handover lacks the section), `alarms` (turnAlarms over the thread's
  * alarms, the continuation at `turnEnd` when no timer or task runs). The thread's alarms belong to each topic it holds.
+ * `itemsOnly` (topic main, P-045): only the items for the operator count; no next step, so no continuation, and a handover
+ * without the sections has no item (main needs no handover).
  */
-export function topicFacts(topic, alarmsIn = {}, { turnEnd = Date.now(), now = Date.now() } = {}) {
+export function topicFacts(topic, alarmsIn = {}, { turnEnd = Date.now(), now = Date.now(), itemsOnly = false } = {}) {
   const handover = topic?.handover || '';
   const paused = topic?.state === 'paused';
-  const next = paused ? [] : handoverNextStep(handover) || [];
-  const questions = handoverQuestions(handover);
-  const tasks = handoverTasks(handover);
+  const next = paused || itemsOnly ? [] : handoverNextStep(handover) || [];
+  const questions = handoverQuestions(handover) ?? (itemsOnly ? [] : null);
+  const tasks = handoverTasks(handover) ?? (itemsOnly ? [] : null);
   const timers = [...(alarmsIn.timers || [])];
   if (paused && time(topic.paused_until) > now) timers.push({ at: topic.paused_until });
   const alarms = turnAlarms({ next, timers, background: alarmsIn.background || [], awaiting: alarmsIn.awaiting || [], turnEnd: new Date(turnEnd).toISOString() });
