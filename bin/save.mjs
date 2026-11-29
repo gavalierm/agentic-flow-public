@@ -74,6 +74,7 @@ import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/re
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
+import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript } from '../scripts/skill-check.mjs';
 import { skillPlan, budgetLine } from '../scripts/test-header.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
@@ -333,11 +334,13 @@ function saveMemory(ctx) {
     oldBadSources.length ? `sources of ${data.key} that do not last (replace them in --sources: a file in git, ${dataRel(ctx.projectDir, 'materialy')}/<topic>/, D-NNNN, P-NNN or a URL): ${oldBadSources.join('; ')}` : null,
   ].filter(Boolean);
   const note = notes.length ? `note: ${notes.join('; ')}` : null;
-  if (repo) { out(formatRepoWrite(repoWrite(ctx, repo, { ops: [op], message: `save memory ${data.key}` }))); if (note) out(note); return; }
+  const hint = () => { if (!linksOnly) itemsHint(ctx, `${name} ${args.content}`); };
+  if (repo) { out(formatRepoWrite(repoWrite(ctx, repo, { ops: [op], message: `save memory ${data.key}` }))); if (note) out(note); hint(); return; }
   const res = brainWrite(ctx, { ops: [op], message: `save memory ${data.key}` });
   finish(ctx, res, [rel]);
   if (by) out(`record by ${by}`);
   if (note) out(note);
+  hint();
 }
 
 // Removal is an explicit operator order only (P-008); otherwise a decision is superseded. Not the shell (git rm), which
@@ -481,6 +484,11 @@ function supersedeDecision(ctx) {
   out(`decision ${ids.join(', ')}: superseded by ${by}`);
 }
 
+/** The open items of the handovers this write may resolve (scripts/item-overlap.mjs); never fails the save. */
+function itemsHint(ctx, text, skip = null) {
+  try { const line = resolvedItemsLine(ctx, text, { skip }); if (line) out(line); } catch { /* a hint never fails the save */ }
+}
+
 /** The valid decisions of the store the new one contradicts or repeats (scripts/decision-overlap.mjs); never fails the save. */
 function overlapHint(ctx, repo, id, skip = []) {
   try {
@@ -540,6 +548,7 @@ function saveDecision(ctx) {
   out(`decision ${id}: reference it in the commit message of the change it drives (P-008)`);
   // Report 2026-11-17: a decision of one topic set the output of a skill another topic edited, and never reached it.
   try { const line = boundLine(id, boundSkills(ctx.brainDir, { id, title, body: `${args.what} ${args.reason || ''}` })); if (line) out(line); } catch { /* a hint never fails the save */ }
+  itemsHint(ctx, `${title} ${args.what}`);
   overlapHint(ctx, null, id, supers);
 }
 
@@ -1270,8 +1279,11 @@ function saveHandover(ctx) {
   const ops = [{ path: handoverRel, content }, setTopicState(ctx, topic, readTopic(ctx.brainDir, topic)?.state === 'paused' ? 'paused' : 'working')];
   let lastHandover = 0;
   try { lastHandover = fs.statSync(path.join(ctx.brainDir, handoverRel)).mtimeMs; } catch { /* first handover */ }
+  const oldHandover = readText(path.join(ctx.brainDir, handoverRel), '');
   const res = brainWrite(ctx, { ops, message: `handover ${topic}`, presynced: true });
   out(formatWriteResult(res, [handoverRel]));
+  // A result written into Hotové may resolve an item open in the handover of another topic (scripts/item-overlap.mjs).
+  itemsHint(ctx, newDoneText(oldHandover, content), topic);
   // Skill proposal, Report výsledku: one work is one page; a state change goes into the published page, not only the handover.
   const stale = stalePages(ctx.brainDir, topic, lastHandover);
   if (stale.length) out(`published page${stale.length > 1 ? 's' : ''} ${stale.map((p) => `${p.name} (${p.url})`).join(', ')} not changed since the handover before this one: if the state it describes changed, update its work file and publish it again with its url (skill proposal, Report výsledku)`);
