@@ -9,6 +9,7 @@ import { buildBootContext, stampBootPull, layoutGuard } from '../scripts/boot.mj
 import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
+import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
 import { brainPull, brainPullNote } from '../scripts/brain.mjs';
 import { pinClone, pinFile, readPins, newerReleases, upgradeNote } from '../scripts/update.mjs';
 import { PLUGIN_ROOT } from '../scripts/util.mjs';
@@ -45,7 +46,7 @@ export function run(input) {
   // start (no boot, no topics): the clone of the other machine is pulled first.
   const refusal = layoutGuard(ctx);
   if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do nothing else in this repo.`);
-  const notes = [brainPullNote(pull), pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx)].filter(Boolean);
+  const notes = [brainPullNote(pull), pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
@@ -155,6 +156,12 @@ function recordPin(ctx, want, env, setClone) {
     fs.mkdirSync(path.dirname(pinFile(env)), { recursive: true });
     fs.writeFileSync(pinFile(env), `${JSON.stringify(next, null, 2)}\n`);
   } catch { /* the record is advisory: a read-only home never fails the start */ }
+}
+
+/** A Claude account of T3 without the plugin gets its link (scripts/t3-setup.mjs); in T3 only, so no test touches the machine. */
+export function providerLinks(env = process.env) {
+  if (!env.T3CODE_THREAD_ID) return [];
+  try { return linkPluginToProviders({ env }); } catch { return []; }
 }
 
 /** T3-WORKAROUND(t3-clear-cursor) T3 /clear workaround (t3code#24152): record T3's resume cursor, redirect it to the new session on clear. */

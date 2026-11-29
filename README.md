@@ -57,7 +57,7 @@ flowchart LR
 
 ## Inštalácia
 
-Workflow sa klonuje presne do priečinka `skills/workflow` v nastaveniach Claude Code. Claude Code ho odtiaľ načíta ako plugin `workflow@skills-dir`. Nič iné sa globálne nemení.
+Workflow sa klonuje presne do priečinka `skills/workflow` v nastaveniach Claude Code. Claude Code ho odtiaľ načíta ako plugin `workflow@skills-dir`. Nič iné sa globálne nemení. Ďalší účet Claude v T3 (inštancia poskytovateľa s vlastným priečinkom `homePath`) dostane odkaz na ten istý klon sám, pri štarte session v T3; bez neho by jeho vlákna bežali bez workflow.
 
 **Linux**
 

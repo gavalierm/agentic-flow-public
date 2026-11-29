@@ -7,6 +7,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { spawnTarget } from './topic.mjs';
 import { toPosix } from './util.mjs';
+import { pluginInstallDir, PLUGIN_NAME } from './config.mjs';
+import { t3Home } from './t3-clear.mjs';
 import { ensureIssueWatchJob, ensureTimerCheckJob, ensureOverviewJob } from './wake-job.mjs';
 export { pendingT3Line } from './wizard.mjs';
 
@@ -43,6 +45,36 @@ export function trustFolder(dir, { file = claudeConfigFile(), platform = process
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, file);
   return { ok: true, line: `trust: accepted for ${key} (backup ${path.basename(file)}.workflow-bak)` };
+}
+
+
+/**
+ * Workflow in every Claude account of T3 (operator 2026-11-29). A T3 provider instance with its own `homePath` (a second
+ * account, CLAUDE_CONFIG_DIR) has its own skills/ folder, and the stable clone is only in ~/.claude/skills/workflow: a
+ * thread of such an account worked 5 days in a workflow project without hooks, topic and handover, and nothing said so
+ * (the project settings enable a plugin the account does not have). The account gets a link to the one clone, so an
+ * update reaches every account. Anything already at the path (a clone, a link, a file of the operator) is left alone.
+ * Cost (P-079): one small file read and one lstat for an account, at a session start in T3.
+ */
+export function linkPluginToProviders({ env = process.env, settingsFile = path.join(t3Home(env), 'settings.json'), install = pluginInstallDir(), home = env.HOME || os.homedir() } = {}) {
+  let instances;
+  try { instances = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).providerInstances; } catch { return []; }
+  if (!instances || typeof instances !== 'object' || !fs.existsSync(path.join(install, '.claude-plugin'))) return [];
+  const lines = [];
+  for (const [id, p] of Object.entries(instances)) {
+    const dir = p?.driver === 'claudeAgent' && typeof p.config?.homePath === 'string' ? p.config.homePath.trim().replace(/^~(?=$|[\\/])/, home) : '';
+    if (!path.isAbsolute(dir) || !fs.existsSync(dir)) continue;
+    const target = path.join(dir, 'skills', PLUGIN_NAME);
+    if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.symlinkSync(install, target, 'junction');
+      lines.push(`workflow linked into the Claude account ${id} of T3 (${toPosix(target)}): its threads ran without workflow, they load it at their next start`);
+    } catch (err) {
+      lines.push(`workflow NOT linked into the Claude account ${id} of T3 (${err.message}): its threads run without workflow`);
+    }
+  }
+  return lines;
 }
 
 
