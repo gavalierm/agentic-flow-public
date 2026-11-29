@@ -36,7 +36,7 @@ import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLoc
 import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
-import { clearHelpers, backupFolders, pruneBackups, sizeLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
+import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
@@ -272,7 +272,7 @@ export async function run(input) {
 /**
  * Work files of the held topics (operator 2026-11-19, 13 GB in one domain): tmp/_pomocne/ is emptied unless the turn waits
  * for a job, backup folders keep the first and the last three backups, a work folder over the limit gives a line at most
- * once an hour. Layout 1 (scratch/) and topic main (shared by threads) are left alone.
+ * once an hour; with that check go the work copies of skills that hold nothing new (scripts/work-classes.mjs). Layout 1 (scratch/) and topic main (shared by threads) are left alone.
  */
 export function tidyWork(ctx, work, { waiting = false, now = Date.now(), signals = [] } = {}) {
   if (!work.length || !ctx.projectDir) return;
@@ -286,6 +286,10 @@ export function tidyWork(ctx, work, { waiting = false, now = Date.now(), signals
     try {
       if (!waiting) clearHelpers(tmp);
       for (const dir of backupFolders(tmp)) pruneBackups(dir);
+      // With the size check, once an hour: work copies of skills that hold only versions the git of the brain has.
+      // Before the size line, so it counts what stays. Not while the turn waits for a job (it may run from a copy).
+      const copies = check && !waiting ? skillCopiesLine(t.id, clearSkillCopies(ctx.brainDir, tmp, { now })) : null;
+      if (copies) signals.push(copies);
       const line = check ? sizeLine(t.id, tmp, TMP_WARN_BYTES) : null;
       if (line) signals.push(line);
     } catch (err) { signals.push(`work files of ${t.id} not tidied: ${err.message.split('\n')[0]}`); }

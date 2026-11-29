@@ -167,7 +167,7 @@ const GIT_CHANGES = new Set(['remote', 'checkout', 'switch', 'init', 'clone', 'w
 const gitMemo = new Map();
 const stableQuery = (args) => GIT_STABLE.some((q) => (q[0] === 'remote' ? args.length === 3 : args.length === q.length) && q.every((a, i) => args[i] === a));
 
-export function git(args, { cwd, env, input } = {}) {
+export function git(args, { cwd, env, input, maxBuffer } = {}) {
   const memo = !env && input === undefined && stableQuery(args) ? `${path.resolve(cwd || process.cwd())}\0${args.join('\0')}` : null;
   if (memo && gitMemo.has(memo)) return { ...gitMemo.get(memo) };
   if (GIT_CHANGES.has(args[0])) gitMemo.clear();
@@ -176,6 +176,7 @@ export function git(args, { cwd, env, input } = {}) {
     env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' },
     encoding: 'utf8',
     input,
+    ...(maxBuffer ? { maxBuffer } : {}),
     // In a hook (hooks/run.mjs): git ends before the harness kills the hook; git removes its lock files when it is ended.
     timeout: globalThis.workflowHookDeadline ? Math.max(1000, globalThis.workflowHookDeadline - Date.now()) : undefined,
   });

@@ -31,6 +31,7 @@ import { personaSkillPrefix, prefixSkillText } from '../scripts/skills-sync.mjs'
 import { tokens } from '../scripts/keys.mjs';
 import { dataPath } from '../scripts/layout.mjs';
 import { workDir } from '../scripts/topic-files.mjs';
+import { helperDir } from '../scripts/work-classes.mjs';
 const toPosixPath = (p) => String(p).replace(/\\/g, '/');
 
 export const STRONG_MATCHES = 2;
@@ -41,6 +42,15 @@ const COMMON = new Set(['treba', 'pouzi', 'kedy', 'potom', 'alebo', 'tento', 'ta
 const args = parseArgs(process.argv.slice(2));
 const [cmd] = args._;
 const out = (s) => process.stdout.write(s + '\n');
+/** The brief line on work files; an attempt and a one-run script go to the helper folder where the end of a turn empties it. */
+function workFilesLine(ctx) {
+  const dir = workDir(ctx);
+  const helper = helperDir(ctx, dir);
+  const w = toPosixPath(dir);
+  return helper
+    ? `- Pracovné súbory iba do ${w}/, nikdy /tmp ani ~ (P-052): pokus a jednorazový skript do jeho ${path.basename(helper)}/ (koniec ťahu ho zmaže), klon a súbor, ktorý rodič ešte potrebuje, priamo doň.`
+    : `- Pracovné súbory (pokusy, klon, medzivýsledky) iba do ${w}/, nikdy /tmp ani ~ (P-052).`;
+}
 
 /** Skills with at least one meaningful task word in their name, description or aliases, most matches first (a count of distinct words). */
 export function matchSkills(skills, task) {
@@ -232,7 +242,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
       parts.push('## Nástroje agenta', `- Typ ${args.agent}: ${agentDef.tools ? agentDef.tools.join(', ') : 'všetky nástroje'}${agentDef.disallowed.length ? ` (bez ${agentDef.disallowed.join(', ')})` : ''}.`,
         w.length ? `- Zápis súborov: ${w.join(', ')}.` : '- Súbory zapisovať nevie: dáta vráť vo výsledku, uloží ich rodič.', '');
     }
-    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do brain, nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025).', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', `- Pracovné súbory (pokusy, klon, medzivýsledky) iba do ${toPosixPath(workDir(ctx))}/, nikdy /tmp ani ~ (P-052).`, '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
+    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do brain, nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025).', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
     if (bundled.length) {
       parts.push('## Pribalené skilly');
       // D-0065: in a persona the deployed copies are <persona>-<name>; the bundled text calls their scripts the same way.

@@ -5,11 +5,18 @@
 //   - backup (tmp/_zalohy/, also a folder named zaloha or zalohy in tmp/): a copy taken before a write to production
 //     (D-0021 of a domain); the first one of the folder and the last BACKUP_KEEP stay, the end of a turn removes the rest;
 //   - temporary (the rest of tmp/): the state of the work; it stays until done --topic (P-062).
+//   - a work copy of a skill (a folder with SKILL.md in tmp/) is temporary while it holds a change. One that holds only
+//     versions the git of the brain has, and that nobody changed for a day, goes at the end of a turn (operator
+//     2026-11-29, audit of one brain: 4 511 scripts in the work files of 14 topics, 3 305 of them a version of a skill
+//     script; a skill is edited in a copy and saved by save.mjs skill --script (P-013), a new copy came with every
+//     round of edits (sk, sk2, ... sk17), one skill held 143 scripts, and nothing removed a copy before done --topic).
 // Names linked to one file (a hardlink) are one backup. The size of a held work folder is checked at most once an hour.
 import fs from 'node:fs';
 import path from 'node:path';
 import { sizeOf, human, tmpFiles, workFinding } from './leftovers.mjs';
-import { MAIN } from './layout.mjs';
+import { MAIN, hasScratch, topicHome } from './layout.mjs';
+import { workDir } from './topic-files.mjs';
+import { git } from './util.mjs';
 
 export const HELPER_DIR = '_pomocne';
 export const BACKUP_DIR = '_zalohy';
@@ -17,6 +24,20 @@ export const BACKUP_DIRS = Object.freeze(new Set([BACKUP_DIR, 'zaloha', 'zalohy'
 export const BACKUP_KEEP = 3;
 export const SIZE_CHECK_MS = 60 * 60 * 1000;
 const SKIP = new Set(['node_modules', '.git']);
+/** A work copy of a skill that holds nothing new stays this long after its last change. */
+export const SKILL_COPY_KEEP_MS = 24 * 60 * 60 * 1000;
+const SKILL_FILE = 'SKILL.md';
+
+/**
+ * The helper folder of this thread's work files where the end of a turn empties it (layouts without scratch/, a held
+ * topic other than main), else null: the start block and a worker brief name it (operator 2026-11-29, audit: of 2 415
+ * script files agents wrote in 21 days at least half ran once, workers wrote 68 %, 4 % went to the helper folder, because
+ * only the line of a folder over the size limit named it).
+ */
+export function helperDir(ctx, dir = workDir(ctx)) {
+  if (!dir || !ctx?.projectDir || hasScratch(topicHome(ctx.brainDir, ctx.projectDir))) return null;
+  return path.basename(path.dirname(dir)) === MAIN ? null : path.join(dir, HELPER_DIR);
+}
 
 /** Remove the content of tmp/_pomocne/ (the folder stays): { files, bytes } removed. */
 export function clearHelpers(tmp) {
@@ -75,6 +96,77 @@ export function pruneBackups(dir, keep = BACKUP_KEEP) {
     }
   }
   return removed;
+}
+
+/** Folders with a SKILL.md in tmp/ (to the depth 5; not in a clone, node_modules, a dot, helper or backup folder). */
+export function skillCopies(tmp, depth = 5) {
+  const found = [];
+  const walk = (dir, d) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    if (entries.some((e) => e.name === '.git')) return;
+    if (dir !== tmp && entries.some((e) => e.isFile() && e.name === SKILL_FILE)) { found.push(dir); return; }
+    if (d < 1) return;
+    for (const e of entries) {
+      if (!e.isDirectory() || e.isSymbolicLink() || e.name.startsWith('.') || SKIP.has(e.name) || e.name === HELPER_DIR || BACKUP_DIRS.has(e.name)) continue;
+      walk(path.join(dir, e.name), d - 1);
+    }
+  };
+  walk(tmp, depth);
+  return found;
+}
+
+/** Files of a folder, or null when it holds something that is no plain file (a link, a socket): such a folder stays. */
+function plainFiles(dir) {
+  const out = [];
+  const walk = (a) => {
+    for (const e of fs.readdirSync(a, { withFileTypes: true })) {
+      const p = path.join(a, e.name);
+      if (e.isDirectory() && !e.isSymbolicLink()) { if (!walk(p)) return false; continue; }
+      if (!e.isFile()) return false;
+      const st = fs.statSync(p);
+      out.push({ path: p, time: st.mtimeMs, bytes: st.size });
+    }
+    return true;
+  };
+  try { return walk(dir) ? out : null; } catch { return null; }
+}
+
+/**
+ * Remove the work copies of skills in tmp/ that hold nothing to lose: every file is a version the history of the brain
+ * holds (git hash of the file among the objects of HEAD) and no file changed for `keepMs`. A copy with one changed or new
+ * file stays whole (its tests need the files beside it). Folders the removal left empty go too.
+ * Cost (P-079): one walk of the folder names; git runs only when an old copy exists. Returns [{ dir, files, bytes }].
+ */
+export function clearSkillCopies(brainDir, tmp, { now = Date.now(), keepMs = SKILL_COPY_KEEP_MS } = {}) {
+  const old = [];
+  for (const dir of skillCopies(tmp)) {
+    const files = plainFiles(dir);
+    if (files?.length && files.every((f) => now - f.time >= keepMs)) old.push({ dir, files });
+  }
+  if (!old.length) return [];
+  const objects = git(['rev-list', '--objects', '--no-object-names', 'HEAD'], { cwd: brainDir, maxBuffer: 512 * 1024 * 1024 });
+  if (!objects.ok) return [];
+  const known = new Set(objects.stdout.split('\n'));
+  const removed = [];
+  for (const { dir, files } of old) {
+    const hashes = git(['hash-object', '--stdin-paths'], { cwd: brainDir, input: files.map((f) => f.path).join('\n') });
+    const ids = hashes.ok ? hashes.stdout.trim().split('\n') : [];
+    if (ids.length !== files.length || !ids.every((id) => known.has(id))) continue;
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { continue; }
+    removed.push({ dir: path.relative(tmp, dir).split(path.sep).join('/'), files: files.length, bytes: files.reduce((n, f) => n + f.bytes, 0) });
+    for (let up = path.dirname(dir); up !== tmp && up.startsWith(tmp + path.sep); up = path.dirname(up)) {
+      try { fs.rmdirSync(up); } catch { break; }
+    }
+  }
+  return removed;
+}
+
+/** The line for the removed work copies of skills, or null. */
+export function skillCopiesLine(id, removed) {
+  if (!removed.length) return null;
+  const files = removed.reduce((n, r) => n + r.files, 0);
+  return `work files of topic ${id}: ${removed.length === 1 ? 'a work copy of a skill' : `${removed.length} work copies of skills`} removed from tmp/ (${removed.slice(0, 4).map((r) => r.dir).join(', ')}${removed.length > 4 ? `, +${removed.length - 4} more` : ''}; ${files} file${files === 1 ? '' : 's'}, ${human(removed.reduce((n, r) => n + r.bytes, 0))}): every file was a version the git of the brain holds and none changed for a day. To edit a skill keep one copy and write over it (not sk2, sk3); an old version: git show <commit>:<path>`;
 }
 
 /**

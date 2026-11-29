@@ -19,7 +19,7 @@ import { sessionKnowledgeSources, skillSources, knowledgeKinds } from './repo-kn
 import { dataPath, dataRel, dataLayoutVersion, layoutOf, topicHome, topicWorkLabel, hasData, hasScratch, layoutRefusal, dataName } from './layout.mjs';
 import { workDir, workTopic } from './topic-files.mjs';
 import { overview, overviewLines, obligationLines, isSupervisorSession } from './overview.mjs';
-import { repoWorkFinding } from './work-classes.mjs';
+import { repoWorkFinding, HELPER_DIR } from './work-classes.mjs';
 import { migrateLocalMail } from './comms-migrate.mjs';
 import { operatorProfile } from './people.mjs';
 export const BOOT_MARKERS = ['## Pravidlá', '## Stav vlákna', '## Index pamäte', '## Index rozhodnutí', '## Otvorené témy', '## Workflow'];
@@ -381,7 +381,9 @@ export function dataMapLines(ctx) {
     hasScratch(proj) && !inBrain
       ? `- práca témy: handover ${brain ? at('brain', brain, 'topics', t) : 'bez brainu'}, výsledky práce ${at(P, proj, 'materialy', t)}`
       : `- práca témy (${work}): ${brain ? at('brain', brain, 'topics', t) : at(P, proj, 'topics', t)}`,
-    `- pracovné súbory (mimo gitu, ${same || inBrain ? 'v brainu' : 'v repe projektu'}): ${toPosix(workDir(ctx))}/`,
+    // The helper folder is named here, where an agent reads the path (it was named only by the line of a folder over the
+    // size limit); `work-dir.mjs --helper` gives it for the topic the thread holds then. Topic main is not emptied.
+    `- pracovné súbory (mimo gitu, ${same || inBrain ? 'v brainu' : 'v repe projektu'}): ${toPosix(workDir(ctx))}/${hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? '' : `; jednorazový skript a výstup jedného kroku do ${HELPER_DIR}/ v priečinku témy (\`work-dir.mjs --helper\`; koniec ťahu ho zmaže, v téme main nie)`}`,
     `- rozhodnutia: ${brain ? at('brain', brain, 'decisions') : 'bez brainu'}${brain && !same && hasData(proj, 'outputs') ? `, rozhodnutie jedného repa (--repo) ${at(P, proj, 'decisions')}` : ''}`,
     `- výstupy: ${outputs}`,
     `- fakt o subjekte (pamäť agenta): ${brain ? at('brain', brain, 'memory') : 'bez brainu'}`,

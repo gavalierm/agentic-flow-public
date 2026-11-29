@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearHelpers, backupFolders, pruneBackups, sizeLine, repoWorkFinding } from '../scripts/work-classes.mjs';
+import { execFileSync } from 'node:child_process';
+import { clearHelpers, backupFolders, pruneBackups, sizeLine, repoWorkFinding, clearSkillCopies, SKILL_COPY_KEEP_MS } from '../scripts/work-classes.mjs';
 import { layoutFor } from '../scripts/layout.mjs';
 
 test('helpers go, backups keep the first and the last 3, the rest of tmp/ stays', () => {
@@ -59,4 +60,39 @@ test('the work files finding of a brain does not count the backups the flow rota
     write('topics/main/tmp/_zalohy/export-1.csv', 3000);
     assert.equal(repoWorkFinding(dir, map, { limit: 1024 }).files, 2, 'main: backup counted');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Operator 2026-11-29 (audit: 3 305 of 4 511 scripts in work files were versions of skill scripts): a removal of files,
+// so the test holds what must stay.
+test('a work copy of a skill goes only when git holds every file and nobody changed it for a day', () => {
+  const brain = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-sc-'));
+  const g = (...a) => execFileSync('git', a, { cwd: brain, stdio: 'pipe' });
+  const put = (rel, text, old = true) => {
+    const p = path.join(brain, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+    if (old) { const t = (Date.now() - SKILL_COPY_KEEP_MS - 60000) / 1000; fs.utimesSync(p, t, t); }
+  };
+  try {
+    g('init', '-q');
+    put('skills/alpha/SKILL.md', 'v1\n', false); put('skills/alpha/run-alpha.mjs', '// one\n', false);
+    g('add', '.'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+    put('skills/alpha/run-alpha.mjs', '// the second\n', false);
+    g('add', '.'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'two');
+    fs.writeFileSync(path.join(brain, '.gitignore'), 'tmp/\n');
+    const tmp = path.join(brain, 'topics', 't', 'tmp');
+    const copy = (dir, script, opts = {}) => { put(`topics/t/tmp/${dir}/SKILL.md`, 'v1\n', opts.old ?? true); put(`topics/t/tmp/${dir}/run-alpha.mjs`, script, opts.old ?? true); };
+    copy('sk/alpha', '// one\n');                 // an older version of the script: in git
+    copy('sk2/alpha', '// the second\n');                // the current version
+    copy('edit/alpha', '// three\n');             // a change nobody saved
+    copy('fresh/alpha', '// the second\n', { old: false }); // copied in this hour
+    copy('more/alpha', '// the second\n'); put('topics/t/tmp/more/alpha/notes.txt', 'new\n'); // a new file beside
+    put('topics/t/tmp/sk2/keep.txt', 'beside the copy\n');
+    const removed = clearSkillCopies(brain, tmp).map((r) => r.dir).sort();
+    assert.deepEqual(removed, ['sk/alpha', 'sk2/alpha']);
+    assert.ok(!fs.existsSync(path.join(tmp, 'sk')), 'a folder the removal left empty goes');
+    assert.ok(fs.existsSync(path.join(tmp, 'sk2', 'keep.txt')), 'a file beside the copy stays');
+    for (const d of ['edit', 'fresh', 'more']) assert.ok(fs.existsSync(path.join(tmp, d, 'alpha', 'run-alpha.mjs')), `${d} stays`);
+    assert.ok(fs.existsSync(path.join(tmp, 'more', 'alpha', 'SKILL.md')), 'a copy with one new file stays whole');
+  } finally { fs.rmSync(brain, { recursive: true, force: true }); }
 });
