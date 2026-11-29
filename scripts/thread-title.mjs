@@ -51,7 +51,8 @@ export function t3ThreadState(policy, thread, opts = {}) {
     const th = r.data?.thread;
     if (!th || typeof th !== 'object') return { known: false, gone: false, why: 'output without a thread object' };
     if (th.archived === true) return { known: true, gone: true, why: `thread ${thread} is archived (T3 status)` };
-    return { known: true, gone: false, why: null };
+    // settledAt: the operator marked the thread as settled in T3 (scripts/auto-close.mjs reads it), else null.
+    return { known: true, gone: false, why: null, settledAt: th.settled === true && typeof th.settledAt === 'string' ? th.settledAt : null };
   }
   // A shell that has no such program says "command not found": that is no answer of T3 about the thread.
   if (r.ran && THREAD_GONE.test(r.text) && !/command not found/i.test(r.text)) return { known: true, gone: true, why: r.text.slice(0, 160) };

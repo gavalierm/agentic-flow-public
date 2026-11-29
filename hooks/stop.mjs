@@ -38,6 +38,7 @@ import { transcriptTail } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
 import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
+import { startSweep } from '../scripts/auto-close.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
@@ -250,6 +251,8 @@ export async function run(input) {
     } else for (const x of results) { const line = savedLine(x.id, x.res); if (line) signals.push(line); }
   } else flush();
   tidyWork(ctx, work, { waiting: reply.state === WAITING, now, signals });
+  // Topics whose work ended close by themselves: a detached sweep of the brain, at most once in some hours (auto-close.mjs).
+  startSweep(ctx, { now });
   queue();
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings

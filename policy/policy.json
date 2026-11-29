@@ -106,6 +106,14 @@
     "code_copy_path": "../<project>-topics/<id>/",
     "stale_machine_hours": 12,
     "continue_max": 3,
+    "thread_send_command": "t3 thread send",
+    "auto_close": {
+      "idle_days": 3,
+      "settled_days": 1,
+      "sweep_hours": 6,
+      "max_per_sweep": 3,
+      "retry_days": 7
+    },
     "shared_checkouts": [],
     "classes": {
       "web": { "kind": "code", "thread": { "provider": "claudeAgent", "model": "claude-sonnet-5-5", "effort": "medium" }, "subagent_model": "sonnet" },

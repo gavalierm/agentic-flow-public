@@ -1,0 +1,59 @@
+// keep: guarded
+// A topic whose work ended closes by itself (operator 2026-11-29): the sweep picks only a topic without a next step that
+// owes nothing for idle_days, or whose holder thread the operator settled; it rings each topic once. A wrong pick closes
+// a topic with work in it, so the test holds what must never be picked.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setup } from './helpers.mjs';
+import { closeCandidates, ringClose, closeStep } from '../scripts/auto-close.mjs';
+import { loadContext, readThreadState } from '../scripts/config.mjs';
+import { threadTimers } from '../scripts/waker.mjs';
+import { dataPath } from '../scripts/layout.mjs';
+
+test('auto close: picks an idle topic that owes nothing or a settled thread, never work in progress; one ring per topic', () => {
+  const fx = setup({ layout: 2 });
+  try {
+    const topic = (id, ...handover) => {
+      assert.equal(fx.run('topic.mjs', ['create', id, '--subject', `Predmet ${id}`, '--class', 'ops']).status, 0);
+      assert.equal(fx.run('save.mjs', ['handover', id, '--task', 'Úloha', '--files', '', ...handover]).status, 0);
+    };
+    topic('finished', '--done', 'hotová práca', '--next', '', '--questions', '');
+    topic('asks', '--done', 'hotová práca', '--next', '', '--questions', 'Schváliť zmenu ceny produktu v obchode?');
+    topic('works', '--done', 'prvá časť', '--next', 'Dokončiť druhú časť');
+    const ctx = loadContext({ project: fx.project });
+    const age = (id, days) => {
+      const dir = dataPath(ctx.brainDir, 'topics', id);
+      const t = (Date.now() - days * 86400000) / 1000;
+      for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) fs.utimesSync(path.join(dir, f), t, t);
+    };
+    for (const id of ['finished', 'asks', 'works']) age(id, 5);
+    const active = () => ({ known: true, gone: false, settledAt: null });
+    const settled = () => ({ known: true, gone: false, settledAt: new Date(Date.now() - 2 * 86400000).toISOString() });
+    const ids = (threadState) => closeCandidates(ctx.brainDir, ctx.policy, { threadState }).map((c) => c.topic).sort();
+
+    assert.deepEqual(ids(active), ['finished'], 'a question for the operator and a next step keep a topic open');
+    assert.deepEqual(ids(settled), ['asks', 'finished'], 'a settled thread closes also a topic that waits for an answer, never one with a next step');
+    assert.deepEqual(ids(() => ({ known: false, gone: false })), [], 'T3 does not answer: nothing closes');
+    assert.deepEqual(ids(() => ({ known: true, gone: true })), [], 'an archived holder thread is the work of the overview');
+    age('finished', 1);
+    assert.deepEqual(ids(active), [], 'a topic changed a day ago waits');
+    age('finished', 5);
+
+    const [c] = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active });
+    const sent = [];
+    const ok = (cmd, args) => { sent.push([cmd, ...args]); return { status: 0, stdout: '', stderr: '' }; };
+    assert.equal(ringClose(ctx, c, { run: ok }).rung, true);
+    assert.deepEqual(sent[0].slice(-2), [c.thread, ctx.policy.prompt.continue_template], 'the ring is the continuation text, the step is in the timer');
+    assert.ok(threadTimers(readThreadState(ctx.brainDir, c.thread)).some((t) => t.then === closeStep(c)), 'the holder thread has the timer with the step');
+    assert.ok(closeStep(c).length <= 300, 'a timer keeps 300 characters');
+    assert.equal(ringClose(ctx, c, { run: ok }).rung, false, 'a second sweep does not ring again');
+    assert.deepEqual(ids(active), [], 'a rung topic is not picked again before retry_days');
+
+    const [q] = closeCandidates(ctx.brainDir, ctx.policy, { threadState: settled });
+    assert.equal(q.topic, 'asks');
+    assert.equal(ringClose(ctx, q, { run: () => ({ status: 1, stderr: 'no running T3 Code server' }) }).rung, false);
+    assert.ok(!threadTimers(readThreadState(ctx.brainDir, q.thread)).some((t) => t.then === closeStep(q)), 'a ring that failed leaves no timer');
+  } finally { fx.cleanup(); }
+});
