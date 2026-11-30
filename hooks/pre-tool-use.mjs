@@ -179,12 +179,35 @@ export function deniedCommand(command, rules, cwd = '', { key = 'harness.deny_co
 // An install of a browser driver that downloads its own browser. The machine has a browser and bin/browser.mjs drives it
 // (operator 2026-11-30: agents kept installing puppeteer next to the browser of the machine; on a server without unzip the
 // download left an empty folder each time). A project that lists the package installs it with `npm install` or `npm ci`.
-const BROWSER_INSTALL = /(?:^|[\s;&|(])(?:(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\b[^\n;&|]*?\s(?:puppeteer|playwright)(?:@[\w.^~-]+)?(?=\s|$|[;&|)])|(?:npx|pnpx|bunx)\s+(?:-y\s+|--yes\s+)?puppeteer\s+browsers\s+install\b)/;
-export function browserInstall(command) {
+// Three forms (2026-12-01: the python package and `playwright install` passed, and that is the way a brain took on
+// 2026-11-13): the node package, the python package, the download itself (`npx playwright install`, `python -m playwright
+// install`, `<venv>/bin/playwright install`, `npx @puppeteer/browsers install`; not `playwright install-deps`).
+const BROWSER_INSTALL = new RegExp(`(?:^|[\\s;&|(/])(?:${[
+  '(?:npm|pnpm|yarn|bun)\\s+(?:i|install|add)\\b[^\\n;&|]*?\\s(?:puppeteer|playwright)(?:@[\\w.^~-]+)?(?=\\s|$|[;&|)])',
+  '(?:pip3?|pipx|uv)\\s+(?:pip\\s+)?(?:install|add)\\b[^\\n;&|]*?\\s(?:playwright|pyppeteer)(?:[=<>~!\\[][^\\s;&|)]*)?(?=\\s|$|[;&|)])',
+  '(?:playwright|puppeteer\\s+browsers|@puppeteer/browsers)\\s+install(?=\\s|$|[;&|)])',
+].join('|')})`);
+const DRIVER_FILES = ['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'bun.lock', 'pyproject.toml', 'requirements.txt', 'uv.lock', 'poetry.lock'];
+/** The project of a directory names a browser driver in its manifest or lock file: the install is the project's own (e2e tests, a robot of the app). */
+function projectListsDriver(dir) {
+  for (let d = dir, i = 0; i < 12; i++) {
+    for (const f of DRIVER_FILES) {
+      try { if (/playwright|puppeteer/.test(fs.readFileSync(path.join(d, f), 'utf8'))) return true; } catch { /* no such file */ }
+    }
+    const up = path.dirname(d);
+    if (up === d || fs.existsSync(path.join(d, '.git'))) return false;
+    d = up;
+  }
+  return false;
+}
+export function browserInstall(command, cwd = '') {
   const text = dataQuotesMasked(String(command || ''));
   if (!BROWSER_INSTALL.test(text) || /PUPPETEER_SKIP_DOWNLOAD=/.test(text)) return null;
+  // The files are read only for a command that matched: the directory the command moves to, else the working directory.
+  const dirs = cwd ? shellDirs(text, cwd) : [];
+  if ((dirs.length > 1 ? dirs.slice(1) : dirs).some(projectListsDriver)) return null;
   const b = `node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'browser.mjs'))}`;
-  return `this machine has a browser and the workflow drives it, a second one is not downloaded: ${b} text <url> [<url> ...] [--out <dir>] (text of pages after their JavaScript), ${b} run <script.mjs> (export default async ({ browser, page, args }) => ...; clicks, forms, a loop over pages), ${b} shot <url> <file.png>. For a tool of your own: puppeteer-core (it downloads no browser) with executablePath from ${b} path. A project that lists the package in package.json installs it with npm install or npm ci`;
+  return `this machine has a browser and the workflow drives it, a second one is not downloaded: ${b} text <url> [<url> ...] [--out <dir>] (text of pages after their JavaScript), ${b} run <script.mjs> (export default async ({ browser, page, args }) => ...; clicks, forms, a loop over pages), ${b} shot <url> <file.png>. For a tool of your own: puppeteer-core (it downloads no browser) with executablePath from ${b} path. A project whose package.json, requirements or lock file names the driver installs it as before (the command runs in that project)`;
 }
 
 /** History operation that needs confirmation: a listed command as a whole word sequence, minus listed safe forms (P-018). */
@@ -2159,7 +2182,7 @@ function pathChecks(input, ctx, cwd) {
     // flow-public#66: a reminder next to the listing came too late (the listing was already in context); the first
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
-    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd);
+    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd);
     if (forbidden) return permissionOutput('deny', forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);

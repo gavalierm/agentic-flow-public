@@ -26,6 +26,6 @@ Stroj prehliadač má (chrome-headless-shell harnessu, inak Chrome, Chromium ale
 7. Stroj bez prehliadača (`browser.mjs` to povie): `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs install-browser` stiahne chrome-headless-shell (asi 280 MB), alebo `WORKFLOW_BROWSER=<cesta>`.
 8. Stránka, ktorá sa nenačítala (`FAILED`), je neprečítaný zdroj, nie zdroj bez obsahu: uveď ju vo Failures (P-019).
 
-nie `npm install puppeteer` ani `npm install playwright`, lebo sťahujú druhý Chrome vedľa toho, ktorý stroj má; na stroji bez `unzip` sťahovanie zlyhalo a ostal prázdny priečinok bez prehliadača (2026-11-30). Hook inštaláciu zamietne.
+nie `npm install puppeteer`, `npm install playwright`, `pip install playwright` ani `playwright install`, lebo sťahujú druhý Chrome vedľa toho, ktorý stroj má; na stroji bez `unzip` sťahovanie zlyhalo a ostal prázdny priečinok bez prehliadača (2026-11-30). Hook inštaláciu zamietne.
 nie `curl` na stránku, ktorej obsah načíta JavaScript, lebo tabuľky, varianty a EAN v odpovedi chýbajú (flow-public#52).
 nie 200 volaní `preview_*` na 200 stránok, lebo každé volanie je ťah modelu; `browser.mjs text --out` ich načíta jedným príkazom.
