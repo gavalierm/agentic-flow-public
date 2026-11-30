@@ -257,6 +257,20 @@ export function workDir(ctx) {
   return workDirFor(home, hasScratch(home) ? null : workTopic(ctx));
 }
 
+// Classes of work files inside the work folder (P-062, scripts/work-classes.mjs): the helper and the backup folder.
+export const HELPER_DIR = '_pomocne';
+export const BACKUP_DIR = '_zalohy';
+
+/**
+ * The folder `work-dir.mjs` prints for its options. One place for bin/work-dir.mjs and for the tool hook, which reads
+ * `$(node … work-dir.mjs)` in a command as this path.
+ */
+export function printedWorkDir(ctx, { main = false, helper = false, backup = false } = {}) {
+  const dir = workDir({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, thread: main ? null : ctx.thread });
+  const sub = helper ? HELPER_DIR : backup ? BACKUP_DIR : null;
+  return dir && sub && !hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? path.join(dir, sub) : dir;
+}
+
 /**
  * Folders of the work files of every topic this thread holds on this machine (layout 2: temy/<id>/tmp of each, workDir
  * first), else [workDir]. A worker brief of a thread with several topics names the folder of the topic the work is for

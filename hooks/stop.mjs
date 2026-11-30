@@ -30,7 +30,7 @@ import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine } from '../scripts/results.mjs';
 import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs';
-import { summaryState, WAITING, DONE } from '../scripts/topic-state.mjs';
+import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts } from '../scripts/topic-turn.mjs';
 import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, resumeAtFor } from '../scripts/waker.mjs';
@@ -60,7 +60,7 @@ export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor
 export const EMPTY_SECTION_REASON = (heading) => `the reply has the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
 export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
-export const COUNT_REASON = (said, saved, topics) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky ${topics ? `of the held topics ${saved.questions}` : '0 (this thread holds no topic)'}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${topics ? saved.tasks : 0}. The blocks are the content of these sections, so they survive a takeover and a new session: save the handover with the items (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") or write the blocks as saved; ${topics ? 'an item that is answered, done, refused or replaced by another way leaves both' : 'a question or task for the operator needs a held topic (spec 10.1)'} (spec 10.2, 10.3 item 1)`;
+export const COUNT_REASON = (said, saved) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky of the held topics ${saved.questions}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${saved.tasks}. The blocks are the content of these sections, so they survive a takeover and a new session: save the handover with the items (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") or write the blocks as saved; an item that is answered, done, refused or replaced by another way leaves both (spec 10.2, 10.3 item 1)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
 // Operator 2026-11-28: the fold of the items; the reply carries the counts, and in full only what the operator did not see.
 export const FOLD_REASON = (reply, said, fold) => `the operator folded the items for the operator in this thread, and the reply does not match: before the state line it needs the line "${FOLD_LINE(fold.tasks, fold.questions)}" (the handover of the held topics holds ${fold.questions} question(s) and ${fold.tasks} task(s)) and no block of the items the operator already saw; in full, numbered under its heading, goes only an item they did not see yet: ${fold.newQuestions.length} under **Otázky na operátora:**${fold.newQuestions.length ? ` (${quoted(fold.newQuestions)})` : ''}, ${fold.newTasks.length} under **Úlohy pre operátora:**${fold.newTasks.length ? ` (${quoted(fold.newTasks)})` : ''}. The reply has ${reply.fold ? `the line "${FOLD_LINE(reply.fold.tasks, reply.fold.questions)}"` : 'no such line'} and blocks with ${said.questions} question(s) and ${said.tasks} task(s). An item you added or removed goes into the handover first (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") (P-061, spec 10.3 item 1)`;
@@ -103,7 +103,10 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   // Folded (and an item exists): the line with the counts of the handover, and blocks only with the items not seen yet.
   if (fold && saved.questions + saved.tasks > 0) {
     if (reply.fold?.questions !== saved.questions || reply.fold?.tasks !== saved.tasks || said.questions !== fold.newQuestions.length || said.tasks !== fold.newTasks.length) return FOLD_REASON(reply, said, fold);
-  } else if (said.questions !== saved.questions || said.tasks !== saved.tasks) return COUNT_REASON(said, saved, facts.length > 0);
+  // A thread that holds no topic has no handover to match (operator 2026-11-30: a question answered by reading got a topic only
+  // to carry "Mám to prestaviť?"; the answer was ready after 41 s of a 97 s turn). Its items live in the thread; work needs a
+  // topic (PreToolUse, `noTopicWork`), a question to the operator does not.
+  } else if (facts.length && (said.questions !== saved.questions || said.tasks !== saved.tasks)) return COUNT_REASON(said, saved);
   if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
   const asks = facts.some((f) => f.facts.questions > 0 && !isDiscussionMode(f.topic));
   // A turn that goes on with a next step needs no dialog: it would hold the continuation (the question stays in the reply).
@@ -200,7 +203,8 @@ export async function run(input) {
   // got "this thread holds no topic" at every reply; save handover main takes --questions and --tasks). Its next step gives no
   // continuation and its record gets no turn state (P-045): the work files, results and continuation below stay on `work`.
   const facts = held.map((topic) => ({ topic, facts: topicFacts(topic, alarms, { turnEnd: now, now, itemsOnly: isMainTopic(topic) }) }));
-  const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || alarms.background.length || alarms.awaiting.length ? WAITING : DONE);
+  // No held topic: the items of the reply are the facts (an alarm first, as with a topic).
+  const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || alarms.background.length || alarms.awaiting.length ? WAITING : (reply.questions?.length || reply.tasks?.length ? QUESTION : DONE));
   const turnSource = before.turn_source || 'operator';
   // Only whether a dialog was asked in this turn (PreToolUse keeps its time), not its content (10.3 item 3).
   const dialog = !!before.dialog_at && (!before.turn_started_at || before.dialog_at >= before.turn_started_at);

@@ -198,6 +198,9 @@ function broad(p, anchors) {
  */
 const rooted = (e) => process.platform === 'win32' || !e.startsWith('/') || fs.existsSync(`/${e.split('/')[1]}`);
 
+// Options whose value is a name pattern for the program (rsync, tar, grep, rg, find), not a path the call reaches.
+const PATTERN_OPTIONS = new Set(['--exclude', '--include', '--exclude-dir', '--include-dir', '--filter', '--glob', '--iglob', '-name', '-iname']);
+
 /** Paths a call reaches and whether it may change them. A shell command counts as read-only only when every program in it is a known reader. */
 export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = []) {
   const raw = [];
@@ -234,8 +237,13 @@ export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = [])
         if (t.some((x) => ['-delete', '-exec', '-execdir', '-ok', '-okdir', '-fprint', '-fprintf', '-fls'].includes(x))) write = true;
       } else if (!READ_PROGRAMS.has(program)) write = true;
       let skipNext = INTERPRETERS.has(program);
+      let pattern = false;
       for (const tok of t.slice(i + 1)) {
         if (skipNext && !tok.startsWith('-')) { skipNext = INTERPRETERS.has(tok.split(/[\\/]/).pop().toLowerCase()); continue; }
+        // The value of a filter option is a pattern, no path (`rsync --exclude=.DS_Store`, `find -name .git`): a file of
+        // that name in the session folder was locked, and the command with full paths was refused too (carol 2026-11-29).
+        if (pattern) { pattern = false; continue; }
+        if (PATTERN_OPTIONS.has(tok.split('=')[0])) { pattern = !tok.includes('='); continue; }
         const val = tok.includes('=') && tok.startsWith('-') ? tok.slice(tok.indexOf('=') + 1) : tok;
         if (!val || val.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(val)) continue;
         const e = expand(val);

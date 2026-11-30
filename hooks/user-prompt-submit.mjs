@@ -103,6 +103,13 @@ export function topicFromMessageLine(projectName, named, topics = []) {
 }
 
 /**
+ * A question in a thread without a topic is answered there (operator 2026-11-30: „prečo vo flow nemôžem robiť jednoduché
+ * tasky"; a question „je niečo voľné?" opened the handover of a topic another thread held, asked about its takeover and got
+ * a topic of its own). The topic comes with the first instruction to change something (`topic_gate`).
+ */
+export const NO_TOPIC_QUESTION_LINE = (projectName) => `topic: this thread holds no topic and this question needs none: answer it from what you read, do not claim, create or take over a topic for it and do not offer a takeover (a topic another thread holds stays there); the reply starts with the line "${projectName} / bez témy" and may end with **Otázky na operátora:** without a handover; the topic comes with the first instruction to change something (P-012)`;
+
+/**
  * T3 Code marks a message its tools sent (a bell of the mail, a timer bell), before the text and with a space or an empty
  * line after it: "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]" (T3 Code
  * from 2026-11-22). With the mark the bell was no longer the whole prompt, so every bell ran as a turn of the operator:
@@ -542,6 +549,7 @@ export async function run(input) {
   const openTopics = noTopic ? listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject && t.state !== 'closed') : [];
   const named = noTopic ? namedTopic(String(input.prompt || ''), openTopics) : null;
   if (gate || named) extras.push(topicFromMessageLine(ctx.projectName, named, openTopics));
+  else if (noTopic && turnIntent === 'question') extras.push(NO_TOPIC_QUESTION_LINE(ctx.projectName));
   if (gate) startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...noTopicJob(openTopics) });
   // Spec 10.2: the operator's message in the thread is progress (the continuation count starts from zero); a harness
   // notice alone (a task end) is none.

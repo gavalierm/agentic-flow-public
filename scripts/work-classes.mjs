@@ -15,11 +15,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sizeOf, human, tmpFiles, workFinding } from './leftovers.mjs';
 import { MAIN, hasScratch, topicHome } from './layout.mjs';
-import { workDir } from './topic-files.mjs';
+import { workDir, HELPER_DIR, BACKUP_DIR } from './topic-files.mjs';
+export { HELPER_DIR, BACKUP_DIR };
 import { git } from './util.mjs';
 
-export const HELPER_DIR = '_pomocne';
-export const BACKUP_DIR = '_zalohy';
 export const BACKUP_DIRS = Object.freeze(new Set([BACKUP_DIR, 'zaloha', 'zalohy']));
 export const BACKUP_KEEP = 3;
 export const SIZE_CHECK_MS = 60 * 60 * 1000;

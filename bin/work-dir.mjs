@@ -10,18 +10,13 @@
 import fs from 'node:fs';
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
-import { workDir } from '../scripts/topic-files.mjs';
-import { hasScratch, topicHome } from '../scripts/layout.mjs';
-import { HELPER_DIR, BACKUP_DIR } from '../scripts/work-classes.mjs';
-import path from 'node:path';
+import { printedWorkDir } from '../scripts/topic-files.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 try {
   const ctx = loadContext({ project: typeof args.project === 'string' ? args.project : undefined, requireBrain: false });
-  let dir = workDir({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, thread: args.main ? null : ctx.thread });
+  const dir = printedWorkDir(ctx, { main: !!args.main, helper: !!args.helper, backup: !!args.backup });
   if (!dir) fail(`work-dir: no work files folder for ${ctx.projectDir}`);
-  const sub = args.helper ? HELPER_DIR : args.backup ? BACKUP_DIR : null;
-  if (sub && !hasScratch(topicHome(ctx.brainDir, ctx.projectDir))) dir = path.join(dir, sub);
   fs.mkdirSync(dir, { recursive: true });
   process.stdout.write(`${dir}\n`);
 } catch (err) {

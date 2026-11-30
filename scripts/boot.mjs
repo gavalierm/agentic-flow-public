@@ -228,7 +228,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   if (ctx.thread && named) status += `\nyour first reply in this session starts with the line "${ctx.projectName} / ${named.id}" (spec 10.7)`;
   // A thread without a topic wrote the name of its skill there, so the line read like a topic (operator 2026-11-17).
   // The topic comes from the operator's first message (operator 2026-11-17: a first message "Téma: Xy" got "bez témy").
-  else if (ctx.thread && ctx.brainDir) status += `\nyour first reply in this session starts with the line "${ctx.projectName} / <topic>": the topic comes from the operator's first message (the one it names, "Téma: X", or the open topic it continues, else a new one); claim or create it before the reply; "${ctx.projectName} / bez témy" only for a reply without any work (spec 10.7, P-012; never a skill or thread name in place of the topic)`;
+  else if (ctx.thread && ctx.brainDir) status += `\nyour first reply in this session starts with the line "${ctx.projectName} / <topic>": the topic comes from the operator's first message (the one it names, "Téma: X", or the open topic it continues, else a new one); claim or create it before the reply; "${ctx.projectName} / bez témy" for a reply without work: an answer you get by reading (no change, no file) is no work and takes no topic (spec 10.7, P-012; never a skill or thread name in place of the topic)`;
   if (ctx.brainDir && ctx.thread) {
     const recorded = recordRules ? { rules_hash: rulesHash(rules.text), rules_sections: rulesSections(rules.text) } : null;
     // A compaction runs inside a turn: the turn keeps who started it (a turn a message started read as the operator's

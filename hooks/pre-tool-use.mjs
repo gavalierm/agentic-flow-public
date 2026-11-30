@@ -15,7 +15,7 @@ import { SUBAGENT_ALLOWED, recordWaitingOperator, isMainTopic } from '../scripts
 import { knowledgeDirOf, knowledgeLabel } from '../scripts/repo-knowledge.mjs';
 import { findSecret, secretsDir } from '../scripts/secrets.mjs';
 import { LAYOUT, dataPath, isWorkPath, workLabel, topicHome, topicWorkLabel, isSessionWorkPath, hasScratch } from '../scripts/layout.mjs';
-import { workDir, heldWorkDirs } from '../scripts/topic-files.mjs';
+import { workDir, heldWorkDirs, printedWorkDir } from '../scripts/topic-files.mjs';
 
 /**
  * Work files of this session (P-052) in the topic home (D-0056): a brain in layout 2 temy/<any topic>/ but .tema.json and
@@ -334,6 +334,27 @@ export function expandAssigned(command) {
     for (const m of out.matchAll(/(?:^|\s)(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"$`]*"|'[^']*'|[^\s;&|$`'"()<>]+)(?=\s|$)/g)) vars[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
     return out;
   }).join('');
+}
+
+/**
+ * A folder the command asks the shell for, as its path: `$(node … work-dir.mjs)` (the command the rules give for the work
+ * files folder), and `$(pwd)` / `$PWD` before the first cd. The readers of targets do not know the value of a
+ * substitution, and after `cd "$W/x"` they kept the session folder: `W=$(… work-dir.mjs); cd "$W/clone" && git init`
+ * read as `git init` in the session folder. In a persona that folder is the brain, so the command was refused as a shell
+ * write into the brain (carol 2026-11-29). A work-dir.mjs call with --project stays as it is.
+ */
+export function expandKnownDirs(command, cwd, ctx = null) {
+  let text = String(command);
+  if (ctx?.projectDir && text.includes('work-dir.mjs')) {
+    text = text.replace(/\$\(\s*node\s+\S*work-dir\.mjs((?:\s+--(?:main|helper|backup))*)\s*\)|`\s*node\s+\S*work-dir\.mjs((?:\s+--(?:main|helper|backup))*)\s*`/g, (m, a, b) => {
+      const flags = a ?? b ?? '';
+      try { return printedWorkDir(ctx, { main: flags.includes('--main'), helper: flags.includes('--helper'), backup: flags.includes('--backup') }) || m; } catch { return m; }
+    });
+  }
+  if (!/\bpwd\b|\bPWD\b/.test(text)) return text;
+  const cd = text.search(/(?:^|[\s;&|(])(?:cd|pushd)\s/);
+  const head = cd < 0 ? text : text.slice(0, cd);
+  return head.replace(/\$\(\s*pwd\s*\)|`\s*pwd\s*`|\$(?:\{PWD\}|PWD\b)/g, () => cwd) + (cd < 0 ? '' : text.slice(cd));
 }
 
 /**
@@ -660,7 +681,9 @@ export function runsDomainMove(command) {
 export function shellWriteTargets(command, cwd = process.cwd(), env = process.env) {
   const found = [];
   let base = cwd;
+  let baseKnown = true;
   const home = env.HOME || '';
+  const rooted = (p) => p === '~' || p.startsWith('~/') || path.isAbsolute(gitBashPath(p));
   const abs = (p) => path.resolve(base, gitBashPath(p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : p));
   const add = (w, sure = true) => {
     // the temp dir expanded by expandTemp keeps its spaces masked so it stays one word
@@ -683,7 +706,9 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     }
     for (const r of seg.redirects) if (['>', '>>', '>|', '&>', '&>>', '<>'].includes(r.op)) add(r.target);
     if (!prog) continue;
-    if (prog === 'cd') { const d = words[lead + 1]; if (d && !d.dynamic) base = abs(d.text); continue; }
+    // After `cd` into a folder only the shell knows (`cd "$DIR/x"`), a folder git makes there is unknown too: read against
+    // the session folder, `cd "$W/clone" && git init` was a git init in the root of a persona's brain (carol 2026-11-29).
+    if (prog === 'cd') { const d = words[lead + 1]; if (d?.dynamic) baseKnown = false; else if (d) { baseKnown = baseKnown || rooted(d.text); base = abs(d.text); } continue; }
     const rest = words.slice(lead + 1);
     const positional = [];
     for (let i = 0; i < rest.length; i++) {
@@ -713,7 +738,8 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
         const pos = [];
         for (let k = i + (sub === 'worktree add' ? 2 : 1); k < rest.length; k++) { const t = rest[k].text; if (t.startsWith('-')) { if (valued.test(t)) k++; continue; } pos.push(rest[k]); }
         const made = sub === 'clone' ? (pos[1] || (pos[0] && !pos[0].dynamic ? { text: path.basename(pos[0].text.replace(/[\\/]+$/, '')).replace(/\.git$/, '') } : null)) : sub === 'init' ? (pos[0] || { text: '.' }) : pos[0];
-        if (made && !made.dynamic && made.text) add(dir && !path.isAbsolute(made.text) ? path.join(dir, made.text) : made.text);
+        const where = made && !made.dynamic && made.text ? (dir && !path.isAbsolute(made.text) ? path.join(dir, made.text) : made.text) : null;
+        if (where && (baseKnown || rooted(where))) add(where);
       }
     }
     // `dd of=FILE` names its output as an operand, not as an option (broad test 2026-11-23).
@@ -2120,7 +2146,7 @@ function pathChecks(input, ctx, cwd) {
   }
 
   if (tool === 'Bash' || tool === 'PowerShell') {
-    const cmd = String(toolInput.command || '');
+    const cmd = expandKnownDirs(toolInput.command || '', cwd, ctx);
     snapshotShell(ctx, input.tool_use_id, shellDirs(cmd, cwd), threadStateBirths(cmd, cwd, ctx.thread));
     const cat = catalogCheck(input, ctx, cwd);
     if (cat?.deny) return permissionOutput('deny', cat.deny);

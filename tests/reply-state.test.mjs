@@ -185,11 +185,14 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     assert.ok(!st.timer && !(st.timers || []).length, 'otázka arms no timer (spec 10.2: otázka has no alarm)');
     assert.equal(topicRecord(fx, 'alpha').turn.state, 'otázka');
     assert.equal(topicRecord(fx, 'alpha').turn.alarm_at, null);
-    // a thread without a held topic has neither block (10.1)
+    // a thread without a held topic asks without a handover (operator 2026-11-30: a question answered by reading got a topic
+    // only to carry the question back); its state follows the items of the reply
     const fy = setup({ thread: 'z9' });
     try {
-      fy.hook('user-prompt-submit.mjs', { prompt: 'ahoj' });
-      assert.match(fy.hook('stop.mjs', { last_assistant_message: '**Otázky na operátora:**\n1. Aká téma?\n\n**Handover:** žiadny\n\n**Stav:** otázka', raw: true }).json.reason, /needs a held topic/);
+      assert.match(fy.hook('user-prompt-submit.mjs', { prompt: 'je na switchi nieco volne?' }).context, /this question needs none: answer it from what you read/);
+      const back = 'Voľný je port 8.\n\n**Otázky na operátora:**\n1. Mám ho prestaviť?\n\n**Stav:** ';
+      assert.equal(fy.hook('stop.mjs', { last_assistant_message: `${back}otázka`, raw: true }).json.decision, undefined);
+      assert.match(fy.hook('stop.mjs', { last_assistant_message: `${back}hotovo`, raw: true }).json.reason, /otázka/);
     } finally { fy.cleanup(); }
   } finally { fx.cleanup(); }
 });
