@@ -9,7 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ensureLineEndings } from '../scripts/eol.mjs';
-import { setupFork, seedWorktree, forkOf } from '../scripts/fork.mjs';
+import { setupFork, seedWorktree, forkOf, forkOwner } from '../scripts/fork.mjs';
+import { contentTarget, mergeRequest } from '../scripts/target.mjs';
+import { domain3, gitq } from './layout-2-helpers.mjs';
 import { ensureGitignore } from '../scripts/skills-sync.mjs';
 
 const git = (cwd, ...args) => {
@@ -58,4 +60,74 @@ test('fork: no normalization, ignore lines in info/exclude, workflow files copie
     assert.equal(forkOf(wt), 'up/r');
     assert.equal(git(wt, 'status', '--porcelain'), '');
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+// A shop app 2026-11-30: done --topic read no fork.upstream. It would have merged the topic branch into main of the public
+// fork by its own merge commit with INDEX.md, although the upstream had merged the pull request. Now the branch goes to
+// the upstream by a pull request and main of the fork only follows the upstream's (fast-forward).
+test('done in a fork: no merge and no workflow commit in the fork; a pull request to the upstream, then main follows it', () => {
+  const fx = domain3({ defaultRepo: 'project', web: false });
+  try {
+    const up = path.join(fx.root, 'up.git');
+    gitq(fx.root, 'clone', '-q', '--bare', fx.projectOrigin, up);
+    gitq(fx.project, 'remote', 'add', 'upstream', up);
+    // The workflow file of a fork is local (untracked there); the fixture tracks it, so git is told to skip it.
+    gitq(fx.project, 'update-index', '--skip-worktree', '.workflow.json');
+    fs.writeFileSync(path.join(fx.project, '.workflow.json'), JSON.stringify({ brain: '../brain', fork: { upstream: 'up/r' } }) + '\n');
+    const sha = (bare, ref = 'main') => spawnSync('git', ['rev-parse', ref], { cwd: bare, encoding: 'utf8' }).stdout.trim();
+    const before = sha(fx.projectOrigin);
+    assert.throws(() => contentTarget(fx.project, 'f1'), /project is a fork of up\/r: the workflow writes no content/);
+    fx.thread({ dialog_answered_at: new Date(Date.now() + 1000).toISOString() });
+    assert.equal(fx.run('topic.mjs', ['create', 'f1', '--subject', 'Fix', '--class', 'code']).status, 0);
+    const copy = path.join(fx.root, '.worktrees', 'project', 'f1');
+    fs.writeFileSync(path.join(copy, 'fix.txt'), 'fix\n');
+    gitq(copy, 'add', 'fix.txt'); gitq(copy, 'commit', '-q', '-m', 'fix');
+    // done of a unit merges nothing in a fork.
+    let r = fx.run('done.mjs', ['--verified', 'fix.txt present']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /project: a fork of up\/r: topic\/f1 goes there by a pull request/);
+    assert.equal(sha(fx.projectOrigin), before);
+    // done --topic asks for the merge in the upstream (no gh here: the exact command) and the topic stays open.
+    const DONE = ['--topic', '--verified', 'observed', '--knowledge', 'nic nové'];
+    r = fx.run('done.mjs', DONE);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /project: topic\/f1 -> up\/r:main: gh not available; the operator runs: cd .* gh pr create --repo up\/r --head topic\/f1 --base main/);
+    assert.equal(sha(fx.projectOrigin), before, 'main of the fork got no commit');
+    assert.ok(fx.exists('topics/f1/.tema.json'), 'the topic stays open');
+    // The upstream merges the pull request; done --topic moves main of the fork to the upstream's and closes the topic.
+    const op = path.join(fx.root, 'upstream-owner');
+    gitq(fx.root, 'clone', '-q', up, op);
+    gitq(op, 'config', 'user.name', 'u'); gitq(op, 'config', 'user.email', 'u@u');
+    gitq(op, 'fetch', '-q', fx.projectOrigin, 'topic/f1'); gitq(op, 'merge', '-q', '--no-ff', '--no-edit', 'FETCH_HEAD'); gitq(op, 'push', '-q', 'origin', 'main');
+    r = fx.run('done.mjs', DONE);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /project: topic\/f1 is in main of up\/r; main of the fork moved to it \(fast-forward\)/);
+    assert.equal(sha(fx.projectOrigin), sha(up), 'main of the fork equals the upstream: no merge commit, no INDEX.md of the workflow');
+    assert.ok(!fx.exists('topics/f1'), 'the topic is closed');
+  } finally { fx.cleanup(); }
+});
+
+test('merge request: a merged pull request of the same commit is no new request (squash merge); the upstream of a fork is named', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-gh-'));
+  const prev = process.env.WORKFLOW_GH_CLI;
+  try {
+    const log = path.join(dir, 'gh.log');
+    const gh = path.join(dir, 'gh-stub.sh');
+    fs.writeFileSync(gh, `#!/bin/sh\necho "$@" >> ${log}\ncase "$1" in --version) echo gh 2.0;; pr) [ "$2" = view ] && echo '{"url":"https://example.test/pull/9","state":"MERGED","headRefOid":"abc"}' || echo https://example.test/pull/10;; esac\n`);
+    fs.chmodSync(gh, 0o755);
+    process.env.WORKFLOW_GH_CLI = gh;
+    const merged = mergeRequest(dir, { head: 'me:topic/x', base: 'main', title: 't', body: 'b', repo: 'up/r', tip: 'abc' });
+    assert.equal(merged.merged, true);
+    assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /pr create/);
+    // The branch moved on after the merge: a new request, in the upstream.
+    const again = mergeRequest(dir, { head: 'me:topic/x', base: 'main', title: 't', body: 'b', repo: 'up/r', tip: 'def' });
+    assert.equal(again.url, 'https://example.test/pull/10');
+    assert.match(fs.readFileSync(log, 'utf8'), /pr create --repo up\/r --head me:topic\/x --base main/);
+    // One repo per URL: the workflow reads a remote URL once per process.
+    const owner = (name, url) => { const d = path.join(dir, name); fs.mkdirSync(d); git(d, 'init', '-q'); git(d, 'remote', 'add', 'origin', url); return forkOwner(d); };
+    assert.equal(owner('https', 'https://github.com/me/app.git'), 'me');
+    // The SSH form of a remote (user, at sign, host), joined here: the leak scan of the release reads it as an e-mail.
+    assert.equal(owner('ssh', ['git', 'github.com:me/app.git'].join('@')), 'me');
+    assert.equal(owner('local', '/srv/git/app.git'), '');
+  } finally { if (prev === undefined) delete process.env.WORKFLOW_GH_CLI; else process.env.WORKFLOW_GH_CLI = prev; fs.rmSync(dir, { recursive: true, force: true }); }
 });

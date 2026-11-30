@@ -45,7 +45,8 @@ import { resultsActive, syncResults, citedWork, tmpOwner, savedLine, countFiles 
 import { readTopics } from '../scripts/records.mjs';
 import { topicFiles, handoverTask, confirmRefusal, bellRefusal, ownStepRequested, removeTopicTmp, parseTypeTriage, typeTriageListing, UNCLEAR, NEW_TYPE } from '../scripts/triage.mjs';
 import { hasTypeTriage, targetRepos, targetRepoDir, targetBranch, targetProtected, topicBranch, contentBranch, contentWrite, contentWhere, outputTypes, withTopicHeader, onOrigin, mergedInto, mergeRequest } from '../scripts/target.mjs';
-import { cloneMerge } from '../scripts/own-clone.mjs';
+import { cloneMerge, fastForwardCheckout } from '../scripts/own-clone.mjs';
+import { forkOf, forkOwner, followUpstream } from '../scripts/fork.mjs';
 import { mergeRefusal } from '../scripts/topic-branches.mjs';
 import { pushBranch } from '../scripts/push-hook.mjs';
 
@@ -522,6 +523,33 @@ function settleRepos(ctx, id, topic, names, { contentOnly = false, unit = false 
     const fetch = gitRemote(['fetch', '--quiet', '--prune', 'origin'], { cwd: dir });
     if (!fetch.ok) { failures.push({ repo: name, error: `fetch from origin failed: ${fetch.stderr.split('\n')[0]}` }); continue; }
     const target = targetBranch(dir);
+    const request = (head, opts = {}) => mergeRequest(dir, { head, base: target, title: `${head} -> ${target} (topic ${id})`, body: `Topic ${id}: ${topic.subject || ''}\n\nMerge request of done --topic (flow v2, spec 4.1, 4.6).`, ...opts });
+    const upstream = forkOf(dir);
+    if (upstream) {
+      // A fork (scripts/fork.mjs): its target branch only follows the upstream's. No merge commit and no INDEX.md of
+      // the workflow there; the topic branch goes to the upstream by a pull request (a shop app 2026-11-30: done would
+      // have merged the branch into main of the public fork although the upstream had merged its pull request).
+      if (contentOnly) continue;
+      const up = gitRemote(['fetch', '--quiet', '--prune', 'upstream'], { cwd: dir });
+      if (!up.ok) { failures.push({ repo: name, error: `fetch from upstream failed: ${up.stderr.split('\n')[0]}` }); continue; }
+      let open = !mergedInto(dir, branch, target, 'upstream');
+      if (open && unit) { lines.push(`${name}: a fork of ${upstream}: ${branch} goes there by a pull request, done --topic asks for it`); continue; }
+      if (open) {
+        const owner = forkOwner(dir);
+        const req = request(owner ? `${owner}:${branch}` : branch, { repo: upstream, tip: git(['rev-parse', `refs/remotes/origin/${branch}`], { cwd: dir }).stdout.trim() });
+        open = !req.merged;
+        if (open) {
+          requests.push({ repo: name, head: branch, base: `${upstream}:${target}`, ...req });
+          lines.push(`${name}: ${branch} -> ${upstream}:${target}: ${req.url ? `${req.how} ${req.url}` : `${req.how}; the operator runs: ${req.command}`}`);
+          continue;
+        }
+      }
+      if (unit) continue;
+      const follow = followUpstream(dir, target);
+      const note = follow.moved ? fastForwardCheckout(dir, target) : follow.note;
+      lines.push(`${name}: ${onOrigin(dir, branch) ? `${branch} is in ${target} of ${upstream}` : `nothing to merge into ${target} of ${upstream}`}${follow.moved ? `; ${target} of the fork moved to it (fast-forward)` : ''}${note ? `; ${note}` : ''}`);
+      continue;
+    }
     const heads = [...(contentOnly ? [] : [branch]), contentBranch(id)].filter((b) => onOrigin(dir, b) && !mergedInto(dir, b, target));
     if (!heads.length) { lines.push(`${name}: nothing to merge into ${target}${onOrigin(dir, branch) ? ` (${branch} is in it)` : ''}`); continue; }
     // Work on paths of an older data layout (a branch forked before the migration) never merges (a shop repo 2026-11-16).
@@ -530,7 +558,9 @@ function settleRepos(ctx, id, topic, names, { contentOnly = false, unit = false 
     if (unit && targetProtected(dir)) { lines.push(`${name}: target branch ${target} is protected: done --topic asks for the merge of ${heads.join(', ')} (spec 4.1)`); continue; }
     if (targetProtected(dir) || contentOnly) {
       for (const head of heads) {
-        const req = mergeRequest(dir, { head, base: target, title: `${head} -> ${target} (topic ${id})`, body: `Topic ${id}: ${topic.subject || ''}\n\nMerge request of done --topic (flow v2, spec 4.1, 4.6).` });
+        const req = request(head, { tip: git(['rev-parse', `refs/remotes/origin/${head}`], { cwd: dir }).stdout.trim() });
+        // The operator merged the request by a squash or a rebase: the branch is not in the history of the target.
+        if (req.merged) { lines.push(`${name}: ${head} is in ${target} (${req.how} ${req.url})`); continue; }
         requests.push({ repo: name, head, base: target, ...req });
         lines.push(`${name}: ${head} -> ${target}: ${req.url ? `${req.how} ${req.url}` : `${req.how}; the operator runs: ${req.command}`}`);
       }

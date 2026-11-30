@@ -3,9 +3,11 @@
 // .claude/settings.json, .brain/, ignore lines) are never committed there: they stay untracked, ignored in
 // <git common dir>/info/exclude (shared by every worktree), and a topic worktree gets a copy of them. Line endings are not
 // normalized (that rewrites the upstream's files, e.g. a CRLF fixture its tests assert on).
+// done (bin/done.mjs settleRepos) merges nothing in a fork: the topic branch goes to the upstream by a pull request and,
+// once it is merged there, the fork's target branch is moved to the upstream's by a fast-forward push (2026-11-30).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, readJson, exists } from './util.mjs';
+import { git, gitRemote, readJson, exists } from './util.mjs';
 import { WORKFLOW_CONFIG } from './config.mjs';
 
 /** Local files of the workflow in a fork (copied into each topic worktree). */
@@ -44,6 +46,29 @@ export function setupFork(dir, { upstream, url }) {
   if (!has && url) git(['remote', 'add', 'upstream', url], { cwd: dir });
   if (url) git(['fetch', '--quiet', 'upstream'], { cwd: dir });
   return `fork of ${upstream}: remote upstream${url ? ` ${url}` : ''}; workflow files stay untracked (.git/info/exclude), main follows upstream, changes go to ${upstream} by pull request`;
+}
+
+/** Owner of the fork on its host, from the URL of origin (the head of its pull request is `<owner>:<branch>`); '' for a local path. */
+export function forkOwner(dir) {
+  const url = git(['remote', 'get-url', 'origin'], { cwd: dir }).stdout.trim();
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]+\/|[^/\s@]+@[^:/\s]+:)([^/]+)\/[^/]+?(?:\.git)?\/?$/i.exec(url);
+  return m ? m[1] : '';
+}
+
+/**
+ * The target branch of a fork follows the upstream's: origin/<target> is moved to upstream/<target> by a fast-forward
+ * push (after a fetch of both by the caller), never forced and never by a commit of the workflow. Returns
+ * { moved, note }: note says why it stays (the fork has commits the upstream lacks, the push failed), null when equal.
+ */
+export function followUpstream(dir, target) {
+  const rev = (ref) => git(['rev-parse', '--verify', '--quiet', ref], { cwd: dir }).stdout.trim();
+  const up = rev(`refs/remotes/upstream/${target}`);
+  if (!up) return { moved: false, note: `the upstream has no branch ${target}` };
+  const own = rev(`refs/remotes/origin/${target}`);
+  if (own === up) return { moved: false, note: null };
+  if (own && !git(['merge-base', '--is-ancestor', own, up], { cwd: dir }).ok) return { moved: false, note: `${target} of the fork has commits the upstream lacks: it stays as it is (never forced)` };
+  const push = gitRemote(['push', '--quiet', 'origin', `${up}:refs/heads/${target}`], { cwd: dir });
+  return push.ok ? { moved: true, note: null } : { moved: false, note: `${target} of the fork not moved to the upstream's (${push.stderr.split('\n')[0]})` };
 }
 
 /** Copy the workflow files of a fork from its main checkout into a new worktree (they are untracked there). */

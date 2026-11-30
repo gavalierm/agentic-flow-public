@@ -15,6 +15,7 @@ import { dataPath, dataRel, hasData, hasScratch } from './layout.mjs';
 import { cloneWrite } from './own-clone.mjs';
 import { INDEX_FILE, refreshIndex, refreshDeployIgnores } from './data-index.mjs';
 import { parseFrontmatter, serializeFrontmatter } from './frontmatter.mjs';
+import { forkOf } from './fork.mjs';
 
 /** Target branch of a repo without `target_branch` (spec 4.6). */
 export const DEFAULT_TARGET_BRANCH = 'main';
@@ -38,6 +39,10 @@ export const targetProtected = (repoDir) => readWorkflowConfig(repoDir).target_p
  */
 export function contentTarget(repoDir, id) {
   const target = targetBranch(repoDir);
+  // A fork of another developer's repo takes no commit of the workflow: its target branch equals the upstream's and its
+  // branches go there by pull requests (scripts/fork.mjs).
+  const upstream = forkOf(mainCheckout(repoDir));
+  if (upstream) throw new Error(`${path.basename(mainCheckout(repoDir))} is a fork of ${upstream}: the workflow writes no content (outputs, sources, INDEX.md) into it; keep the file in the topic of the brain (save.mjs result) or name another target repo of the topic, nothing written`);
   if (!targetProtected(repoDir)) return { branch: target, target, protected: false };
   if (!id) throw new Error(`${path.basename(mainCheckout(repoDir))}: its target branch ${target} is protected (target_protected in .workflow.json), so non-code content goes to topic/<topic>--${CONTENT_TASK} of a topic this thread holds; hold the topic first, nothing written`);
   return { branch: contentBranch(id), target, protected: true };
@@ -149,10 +154,13 @@ export function withTopicHeader(rel, content, id) {
 /** The branch is on origin of the repo (after a fetch by the caller). */
 export const onOrigin = (repoDir, branch) => git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], { cwd: repoDir }).ok;
 
-/** The branch on origin is merged into origin/<target> (true also when it is not on origin: nothing to merge). */
-export function mergedInto(repoDir, branch, target) {
+/**
+ * The branch on origin is merged into <remote>/<target> (true also when it is not on origin: nothing to merge); remote
+ * `upstream` for a fork, whose work is merged there.
+ */
+export function mergedInto(repoDir, branch, target, remote = 'origin') {
   if (!onOrigin(repoDir, branch)) return true;
-  return git(['merge-base', '--is-ancestor', `refs/remotes/origin/${branch}`, `refs/remotes/origin/${target}`], { cwd: repoDir }).ok;
+  return git(['merge-base', '--is-ancestor', `refs/remotes/origin/${branch}`, `refs/remotes/${remote}/${target}`], { cwd: repoDir }).ok;
 }
 
 const GH = () => process.env.WORKFLOW_GH_CLI || 'gh';
@@ -160,18 +168,25 @@ const quote = (s) => `"${String(s).replace(/(["\\$`])/g, '\\$1')}"`;
 
 /**
  * A request to merge `head` into `base` of a repo (O14): a pull request through gh when gh runs there (an open one for the
- * same head is reused), else the exact command for the operator. Returns { url, command, how }; url null without gh.
+ * same head is reused), else the exact command for the operator. Returns { url, command, how, merged }; url null without
+ * gh. repo: the repo the request goes to when it is not origin (the upstream of a fork, head `<owner>:<branch>`). tip:
+ * the commit of the head; a merged pull request of exactly that commit means the work is merged (merged true, no new
+ * request): a squash or rebase merge leaves the branch outside the history of the base.
  */
-export function mergeRequest(repoDir, { head, base, title, body }) {
-  const command = `cd ${repoDir} && gh pr create --head ${head} --base ${base} --title ${quote(title)} --body ${quote(body)}`;
+export function mergeRequest(repoDir, { head, base, title, body, repo = null, tip = null }) {
+  const at = repo ? ['--repo', repo] : [];
+  const command = `cd ${repoDir} && gh pr create${repo ? ` --repo ${repo}` : ''} --head ${head} --base ${base} --title ${quote(title)} --body ${quote(body)}`;
   const run = (args) => {
     const r = spawnSync(GH(), args, { cwd: repoDir, encoding: 'utf8', env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
     return { ok: r.status === 0 && !r.error, out: String(r.stdout || '').trim(), err: String(r.stderr || r.error?.message || '').trim() };
   };
   if (!run(['--version']).ok) return { url: null, command, how: 'gh not available' };
-  const open = run(['pr', 'view', head, '--json', 'url,state', '--jq', 'select(.state == "OPEN") | .url']);
-  if (open.ok && open.out) return { url: open.out.split('\n')[0], command, how: 'open pull request' };
-  const made = run(['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body]);
+  const seen = run(['pr', 'view', head, ...at, '--json', 'url,state,headRefOid']);
+  let pr = null;
+  try { pr = seen.ok ? JSON.parse(seen.out) : null; } catch { /* no pull request of this head */ }
+  if (pr?.state === 'OPEN' && pr.url) return { url: pr.url, command, how: 'open pull request' };
+  if (pr?.state === 'MERGED' && tip && pr.headRefOid === tip) return { url: pr.url, command, how: 'pull request merged', merged: true };
+  const made = run(['pr', 'create', ...at, '--head', head, '--base', base, '--title', title, '--body', body]);
   const url = made.ok ? (made.out.split('\n').find((l) => /^https?:\/\//.test(l.trim())) || made.out.split('\n')[0] || '').trim() : '';
   if (made.ok && url) return { url, command, how: 'pull request created' };
   return { url: null, command, how: `gh pr create failed (${(made.err || made.out).split('\n')[0] || 'no output'})` };
