@@ -171,9 +171,11 @@ const quote = (s) => `"${String(s).replace(/(["\\$`])/g, '\\$1')}"`;
  * same head is reused), else the exact command for the operator. Returns { url, command, how, merged }; url null without
  * gh. repo: the repo the request goes to when it is not origin (the upstream of a fork, head `<owner>:<branch>`). tip:
  * the commit of the head; a merged pull request of exactly that commit means the work is merged (merged true, no new
- * request): a squash or rebase merge leaves the branch outside the history of the base.
+ * request): a squash or rebase merge leaves the branch outside the history of the base. create false (a fork): an
+ * existing request is read, none is opened: a pull request in another developer's repo is a publication, opened only
+ * with the operator's consent and with a title and a description of the agent, not with data of the topic.
  */
-export function mergeRequest(repoDir, { head, base, title, body, repo = null, tip = null }) {
+export function mergeRequest(repoDir, { head, base, title, body, repo = null, tip = null, create = true }) {
   const at = repo ? ['--repo', repo] : [];
   const command = `cd ${repoDir} && gh pr create${repo ? ` --repo ${repo}` : ''} --head ${head} --base ${base} --title ${quote(title)} --body ${quote(body)}`;
   const run = (args) => {
@@ -186,6 +188,7 @@ export function mergeRequest(repoDir, { head, base, title, body, repo = null, ti
   try { pr = seen.ok ? JSON.parse(seen.out) : null; } catch { /* no pull request of this head */ }
   if (pr?.state === 'OPEN' && pr.url) return { url: pr.url, command, how: 'open pull request' };
   if (pr?.state === 'MERGED' && tip && pr.headRefOid === tip) return { url: pr.url, command, how: 'pull request merged', merged: true };
+  if (!create) return { url: null, command, how: 'no pull request yet, none opened' };
   const made = run(['pr', 'create', ...at, '--head', head, '--base', base, '--title', title, '--body', body]);
   const url = made.ok ? (made.out.split('\n').find((l) => /^https?:\/\//.test(l.trim())) || made.out.split('\n')[0] || '').trim() : '';
   if (made.ok && url) return { url, command, how: 'pull request created' };

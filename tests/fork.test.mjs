@@ -91,7 +91,8 @@ test('done in a fork: no merge and no workflow commit in the fork; a pull reques
     const DONE = ['--topic', '--verified', 'observed', '--knowledge', 'nic nové'];
     r = fx.run('done.mjs', DONE);
     assert.equal(r.status, 0, r.out);
-    assert.match(r.out, /project: topic\/f1 -> up\/r:main: gh not available; the operator runs: cd .* gh pr create --repo up\/r --head topic\/f1 --base main/);
+    assert.match(r.out, /project: topic\/f1 -> up\/r:main: gh not available: a request in the repo of another developer is opened only with the operator's consent[^;]*; after the consent: cd .* gh pr create --repo up\/r --head topic\/f1 --base main --title "<title>" --body "<description>"/);
+    assert.doesNotMatch(r.out, /gh pr create[^\n]*(Fix|topic f1|done --topic)/, 'the command carries no data of the topic');
     assert.equal(sha(fx.projectOrigin), before, 'main of the fork got no commit');
     assert.ok(fx.exists('topics/f1/.tema.json'), 'the topic stays open');
     // The upstream merges the pull request; done --topic moves main of the fork to the upstream's and closes the topic.
@@ -118,6 +119,10 @@ test('merge request: a merged pull request of the same commit is no new request 
     process.env.WORKFLOW_GH_CLI = gh;
     const merged = mergeRequest(dir, { head: 'me:topic/x', base: 'main', title: 't', body: 'b', repo: 'up/r', tip: 'abc' });
     assert.equal(merged.merged, true);
+    assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /pr create/);
+    // A fork: a request in the repo of another developer is never opened by the workflow (a shop app 2026-11-30).
+    const none = mergeRequest(dir, { head: 'me:topic/x', base: 'main', title: '<title>', body: '<description>', repo: 'up/r', tip: 'def', create: false });
+    assert.equal(none.url, null);
     assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /pr create/);
     // The branch moved on after the merge: a new request, in the upstream.
     const again = mergeRequest(dir, { head: 'me:topic/x', base: 'main', title: 't', body: 'b', repo: 'up/r', tip: 'def' });

@@ -536,11 +536,14 @@ function settleRepos(ctx, id, topic, names, { contentOnly = false, unit = false 
       if (open && unit) { lines.push(`${name}: a fork of ${upstream}: ${branch} goes there by a pull request, done --topic asks for it`); continue; }
       if (open) {
         const owner = forkOwner(dir);
-        const req = request(owner ? `${owner}:${branch}` : branch, { repo: upstream, tip: git(['rev-parse', `refs/remotes/origin/${branch}`], { cwd: dir }).stdout.trim() });
+        // The pull request in another developer's repo is a publication (a shop app 2026-11-30): done reads an existing
+        // one and opens none, and the command carries no data of the topic (ID, subject) in its title or description.
+        const req = request(owner ? `${owner}:${branch}` : branch, { repo: upstream, create: false, title: '<title>', body: '<description>', tip: git(['rev-parse', `refs/remotes/origin/${branch}`], { cwd: dir }).stdout.trim() });
         open = !req.merged;
         if (open) {
-          requests.push({ repo: name, head: branch, base: `${upstream}:${target}`, ...req });
-          lines.push(`${name}: ${branch} -> ${upstream}:${target}: ${req.url ? `${req.how} ${req.url}` : `${req.how}; the operator runs: ${req.command}`}`);
+          const how = req.url ? req.how : `${req.how}: a request in the repo of another developer is opened only with the operator's consent, with your own title and description (no data of the workflow)`;
+          requests.push({ repo: name, head: branch, base: `${upstream}:${target}`, ...req, how });
+          lines.push(`${name}: ${branch} -> ${upstream}:${target}: ${req.url ? `${how} ${req.url}` : `${how}; after the consent: ${req.command}`}`);
           continue;
         }
       }
