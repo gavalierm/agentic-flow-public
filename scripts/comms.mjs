@@ -60,6 +60,13 @@ export function commsProjectName(ctx) {
   return (raw && typeof raw === 'object' && raw.project) || mailProjectName(ctx);
 }
 export const LEVELS = ['blocker', 'steer', 'assist'];
+/**
+ * First line of a request one thread hands over to another for good (`send --forward`, operator 2026-11-30: a persona
+ * passes the operator's request to the thread of the project and is done; messages between agents cost tokens and the
+ * operator confirms in the target thread anyway). Text, not a field of the mail: it gives no right (P-047 holds), it
+ * only tells the recipient to keep the work in its handover and to close the message at once.
+ */
+export const FORWARD_HEAD = 'Odovzdaná požiadavka operátora (jednosmerne): odosielateľ odpoveď nečaká a výsledok nesprostredkuje. Zapíš ju do handoveru svojej témy, správu hneď ukonči `ack` a prácu, otázky aj výsledok rieš s operátorom vo svojom vlákne.';
 /** Mechanical categories of the prompt line (P-044, operator 2026-11-02): a reply (reply_to or thread-addressed), else the level.
  * An interim reply names its state after the category: `reply otázka`, `reply čakám` (P-061). */
 export const INTERIM_REPLY_STATES = ['otázka', 'čakám'];

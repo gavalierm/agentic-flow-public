@@ -137,6 +137,14 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
+/** Markdown link that opens a T3 thread (the form of the mail bell's link), or null when `thread` is no thread id. */
+export function threadLink(label, thread) {
+  return /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(String(thread ?? '')) ? `[${label}](t3-thread://v1/${thread})` : null;
+}
+
+/** The sentence a thread that only handed a request over gives its operator (operator 2026-11-30); `link` from threadLink. */
+export const passedLine = (link) => `tell the operator: "Tvoja úloha beží vo vlákne ${link}, ďalej komunikuj priamo tam." The request is that thread's now: do not work on it here, wait for it, watch it or pass its result on (operator 2026-11-30)`;
+
 /**
  * A time for a human (agent text the operator reads): the machine's local time with its zone, "2026-11-14 00:30 CET".
  * Stored data (state JSON, mail, logs) stays ISO UTC; only text changes. Takes an ISO string, ms or Date; anything

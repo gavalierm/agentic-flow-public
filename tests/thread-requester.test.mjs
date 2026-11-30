@@ -41,6 +41,8 @@ test('a thread holding a topic claims a new topic itself; --new-thread needs --r
     r = fx.run('topic.mjs', ['create', 'third', '--subject', 'Third', '--class', 'discussion', '--new-thread', '--requested-by', 'supervisor', '--task', 'sprav tretiu vec'], env);
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /thread t-new started with title "Third"/);
+    // the sentence with the link for the operator (2026-11-30: a request handed over runs in that thread)
+    assert.match(r.out, /tell the operator: "Tvoja úloha beží vo vlákne \[Third\]\(t3-thread:\/\/v1\/t-new\), ďalej komunikuj priamo tam\."/);
     assert.equal(readTopicRecord(fx.brain, 'third').thread_requested_by, 'supervisor');
     const first = fs.readFileSync(input, 'utf8');
     assert.match(first, /Vlákno založil supervisor \(alice, pošta @alice\/main\)/);

@@ -26,7 +26,7 @@
 //           closed <id>   exit 0 once the topic is no longer open (a condition for timer.mjs --until)
 //           copy <id> [--operator-approved]   code copy (branch topic/<id>); a discussion topic gets one only after the
 //                        operator approved its implementation (D-0020), recorded in topics/<id>/topic.json; done merges it
-import { parseArgs, fail, localTime, gitToplevel } from '../scripts/util.mjs';
+import { parseArgs, fail, localTime, gitToplevel, threadLink, passedLine } from '../scripts/util.mjs';
 import { loadContext, foreignProjectCwd, resolveDomain } from '../scripts/config.mjs';
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
@@ -82,6 +82,8 @@ try {
     for (const l of res.overlap || []) out(l);
     out(`topic ${id} created (class ${res.topic.class}, ${res.topic.kind})`);
     if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}"; it holds the topic (this thread does not)`);
+    const link = res.thread ? threadLink(topicTitle(res.topic), res.thread) : null;
+    if (link) out(passedLine(link));
     if (res.effortNote) out(res.effortNote);
     if (res.claim) out(res.claim.ok ? `${res.claim.assigned ? `assigned to ${res.claim.holder.thread}` : `claimed by ${ctx.thread}`}${res.claim.pushed ? ', pushed' : ''}` : res.claim.reason);
     if (res.claim?.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
@@ -93,6 +95,8 @@ try {
     const res = startThreadForTopic(ctx, id, { task: args.task || null, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']) });
     if (!res.ok) fail(res.reason);
     out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
+    const link = threadLink(topicTitle(readTopic(ctx.brainDir, id) || { id }), res.thread);
+    if (link) out(passedLine(link));
     if (res.effortNote) out(res.effortNote);
     if (res.claim.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
   } else if (cmd === 'claim') {

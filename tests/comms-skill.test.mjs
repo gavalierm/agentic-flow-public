@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup, startComms, commsClient } from './helpers.mjs';
+import { FORWARD_HEAD } from '../scripts/comms.mjs';
 
 const skip = commsClient() ? false : 'agentic-comms not found next to the plugin (AGENTIC_COMMS_DIR)';
 
@@ -181,3 +182,28 @@ test('send needs a level (a reply excepted); info is refused with the valid leve
 
 // P-042, P-061: a steer adjusts the work and the thread continues; no message stops the work (operator 2026-11-03:
 // a steer stopped a thread and the threads waited for each other).
+test('send --forward hands a request over for good: an assist with the hand-over line, the link of the holder for the operator; the recipient acks and nobody is woken (operator 2026-11-30)', { skip }, async () => {
+  const fx = setup({ second: true });
+  const comms = await startComms(fx, { senders: ['alice', 'bob'], brains: [[fx.project, fx.brain, 'alice'], [fx.projectB, fx.brainB, 'bob']] });
+  try {
+    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'discussion']).status, 0);
+    assert.equal(fx.runB('topic.mjs', ['create', 'beta', '--subject', 'Beta', '--class', 'discussion']).status, 0);
+    fx.git(fx.brain, 'pull', '-q', '--rebase');
+    let r = fx.run('comms.mjs', ['send', '--forward', '--level', 'blocker', '--to', 'project-b/beta', '--text', 'x']);
+    assert.equal(r.status, 1, r.out); assert.match(r.out, /--forward is an assist/);
+    r = fx.run('comms.mjs', ['send', '--forward', '--to', 'project-b/beta', '--text', 'oprav XY na webe']);
+    assert.equal(r.status, 0, r.out);
+    const id = /sent (\S+) \(assist\)/.exec(r.stdout)[1];
+    assert.match(r.stdout, /forwarded: tell the operator: "Tvoja úloha beží vo vlákne \[project-b\/beta\]\(t3-thread:\/\/v1\/b2\), ďalej komunikuj priamo tam\."/);
+    assert.doesNotMatch(r.stdout, /the final reply wakes you/);
+    // the sender waits for nothing
+    assert.doesNotMatch(fx.run('comms.mjs', ['status']).stdout, /^awaiting.*blocker/m);
+    // the recipient reads the request with the hand-over line and closes it without an answer
+    const got = fx.runB('comms.mjs', ['receive', '--id', id]);
+    assert.ok(got.stdout.includes(FORWARD_HEAD), got.out);
+    assert.match(got.stdout, /oprav XY na webe/);
+    assert.equal(fx.runB('comms.mjs', ['ack', '--id', id]).status, 0);
+    assert.match(fx.run('comms.mjs', ['message', '--id', id]).stdout, /\| done\/acked \|/);
+    assert.match(fx.run('comms.mjs', ['count']).stdout, /^mail: 0\b/, 'the ack rings nobody');
+  } finally { await comms.stop(); fx.cleanup(); }
+});

@@ -14,6 +14,8 @@
 //   comms.mjs ack --id <id>[,<id>]                      a picked message that needs no answer: done (acked); not after an interim answer
 //   comms.mjs withdraw --id <id>                        take back a message you sent that has no final answer (done, withdrawn)
 //   comms.mjs send --level blocker|steer|assist (--to [<brain>[@<machine>]:]<project>/<topic> | [<project>/]<topic> | --to @<persona>/main | --maintainer | --to thread/<id> (maintainer only)) (--text "..." | --file <path>) [--ttl 5m|30m] [--from <held topic>] [--key <key>]
+//   comms.mjs send --forward --to <project>/<topic> --text "<the operator's request, whole>"   hand the request over for good:
+//                        an assist that asks for no answer; prints the sentence with the link for the operator (2026-11-30)
 //   comms.mjs send --reply-to <id> --state hotovo|otázka|čakám [--wait-for "<what>"] [--cancels <id of your final reply>] [--text ...]
 //                                                       the answer with its state (P-061), one operation of the mail (resolve): one final
 //                                                       `hotovo` per message, a reply is never answered; --cancels replaces your final reply
@@ -21,9 +23,10 @@
 //   comms.mjs register [<topic>]                        idempotent registration of held topics in the mail service
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, readStdin, localTime, toPosix } from '../scripts/util.mjs';
+import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine } from '../scripts/util.mjs';
+import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, dialogAnsweredInTurn } from '../scripts/config.mjs';
-import { commsSettings, runClient, onceArgs, mailQueries, queryArgs, mailCount, formatMail, registerTopic, parseAddress, formatAddress, addressArgs, resolvedNote, ambiguousLine, topicProject, isMainTopic, categoryLabel, LEVELS, dropNoticesCache, readObligations, ageText, supervisorOf, fromSupervisor, threadMailBrain, machineMailFile } from '../scripts/comms.mjs';
+import { commsSettings, runClient, onceArgs, mailQueries, queryArgs, mailCount, formatMail, registerTopic, parseAddress, formatAddress, addressArgs, resolvedNote, ambiguousLine, topicProject, isMainTopic, categoryLabel, LEVELS, FORWARD_HEAD, dropNoticesCache, readObligations, ageText, supervisorOf, fromSupervisor, threadMailBrain, machineMailFile } from '../scripts/comms.mjs';
 import { readTopic, mailboxTopics, heldTopics, heldBy, topicMailProject } from '../scripts/topic.mjs';
 import { brainId, brainName } from '../scripts/brain-id.mjs';
 import { readHolder, isHolderOf } from '../scripts/brain.mjs';
@@ -310,8 +313,17 @@ function fromNote(ctx, from) {
 }
 
 /** Options `send` reads; an unknown one was dropped silently and the error named only the next missing option (report-66bf5f76). */
-const SEND_OPTIONS = ['maintainer', 'level', 'to', 'topic', 'text', 'file', 'reply-to', 'state', 'wait-for', 'cancels', 'key', 'ttl', 'from', 'project'];
+const SEND_OPTIONS = ['maintainer', 'level', 'to', 'topic', 'text', 'file', 'reply-to', 'state', 'wait-for', 'cancels', 'key', 'ttl', 'from', 'project', 'forward'];
 const SEND_SUGGEST = { body: 'text', message: 'text', category: 'level', kind: 'level', priority: 'level', reply: 'reply-to', 'reply_to': 'reply-to' };
+
+/** Thread that holds the topic a message went to, when the topic's brain is on this machine (own, or the resolved one); else null. */
+function recipientHolder(ctx, addr, data) {
+  if (!addr?.topic) return null;
+  const name = String(data?.resolved || addr.brain || '').split('@')[0];
+  const brains = name ? knownBrains().filter((b) => brainName(b) === name) : [ctx.brainDir];
+  for (const b of brains.filter(Boolean)) { try { const t = readHolder(b, addr.topic)?.thread; if (t) return t; } catch { /* no such topic there */ } }
+  return null;
+}
 
 function cmdSend(ctx) {
   guardMain('send');
@@ -352,12 +364,19 @@ function cmdSend(ctx) {
   } else if (cancels) {
     fail('--cancels replaces your final reply and belongs to it: send --reply-to <id of the original> --state hotovo --cancels <id of your final reply> --text "..." (P-061); nothing sent');
   }
+  // --forward (operator 2026-11-30): the operator's request goes to the thread that does the work, for good: an assist
+  // that asks for no answer, with the line the recipient closes it by (FORWARD_HEAD).
+  const forward = !!args.forward;
+  if (forward && replyTo) fail('--forward hands a new request over (--to <project>/<topic>); it is no reply');
+  if (forward && level === undefined) level = 'assist';
+  if (forward && level !== 'assist') fail('--forward is an assist (the recipient does the work and answers nobody): omit --level; nothing sent');
   // Level is required, except for a reply: the service keeps the original's level (P-042). `info` is removed (2026-11-02).
   if (!replyTo && !LEVELS.includes(level)) fail(`${level === 'info' ? 'level info is removed, every message asks for action; use' : '--level is required:'} ${LEVELS.join('|')} (blocker: you need the answer soon; steer: the holder adjusts the work on the topic now; assist: the answer is needed, no rush; no level stops the work, P-042, P-061)`);
   let text = args.text === true ? undefined : args.text;
   if (args.file) text = fs.readFileSync(String(args.file), 'utf8');
   if (text === '-' || (text === undefined && !process.stdin.isTTY)) text = readStdin();
   if (!text || !String(text).trim()) fail('message text required: --text "..." or --file <path> or stdin');
+  if (forward) text = `${FORWARD_HEAD}\n\n${String(text).trim()}`;
   const s = commsSettings(ctx);
   if (replyTo) {
     if (args.to || args.topic) fail('--reply-to and --to exclude each other: a reply goes to the sender of the original message; for another recipient send --to without --reply-to and name the id in the text');
@@ -366,6 +385,7 @@ function cmdSend(ctx) {
   const clientArgs = ['send', '--text', '-'];
   if (level) clientArgs.push('--level', level);
   let destination;
+  let topicAddr = null;
   const to = String(args.to || args.topic || '');
   // thread/<id> (operator 2026-11-18): a new message to a thread by its id; the mail server takes it only from the
   // maintainer's thread (403 otherwise), so a topic thread still writes the maintainer with --maintainer.
@@ -396,6 +416,7 @@ function cmdSend(ctx) {
         fail(`this thread holds ${addr.project}/${addr.topic}: the message would come back to you; handle it here instead of sending it (P-041)`);
       }
       destination = formatAddress(addr);
+      topicAddr = addr;
     }
     clientArgs.push(...addressArgs(addr));
   }
@@ -425,12 +446,17 @@ function cmdSend(ctx) {
   // him now (operator 2026-11-21: a turn ended "čakám na odpoveď vlákna", the recipient had waited 50 min for the
   // operator's answer, and the operator took it for gone). The link has the form of the bell's (wake threadLink).
   const dialog = data.recipient_dialog;
-  if (dialog) out(`recipient waits for its operator: its thread has an open question to the operator${dialog.since ? ` since ${localTime(dialog.since)}` : ''} and takes this mail only after the answer; say so to the operator in your reply${/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(String(dialog.thread)) ? `, with the link [${destination}](t3-thread://v1/${dialog.thread})` : ` (thread ${dialog.thread})`}; do not wait for this mail with your work (P-061)`);
+  const dialogLink = dialog ? threadLink(destination, dialog.thread) : null;
+  if (dialog) out(`recipient waits for its operator: its thread has an open question to the operator${dialog.since ? ` since ${localTime(dialog.since)}` : ''} and takes this mail only after the answer; say so to the operator in your reply${dialogLink ? `, with the link ${dialogLink}` : ` (thread ${dialog.thread})`}; do not wait for this mail with your work (P-061)`);
   const finalLevel = data.level || level;
   // P-061, 1e: the wait for the answer is the mail's (wait_due_at): it rings this thread at its check, also when the message
   // stays picked without an answer; no timer of this thread is bound to the message (P-072).
   const check = data.wait_due_at && !data.warning ? `; without ${finalLevel === 'assist' ? 'a pickup' : 'an answer'} the mail rings you at ${localTime(data.wait_due_at)}` : '';
-  if (finalLevel === 'assist' && data.id && !data.queued) out(`assist sent: continue other work; the final reply wakes you${check} (P-042)`);
+  if (forward && data.id && data.status !== 'held') {
+    // The link when the recipient's thread is known here (the mail's dialog note, or the holder in a brain of this machine).
+    const link = dialogLink || threadLink(destination, recipientHolder(ctx, topicAddr, data));
+    out(`forwarded: ${passedLine(link || `témy ${destination} (its thread is not known here: name the topic)`)}${check}`);
+  } else if (finalLevel === 'assist' && data.id && !data.queued) out(`assist sent: continue other work; the final reply wakes you${check} (P-042)`);
   if (finalLevel === 'blocker') out(`blocker sent: continue with work that does not need the answer (or your recommended assumption, say it); the reply wakes you${check}; a message never stops the work (P-061)`);
 }
 
