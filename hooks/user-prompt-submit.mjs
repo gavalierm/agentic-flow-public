@@ -19,7 +19,7 @@ import { PLUGIN_ROOT, toPosix, localTime, escapeRe } from '../scripts/util.mjs';
 import { operatorLog, keptLine } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
-import { startDriftJudge, ownWords, driftJob, noTopicJob } from '../scripts/drift.mjs';
+import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, FOLD_ON_LINE, FOLD_OFF_LINE } from '../scripts/topic-turn.mjs';
@@ -98,8 +98,12 @@ export function topicFromMessageLine(projectName, named, topics = []) {
     return `topic: the operator names topic ${t.id} ("${String(t.subject || '').slice(0, 80)}", ${holderOf(t)}): ${t.holder?.thread ? `another thread holds it: ask in one AskUserQuestion "Pokračovať vo vlákne témy ${t.id}" (recommended) or "Prevziať tému ${t.id}" (topic.mjs claim ${t.id} --force --operator-approved)` : `claim it before anything else (topic.mjs claim ${t.id})`}; your reply starts with the line "${projectName} / ${t.id}" (P-012)`;
   }
   if (named) return `topic: the operator names the topic "${named.name}": create it before anything else (topic.mjs create ${named.id} --subject "${named.name.replace(/"/g, "'")}" --class web|code|ops|discussion); your reply starts with the line "${projectName} / ${named.id}" (P-012)`;
-  const open = topics.slice(0, 6).map((t) => `${t.id} ("${String(t.subject || '').slice(0, 60)}", ${holderOf(t)})`).join(', ');
-  return `topic: this thread holds no topic: take it from this message before your reply: ${open ? `the open topic it continues (${open}; free: topic.mjs claim <id>; held by another thread: ask "Pokračovať vo vlákne témy" or "Prevziať tému"), ` : ''}else a new topic named from the task (topic.mjs create <id> --subject "..." --class ...); unclear: one AskUserQuestion; your reply starts with the line "${projectName} / <topic>"; only a reply without any work needs no topic (P-012)`;
+  // Operator 2026-11-30 („prečo vo flow nemôžem robiť jednoduché tasky"): no dialog and no takeover for a task in a new thread;
+  // the thread takes a free topic the task continues or makes a small one of its own (the auto close ends it, P-012).
+  const label = (t) => `${t.id} ("${String(t.subject || '').slice(0, 60)}")`;
+  const free = topics.filter((t) => !t.holder?.thread).slice(0, 6).map(label).join(', ');
+  const held = topics.filter((t) => t.holder?.thread).slice(0, 6).map(label).join(', ');
+  return `topic: this thread holds no topic: before your reply ${free ? `claim the free open topic the task continues (${free}; topic.mjs claim <id>), else ` : ''}create a new topic named from the task (topic.mjs create <id> --subject "..." --class ...), without asking the operator${held ? `; a topic another thread holds stays there (${held}): no takeover and no question about it, name it in one sentence of the reply when the task touches the same thing` : ''}; your reply starts with the line "${projectName} / <topic>"; only a reply without any work needs no topic (P-012)`;
 }
 
 /**
@@ -541,8 +545,8 @@ export async function run(input) {
     startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
   }
   // P-012 (operator 2026-11-17): an operator task in a thread that holds no topic at all (not the persona main thread): the
-  // first step that starts work asks the operator where it goes (PreToolUse, `topic_gate`), the judge names the open topic
-  // it continues. Work needs a topic: there is no choice without one (operator 2026-11-17), every operator task is gated.
+  // first step that starts work is refused until the thread holds a topic (PreToolUse, `topic_gate`); the thread takes a free
+  // topic or makes one itself, without a dialog (operator 2026-11-30). Work needs a topic (operator 2026-11-17).
   const gate = !!state && turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && !(info.held || []).length;
   // The topic from the message (named "Téma: X", else to be taken from it), also in a question turn when it names one.
   const noTopic = !!state && turnSource === 'operator' && kind === null && !foldCmd && !(info.held || []).length;
@@ -550,7 +554,6 @@ export async function run(input) {
   const named = noTopic ? namedTopic(String(input.prompt || ''), openTopics) : null;
   if (gate || named) extras.push(topicFromMessageLine(ctx.projectName, named, openTopics));
   else if (noTopic && turnIntent === 'question') extras.push(NO_TOPIC_QUESTION_LINE(ctx.projectName));
-  if (gate) startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...noTopicJob(openTopics) });
   // Spec 10.2: the operator's message in the thread is progress (the continuation count starts from zero); a harness
   // notice alone (a task end) is none.
   const progress = turnSource === 'operator' && ownPlain(input.prompt) ? { progress_at: startedAt } : {};

@@ -15,7 +15,7 @@ try {
   const ctx = loadContext({ project: args.project });
   if (cmd === 'flush') {
     const res = flushBuffer(ctx, args.session || 'manual');
-    process.stdout.write(`${res.written ? 'flushed' : 'nothing to flush'}${res.sequences ? `; sequences ${res.sequences}` : ''}${res.failures ? `; failures ${res.failures}` : ''}\n`);
+    process.stdout.write(`${res.written ? 'flushed' : 'nothing to flush'}${res.failures ? `; failures ${res.failures}` : ''}\n`);
     for (const s of res.signals) process.stdout.write(`${s}\n`);
   } else if (cmd === 'failures') {
     const lines = listFailures(ctx.brainDir);

@@ -1,7 +1,7 @@
 // keep: guarded
 // A new decision against the valid ones (scripts/decision-overlap.mjs; operator 2026-11-21: a decision of the operator
 // cancelled a list an agent's decision had set, both stayed valid). The guards: save decision names the older decision
-// the judge says it contradicts (without a judge the candidates by words), --supersede --by marks it, and a decision of
+// the judge says it contradicts (without a judge the candidates by words), --supersede --by deletes it, and a decision of
 // the agent never replaces a decision of the operator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { overlappingDecisions } from '../scripts/decision-overlap.mjs';
 
 const data = (fx, id) => parseFrontmatter(fx.read(fx.git(fx.brain, 'ls-files', `decisions/${id.toLowerCase()}-*`).trim())).data;
 
-test('decision: the save names the valid decisions on its subject; --supersede --by marks the replaced one', () => {
+test('decision: the save names the valid decisions on its subject; --supersede --by deletes the replaced one', () => {
   const fx = setup();
   try {
     // The judge of the test: every candidate it gets is a conflict (WORKFLOW_OVERLAP_JUDGE_CMD, scripts/overlap.mjs askJudge).
@@ -29,7 +29,7 @@ test('decision: the save names the valid decisions on its subject; --supersede -
     assert.equal(data(fx, 'D-0001').status, 'valid', 'the save itself replaces nothing');
     r = fx.run('save.mjs', ['decision', '--supersede', 'D-0001', '--by', 'D-0003']);
     assert.equal(r.status, 0, r.out);
-    assert.equal(data(fx, 'D-0001').status, 'superseded-by D-0003');
+    assert.equal(fx.git(fx.brain, 'ls-files', 'decisions/d-0001-*').trim(), '', 'the replaced decision is deleted (operator 2026-11-30)');
     assert.equal(data(fx, 'D-0003').supersedes, 'D-0001');
     assert.equal(fx.run('save.mjs', ['decision', '--supersede', 'D-0001', '--by', 'D-0003']).status, 1, 'a replaced decision is not replaced again');
     // A decision of the agent does not replace a decision of the operator, at the save nor after it.

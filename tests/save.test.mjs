@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
 import { domain2 } from './layout-2-helpers.mjs';
-import { parseFrontmatter } from '../scripts/frontmatter.mjs';
+import { parseFrontmatter, serializeFrontmatter } from '../scripts/frontmatter.mjs';
 
 test('memory: fixed format with key/origin; same subject overwrites; similar key refused unless --new', () => {
   const fx = setup();
@@ -50,7 +50,9 @@ test('memory: fixed format with key/origin; same subject overwrites; similar key
   } finally { fx.cleanup(); }
 });
 
-test('decision gets a sequential ID, needs relates_to, supersedes marks the old one', () => {
+// Operator 2026-11-30: a replaced decision is deleted by the write that replaces it (no question to him); git keeps it,
+// its number is not used again and a text that names it is still saved.
+test('decision gets a sequential ID, needs relates_to, supersedes deletes the old one', () => {
   const fx = setup();
   try {
     let r = fx.run('save.mjs', ['decision', 'Library A', '--what', 'A', '--alternatives', 'B', '--reason', 'B lacks X']);
@@ -59,9 +61,25 @@ test('decision gets a sequential ID, needs relates_to, supersedes marks the old 
     assert.equal(r.status, 0, r.out); assert.match(r.stdout, /decision D-0001/);
     r = fx.run('save.mjs', ['decision', 'Library C', '--what', 'C', '--reason', 'faster', '--relates-to', 'src/app.js', '--supersedes', 'D-0001']);
     assert.equal(r.status, 0, r.out); assert.match(r.stdout, /D-0002/);
-    const old = parseFrontmatter(fx.read('decisions/d-0001-library-a.md'));
-    assert.equal(old.data.status, 'superseded-by D-0002');
+    assert.equal(fx.git(fx.brain, 'ls-files', 'decisions/d-0001-*').trim(), '', 'the replaced decision is deleted');
+    assert.equal(parseFrontmatter(fx.read('decisions/d-0002-library-c.md')).data.supersedes, 'D-0001');
+    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /save decision D-0002 library-c; replaced decisions removed: D-0001$/);
+    assert.match(fx.git(fx.brain, 'show', 'HEAD~1:decisions/d-0001-library-a.md'), /B lacks X/, 'git keeps it');
     assert.match(fx.run('find.mjs', ['--relates-to', 'src/app.js']).stdout, /d-0002-library-c/);
+    // A decision an older version only marked as replaced goes with the next write that replaces one.
+    r = fx.run('save.mjs', ['decision', 'Library D', '--what', 'D', '--reason', 'smaller', '--relates-to', 'src/app.js']);
+    assert.match(r.stdout, /D-0003/, 'the number of a deleted decision is not used again');
+    const marked = parseFrontmatter(fx.read('decisions/d-0003-library-d.md'));
+    fs.writeFileSync(path.join(fx.brain, 'decisions', 'd-0003-library-d.md'), serializeFrontmatter({ ...marked.data, status: 'superseded-by D-0002' }, marked.body));
+    fx.git(fx.brain, 'commit', '-qam', '[brain-script] an older version marks D-0003', '--no-verify');
+    r = fx.run('save.mjs', ['decision', 'Library E', '--what', 'E', '--reason', 'kept', '--relates-to', 'src/app.js', '--supersedes', 'D-0002']);
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(fx.git(fx.brain, 'ls-files', 'decisions/d-*').trim().split('\n'), ['decisions/d-0004-library-e.md']);
+    // A text that names a deleted decision is history and is saved; a number no decision ever had is refused.
+    r = fx.run('save.mjs', ['memory', 'project', 'libs', '--content', 'Knižnicu určilo D-0001, potom D-0004.', '--relates-to', 'src/app.js']);
+    assert.equal(r.status, 0, r.out);
+    r = fx.run('save.mjs', ['memory', 'project', 'libs', '--content', 'Knižnicu určilo D-0042.', '--relates-to', 'src/app.js']);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /D-0042/);
   } finally { fx.cleanup(); }
 });
 
@@ -173,6 +191,19 @@ test('memory --repo: written in the own clone and pushed to the origin of the re
     assert.match(fx.git(origin, 'log', '-1', '--format=%s', 'main'), /^\[brain-script\] save memory tool-alpha$/);
     assert.ok(fs.existsSync(path.join(fx.root, '.worktrees', 'srv', '.clone', '.git')));
     assert.ok(fs.existsSync(path.join(fx.srv, '.brain', 'memory', 'tool-alpha.md')), 'checkout fast-forwarded');
+    assert.equal(fx.git(fx.srv, 'status', '--porcelain'), '');
+    // Operator 2026-11-30: a decision of a repo is deleted by the write that replaces it, at the save and after it.
+    const dec = (title, extra = []) => fx.run('save.mjs', ['decision', title, '--what', title, '--reason', 'r', '--relates-to', 'tool-alpha', '--repo', 'srv', ...extra]);
+    const decisions = () => fx.git(origin, 'ls-tree', '-r', '--name-only', 'main', 'vystupy/rozhodnutia/').trim().split('\n');
+    assert.equal(dec('One').status, 0);
+    let d = dec('Two', ['--supersedes', 'D-0001']);
+    assert.equal(d.status, 0, d.out);
+    assert.deepEqual(decisions(), ['vystupy/rozhodnutia/d-0002-two.md']);
+    assert.equal(dec('Three').status, 0);
+    d = fx.run('save.mjs', ['decision', '--supersede', 'D-0002', '--by', 'D-0003', '--repo', 'srv']);
+    assert.equal(d.status, 0, d.out);
+    assert.deepEqual(decisions(), ['vystupy/rozhodnutia/d-0003-three.md']);
+    assert.match(fx.git(origin, 'log', '-1', '--format=%s', 'main'), /supersede decision D-0002 by D-0003; replaced decisions removed: D-0002$/);
     assert.equal(fx.git(fx.srv, 'status', '--porcelain'), '');
   } finally { fx.cleanup(); }
 });

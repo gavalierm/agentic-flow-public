@@ -70,7 +70,7 @@ export function repoReport(ctx, brainRecords) {
  * a project, service, person or tool record whose key, name or alias another store of the machine has too (both
  * paths); tombstones (a memory or decision body under 300 characters that only says where the record went); decision
  * references that do not resolve: a bare D-NNNN its own store lacks, a <store>/D-NNNN the named store lacks (path:line);
- * a bare D-NNNN its own store removed on an operator order is history (removed, with the commit), not one of them;
+ * a bare D-NNNN its own store deleted (replaced, or removed on an operator order) is history (with the commit), not one of them;
  * IDs two decisions of one store share;
  * relates_to links of memory and decisions that resolve to none of the four forms, each with the save command that
  * drops or replaces it (D-0029; a decision link is in the decision reference list).
@@ -111,9 +111,9 @@ export function identityReport(ctx) {
     for (const r of recs.filter((x) => (x.kind === 'memory' || x.kind === 'decision') && isTombstone(x.body))) tombstones.push(displayPath(r));
     for (const f of refFiles(s)) {
       for (const ref of decisionRefs(fs.readFileSync(f, 'utf8'), { skip: ID_LINE })) {
-        const problem = refProblem(stores, s, ref, ctx.brainDir);
+        const problem = refProblem(stores, s, ref, ctx.brainDir, { history: false });
         if (!problem) continue;
-        // A bare D-NNNN the own store removed on an operator order (save.mjs decision --remove) is history: the
+        // A bare D-NNNN the own store deleted (replaced, or removed on an operator order) is history: the
         // successor's supersedes and body keep it, and another store's D-NNNN of that number is not what it meant.
         const removedIn = !ref.store && removedDecisions(s).get(ref.id);
         if (removedIn) history.push(`${toPosix(f)}:${ref.line} ${ref.id} removed in ${removedIn}`);
@@ -212,7 +212,7 @@ try {
     out(`tombstones (short body pointing elsewhere: remove it with save.mjs memory <type> <name> --remove --reason "<why>", the record it names holds the subject): ${r.identity.tombstones.length ? r.identity.tombstones.join(', ') : 'none'}`);
     out(`decision IDs used twice in one store (renumber one to the next free ID and fix its references): ${r.identity.ids.length ? r.identity.ids.map((d) => `${d.id} (${d.store}): ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`decision references that do not resolve (a bare D-NNNN is the own store, another store's decision is <store>/D-NNNN): ${r.identity.refs.length ? r.identity.refs.join('; ') : 'none'}`);
-    if (r.identity.removed.length) out(`decision references to decisions the own store removed on an operator order (history, nothing to fix): ${r.identity.removed.join('; ')}`);
+    if (r.identity.removed.length) out(`decision references to decisions the own store deleted, replaced or removed on an operator order (history, nothing to fix): ${r.identity.removed.join('; ')}`);
     out(`relates_to links that resolve to nothing (${FORMS}; run the command under each, a free word goes into the body): ${r.identity.links.length ? r.identity.links.map((l) => `\n  ${l.path}: ${l.problem}\n    ${l.fix}`).join('') : 'none'}`);
     out(`sources that do not last (${SOURCE_FORMS}; rewrite the record with --sources): ${r.identity.sources.length ? r.identity.sources.join('; ') : 'none'}`);
     const L = layoutOf(ctx.projectDir);

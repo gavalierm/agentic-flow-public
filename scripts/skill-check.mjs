@@ -111,6 +111,9 @@ export function fixedWorkPaths(line, { script = false } = {}) {
 
 const workPathMessage = (p) => `fixed work files path ${p}: the folder depends on the topic the thread holds and the data layout; get it at run time with \`${WORK_DIR_COMMAND}\` (--main: topic main), in the text write the placeholder temy/<téma>/tmp/ (P-068); a line that only describes the path (data 1, another project) passes with the marker "${WORK_PATH_OK}"`;
 
+/** Scripts in one skill folder above which the skill check says the skill is a program. */
+export const SKILL_SCRIPTS_MAX = 20;
+
 /**
  * Check one skill. { name, dir, text, owner: operator|agentic|unmanaged, projectDir, home, limit, layout, scriptTexts }
  * -> findings [{ level, line, code, message }]. layout: data layout of the topic home (2: fixed work paths are errors);
@@ -188,6 +191,9 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
   if (additions >= 1) add('warn', 0, 'growth', `${additions} "## Doplnenie" section(s): merge them into one coherent body without loss of meaning (save skill --replace)`);
   if (body.length > 8000) add('warn', 0, 'growth', `body ${body.length} chars: shorten or split by tool`);
   for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md`);
+  // A skill with tens of scripts is a program kept as a procedure (operator 2026-11-30; measured 2026-11-29: two skills
+  // with 143 and 51 scripts, copied whole into every project and brain that uses them).
+  if (own.length > SKILL_SCRIPTS_MAX) add('warn', 0, 'program', `${own.length} scripts (over ${SKILL_SCRIPTS_MAX}): the skill is a program: propose to the operator to move the code into its own repository (tests, versions, one entry command) and keep in the skill only the procedure and the calls`);
   if (perTopic) {
     for (const f of own) {
       let content = scriptTexts[f];

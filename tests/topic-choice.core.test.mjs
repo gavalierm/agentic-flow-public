@@ -1,10 +1,10 @@
 // keep: core
 // P-012 (operator 2026-11-17: "ak sa téma nezhoduje alebo sa zmenila, nech flow spraví výzvu, či zmeniť tému alebo pokračovať
-// v už existujúcej"): a thread without a topic is asked where the work goes at its first step of work (a write, also into the
-// work files, a skill script, an Artifact, a worker), the open topic the judge names first; the workflow's own scripts pass;
-// work needs a topic (operator 2026-11-17: "ak téma neexistuje, má sa vynútiť"): there is no choice without a topic, the
-// step passes only once the thread holds one, also after the answer. A task off the held topic is refused until the
-// operator answered (no plain repeat).
+// v už existujúcej"): a task off the held topic is refused until the operator answered (no plain repeat). Work needs a topic
+// (operator 2026-11-17: "ak téma neexistuje, má sa vynútiť"): the first step of work of a thread without one (a write, also
+// into the work files, a skill script, an Artifact, a worker) is refused until the thread holds a topic; the workflow's own
+// scripts pass. The thread takes a free topic or makes one itself, without a dialog and without a takeover (operator
+// 2026-11-30: „prečo vo flow nemôžem robiť jednoduché tasky").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ const verdict = (fx, v) => { const f = driftFile(fx.brain, fx.thread); fs.mkdirS
 const pre = (fx, tool, input) => fx.hook('pre-tool-use.mjs', { tool_name: tool, tool_input: input }, OFF).json.hookSpecificOutput || {};
 const answered = (fx) => patchState(fx, { dialog_answered_at: new Date(Date.parse(state(fx).turn_started_at) + 1000).toISOString() });
 
-test('a thread without a topic: the first step of work asks which topic; workflow scripts pass; the step passes only once the thread holds a topic', () => {
+test('a thread without a topic: the first step of work needs a topic the thread takes or makes itself, no dialog; workflow scripts pass', () => {
   const fx = setup();
   try {
     // Another thread holds the topic the task continues.
@@ -29,7 +29,7 @@ test('a thread without a topic: the first step of work asks which topic; workflo
     let u = fx.hook('user-prompt-submit.mjs', { prompt: 'priprav stroj na skill nahodenie-produktu a over prístup' }, OFF);
     assert.ok(state(fx).topic_gate, 'the operator task of a thread without a topic is gated');
     // The topic comes from the message, before the first reply (a first message "Téma: Xy" got "bez témy").
-    assert.match(u.context, /topic: this thread holds no topic: take it from this message before your reply: the open topic it continues \(uprava-skillu/);
+    assert.match(u.context, /topic: this thread holds no topic: before your reply create a new topic named from the task .*without asking the operator; a topic another thread holds stays there \(uprava-skillu .*no takeover and no question about it/);
     u = fx.hook('user-prompt-submit.mjs', { prompt: '**Téma:** Úprava skillu nahodenie produktu\npriprav stroj' }, OFF);
     assert.match(u.context, /topic: the operator names topic uprava-skillu .*held by another thread.*"Prevziať tému uprava-skillu"/);
     u = fx.hook('user-prompt-submit.mjs', { prompt: 'Tema: Zálohy servera\nnastav zálohy' }, OFF);
@@ -37,17 +37,8 @@ test('a thread without a topic: the first step of work asks which topic; workflo
     let d = pre(fx, 'Bash', { command: 'node .claude/skills/nahodenie-produktu/check-access.mjs --init' });
     assert.equal(d.permissionDecision, 'deny', 'a skill script is work');
     assert.match(d.permissionDecisionReason, /holds no topic and this step runs a skill script/);
-    assert.match(d.permissionDecisionReason, /AskUserQuestion/);
-    assert.match(d.permissionDecisionReason, /"Nová téma"/);
-    assert.doesNotMatch(d.permissionDecisionReason, /"Bez témy"/, 'no choice without a topic');
-    assert.match(d.permissionDecisionReason, /there is no option without a topic/);
-    assert.match(d.permissionDecisionReason, /uprava-skillu \("Úprava skillu/, 'the open topics are named');
-    // The judge named the open topic: it is the recommended option, with what to do about its holder.
-    verdict(fx, { fits: false, no_topic: true, reason: 'príprava stroja na skill', belongs_to: 'uprava-skillu', topic: null });
-    d = pre(fx, 'Write', { file_path: path.join(fx.project, 'notes.md'), content: 'x' });
-    assert.equal(d.permissionDecision, 'deny');
-    assert.match(d.permissionDecisionReason, /"Pokračovať vo vlákne témy uprava-skillu" \(recommended: príprava stroja na skill; another thread holds it/);
-    assert.match(d.permissionDecisionReason, /"Prevziať tému uprava-skillu" \(the other thread loses it: topic\.mjs claim uprava-skillu --force --operator-approved\)/);
+    assert.doesNotMatch(d.permissionDecisionReason, /AskUserQuestion|Prevziať tému/, 'no dialog and no takeover');
+    assert.match(d.permissionDecisionReason, /create a new topic named from the task .*do not ask the operator which topic and do not take over a topic another thread holds \(uprava-skillu \("Úprava skillu/);
     // A plain repeat does not pass; the workflow's own scripts do (claim or create the chosen topic).
     assert.equal(pre(fx, 'Write', { file_path: path.join(fx.project, 'notes.md'), content: 'x' }).permissionDecision, 'deny');
     assert.notEqual(pre(fx, 'Bash', { command: 'node ~/.claude/skills/workflow/bin/topic.mjs create nova --subject "Nová" --class ops' }).permissionDecision, 'deny');
@@ -55,11 +46,10 @@ test('a thread without a topic: the first step of work asks which topic; workflo
     assert.match(pre(fx, 'Artifact', { file_path: path.join(fx.project, 'page.html') }).permissionDecisionReason || '', /this step shows a page to the operator/);
     assert.match(pre(fx, 'mcp__t3-code__html_preview', { path: path.join(fx.project, 'page.html') }).permissionDecisionReason || '', /this step shows a page to the operator/);
     assert.match(pre(fx, 'Agent', { description: 'x', prompt: `work files only in ${path.join(fx.project, 'scratch')}/` }).permissionDecisionReason || '', /this step starts a worker/);
-    // The operator answered: still no step without a topic; the next operator task is gated again.
-    answered(fx);
-    d = pre(fx, 'Write', { file_path: path.join(fx.project, 'notes.md'), content: 'x' });
-    assert.equal(d.permissionDecision, 'deny', 'work needs a topic, also after the answer');
-    assert.match(d.permissionDecisionReason, /claim or create the chosen topic first/);
+    // A free open topic the task may continue is offered for a claim; the next operator task is gated again.
+    assert.equal(fx.run('topic.mjs', ['create', 'volna', '--subject', 'Voľná téma', '--class', 'ops'], { env: { WORKFLOW_THREAD_ID: 'third' } }).status, 0);
+    assert.equal(fx.run('topic.mjs', ['release', 'volna'], { env: { WORKFLOW_THREAD_ID: 'third' } }).status, 0);
+    assert.match(pre(fx, 'Write', { file_path: path.join(fx.project, 'notes.md'), content: 'x' }).permissionDecisionReason, /claim the free open topic the task continues \(volna \("Voľná téma"\); topic\.mjs claim <id>\), else create a new topic/);
     fx.hook('user-prompt-submit.mjs', { prompt: 'a ďalšiu dávku' }, OFF);
     assert.ok(state(fx).topic_gate, 'every operator task of a thread without a topic is gated');
     // The thread creates the topic: the step passes.

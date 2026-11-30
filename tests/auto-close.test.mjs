@@ -22,19 +22,22 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     topic('finished', '--done', 'hotová práca', '--next', '', '--questions', '');
     topic('asks', '--done', 'hotová práca', '--next', '', '--questions', 'Schváliť zmenu ceny produktu v obchode?');
     topic('works', '--done', 'prvá časť', '--next', 'Dokončiť druhú časť');
+    // A discussion closes only by the settle of its thread (operator 2026-11-30), never by idle time.
+    assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Predmet talk', '--class', 'discussion']).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 'talk', '--task', 'Úloha', '--files', '', '--done', 'rozhovor', '--next', '', '--questions', '']).status, 0);
     const ctx = loadContext({ project: fx.project });
     const age = (id, days) => {
       const dir = dataPath(ctx.brainDir, 'topics', id);
       const t = (Date.now() - days * 86400000) / 1000;
       for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) fs.utimesSync(path.join(dir, f), t, t);
     };
-    for (const id of ['finished', 'asks', 'works']) age(id, 5);
+    for (const id of ['finished', 'asks', 'works', 'talk']) age(id, 5);
     const active = () => ({ known: true, gone: false, settledAt: null });
     const settled = () => ({ known: true, gone: false, settledAt: new Date(Date.now() - 2 * 86400000).toISOString() });
     const ids = (threadState) => closeCandidates(ctx.brainDir, ctx.policy, { threadState }).map((c) => c.topic).sort();
 
     assert.deepEqual(ids(active), ['finished'], 'a question for the operator and a next step keep a topic open');
-    assert.deepEqual(ids(settled), ['asks', 'finished'], 'a settled thread closes also a topic that waits for an answer, never one with a next step');
+    assert.deepEqual(ids(settled), ['asks', 'finished', 'talk'], 'a settled thread closes also a topic that waits for an answer and a discussion, never one with a next step');
     assert.deepEqual(ids(() => ({ known: false, gone: false })), [], 'T3 does not answer: nothing closes');
     assert.deepEqual(ids(() => ({ known: true, gone: true })), [], 'an archived holder thread is the work of the overview');
     age('finished', 1);

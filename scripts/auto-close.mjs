@@ -11,8 +11,10 @@
 // The close itself is the work of the holder thread (the triage needs its judgment and removes work files outside git):
 // the sweep arms a thread timer with the step and rings the thread with the continuation text, as the wake module does
 // for every timer (P-061). A timer turn is no bell turn, so done --topic runs in it (P-047 untouched).
-// Not closed here: topic main, a paused topic, a topic in mode discussion (only the operator's instruction closes it,
-// spec 10.6), a topic with a next step, a topic without a holder or with an archived holder thread (the overview).
+// A topic in mode discussion closes only by the settle: the settle is the operator's own word on that thread (operator
+// 2026-11-30); idle alone never closes it (a discussion owes nothing by its nature, spec 10.6).
+// Not closed here: topic main, a paused topic, a topic with a next step, a topic without a holder or with an archived
+// holder thread (the overview).
 // Cost (P-079): Stop reads one small file; the sweep runs detached at most once in `sweep_hours` (6) per brain and rings
 // at most `max_per_sweep` (3) threads, because every ring is a model turn. T3 only (the CLI rings the thread).
 import fs from 'node:fs';
@@ -63,7 +65,7 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), threadStat
   const least = Math.min(s.idleMs || Infinity, s.settledMs || Infinity);
   const out = [];
   const topics = readTopics(brainDir)
-    .filter((t) => t.id !== MAIN && t.kind !== 'main' && t.state !== 'paused' && !isDiscussionMode(t) && t.holder?.thread && sameMachine(t.holder.machine))
+    .filter((t) => t.id !== MAIN && t.kind !== 'main' && t.state !== 'paused' && t.holder?.thread && sameMachine(t.holder.machine))
     .filter((t) => !(handoverNextStep(t.handover) || []).length)
     .map((t) => ({ t, idle: now - lastChange(brainDir, t.id) }))
     .filter((x) => x.idle >= least && x.idle < now)
@@ -75,7 +77,7 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), threadStat
     if (rung && now - Date.parse(rung) < s.retryMs) continue;
     const owes = (handoverQuestions(t.handover) || []).length + (handoverTasks(t.handover) || []).length;
     const worked = (sectionItems(t.handover, '## Hotové') || []).length > 0;
-    const idleHit = s.idleMs && !owes && worked && idle >= s.idleMs;
+    const idleHit = s.idleMs && !owes && worked && !isDiscussionMode(t) && idle >= s.idleMs;
     const st = threadState(thread);
     if (!st?.known || st.gone) continue;
     const settled = s.settledMs && st.settledAt ? now - Date.parse(st.settledAt) : 0;

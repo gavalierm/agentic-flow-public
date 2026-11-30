@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse / PostToolUseFailure: buffer command sequences and failures (P-030, P-028). Watch (2026-11-02, P-042): after
+// PostToolUse / PostToolUseFailure: buffer failures (P-028). Watch (2026-11-02, P-042): after
 // a tool call the main thread learns once that a blocker or steer waits in its mailbox; checked at most every 15 s, silent
 // when the mail service is down (P-041). Subagents are not watched. Own edits (P-018): the content the thread left in
 // a file it changed from a clean state is recorded, so restoring it later does not ask the operator. Otherwise no output.
@@ -9,7 +9,7 @@ import { isInside } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
-import { bufferAppend, normalizeCommand } from '../scripts/logs.mjs';
+import { bufferAppend } from '../scripts/logs.mjs';
 import { mailCountAsync, recordWaitingOperator, categoryOf } from '../scripts/comms.mjs';
 import { mailboxTopics } from '../scripts/topic.mjs';
 import path from 'node:path';
@@ -44,7 +44,7 @@ export function curlNullWrite(command, error) {
   return /\bcurl\b/.test(command) && /-o\s*\/dev\/null\b/.test(command) && /^Exit code 23\b/m.test(error);
 }
 
-export function toEntry(input, policy) {
+export function toEntry(input) {
   const agent = input.agent_id || 'main';
   const tool = input.tool_name;
   const command = String(input.tool_input?.command || '');
@@ -55,7 +55,7 @@ export function toEntry(input, policy) {
     return { kind: 'fail', agent, tool, command: command || tool, error };
   }
   if (tool !== 'Bash' && tool !== 'PowerShell') return null;
-  return { kind: 'cmd', agent, commands: normalizeCommand(command, policy) };
+  return { kind: 'cmd', agent };
 }
 
 /**
@@ -219,8 +219,9 @@ export async function run(input, now = Date.now()) {
   // The work files are in the topic home (a brain in layout 2, D-0056), isSessionWorkPath.
   recordScratch(ctx, changedFiles(input), (abs) => (ctx.projectDir && isSessionWorkPath(ctx.brainDir, ctx.projectDir, abs)) || inWorkScratch(abs));
   if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') settleShell(ctx, input.tool_use_id);
-  const entry = toEntry(input, ctx.policy);
-  if (entry) bufferAppend(ctx.brainDir, input.session_id, entry);
+  const entry = toEntry(input);
+  // Only a failure is logged; a command that passed marks progress and leaves no line (its sequences rang for no skill).
+  if (entry?.kind === 'fail') bufferAppend(ctx.brainDir, input.session_id, entry);
   if (entry?.kind === 'cmd' && !input.agent_id && ctx.thread && progressCommand(input.tool_input?.command)) markProgress(ctx.brainDir, ctx.thread, now);
   // P-061: a waker armed by this call (background task or agent, scheduler, mail) lets the turn end waiting.
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));

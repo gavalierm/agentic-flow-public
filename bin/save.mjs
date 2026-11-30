@@ -5,6 +5,7 @@
 //   save.mjs memory <type> <name> (--relates-to x,y | --unrelate x,y)   existing record: changes only its links, the body stays
 //   save.mjs decision "<title>" --what "..." --alternatives "..." --reason "..." --relates-to x,y [--origin operator|agent] [--sources f1,f2] [--supersedes D-0001[,D-0002]]
 //   save.mjs decision --supersede D-0001[,D-0002] --by D-0003 [--repo [<repo>]]   (an older decision the saved D-0003 replaces)
+//     a replaced decision is deleted by the write that replaces it (--supersedes, --supersede); git keeps it
 //   sources (D-0036) of memory (derived: required, observed: optional, operator: none) and of a decision: a file tracked
 //   in git, D-NNNN, P-NNN or a URL; a new source in scratch/, local/, outside git or missing is refused (scripts/links.mjs)
 //   save.mjs decision --relink D-XXXX [--repo [<repo>]] (--relates-to x,y | --unrelate x,y)   changes only the links of a decision
@@ -14,7 +15,7 @@
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
 //   save.mjs exception P-XXX --wording "..." --reason "..." [--layer project|harness|machine|local] [--title "..."]
 //   save.mjs exception P-XXX --remove --reason "..." [--layer project|harness|machine|local]   removes its section (one commit; an empty file goes)
-//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--script <file>[,<file>]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (existing skill: --script or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] [--from-sequence <seq>] | --remove --reason "..."
+//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--script <file>[,<file>]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (existing skill: --script or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
 //   save.mjs docs [--message "..."]   persona only: commits the files written directly into docs/ (P-024)
@@ -80,7 +81,7 @@ import { skillPlan, budgetLine, isTestFile } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
 import { personRedirect, requireOperatorRepo, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
-import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
+import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, replacedSuffix, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 // Every --sed applies, in order: parseArgs keeps only the last value of a repeated option (2026-11-12: two --sed in one
@@ -365,8 +366,8 @@ function saveMemory(ctx) {
   hint();
 }
 
-// Removal is an explicit operator order only (P-008); otherwise a decision is superseded. Not the shell (git rm), which
-// the brain hook denies, and P-008 had no way for that order (report-526ff5ce, 2026-11-13).
+// Removal of a valid decision is an explicit operator order only (P-008); a replaced one is deleted by the write that
+// replaces it. Not the shell (git rm), which the brain hook denies (report-526ff5ce, 2026-11-13).
 const OPERATOR_REASON_RE = /^operator\b/i;
 
 function removeDecision(ctx) {
@@ -395,7 +396,7 @@ function removeDecision(ctx) {
   const old = want ? hits.find((d) => toPosixPath(d.path) === want) : hits[0];
   const res = brainWrite(ctx, { ops: [{ path: old.path, remove: true }], message: `remove decision ${key}: ${args.reason}`, env: { [DECISION_REMOVED_ENV]: old.path } });
   finish(ctx, res, [old.path]);
-  out(`decision ${key} removed; references to it elsewhere (relates_to, supersedes, commit messages) stay as they are, and consolidate reports them as history (removed in <commit>), not as references that do not resolve; a new record cannot link to it`);
+  out(`decision ${key} removed; references to it elsewhere (relates_to, supersedes, commit messages) stay as they are, and consolidate reports them as history (removed in <commit>), not as references that do not resolve`);
 }
 
 // A memory record leaves through save only (P-013): a duplicate folded into its home record, a tombstone, a stale derived
@@ -480,8 +481,15 @@ function replaceable(parsed, oldId, origin) {
   if (parsed.data.origin === 'operator' && origin === 'agent') fail(`decision ${oldId} is a decision of the operator: a decision of the agent (origin agent) does not replace it. The operator decided the new one: save it with --origin operator. He did not: ask him (P-059); nothing written`);
   return parsed;
 }
-/** Text of a decision (its file as parsed) marked replaced by `id`. */
-const supersededText = (parsed, id) => serializeFrontmatter({ ...parsed.data, status: `superseded-by ${id}`, updated: today() }, parsed.body);
+// A replaced decision is deleted by the write that replaces it (operator 2026-11-30: what was replaced goes at once, no
+// question to him); git keeps it and the successor names it in `supersedes`. A decision an older version only marked
+// (status superseded-by) goes with the next such write of the brain.
+const markedReplaced = (d) => /^superseded-by /.test(String(d.status || ''));
+/** Decisions of the brain a write that replaces `ids` deletes: those and every one only marked as replaced. */
+const replacedInBrain = (ctx, ids) => readDecisions(ctx.brainDir).filter((d) => ids.includes(d.id || d.key) || markedReplaced(d));
+/** brainWrite options of a commit that deletes the decisions `gone` (the brain hook lets only named files go). */
+const replacedWrite = (gone) => (gone.length ? { env: { [DECISION_REMOVED_ENV]: gone.map((d) => d.path).join(',') } } : {});
+const goneIds = (gone) => gone.map((d) => d.id || d.key);
 
 /**
  * An older decision the saved one replaces, marked after the save (save decision names the candidates only when it has
@@ -497,13 +505,15 @@ function supersedeDecision(ctx) {
   const next = decisionHit(ctx, repo, by);
   const nextParsed = parse(next);
   if (!validDecision(nextParsed.data)) fail(`decision ${by} is ${nextParsed.data.status}: a replaced decision replaces nothing; nothing written`);
-  const ops = ids.map((id) => { const hit = decisionHit(ctx, repo, id); return { path: rel(hit), content: supersededText(replaceable(parse(hit), id, nextParsed.data.origin), by) }; });
+  const named = ids.map((id) => { const hit = decisionHit(ctx, repo, id); replaceable(parse(hit), id, nextParsed.data.origin); return hit; });
+  const gone = repo ? named : replacedInBrain(ctx, ids).filter((d) => (d.id || d.key) !== by);
+  const ops = gone.map((hit) => ({ path: rel(hit), remove: true }));
   const all = [...new Set([...asList(nextParsed.data.supersedes), ...ids])];
   ops.push({ path: rel(next), content: serializeFrontmatter({ ...nextParsed.data, supersedes: all.length === 1 ? all[0] : all, updated: today() }, nextParsed.body) });
-  const message = `supersede decision ${ids.join(', ')} by ${by}`;
+  const message = `supersede decision ${ids.join(', ')} by ${by}${replacedSuffix(goneIds(gone))}`;
   if (repo) out(formatRepoWrite(repoWrite(ctx, repo, { ops, message })));
-  else finish(ctx, brainWrite(ctx, { ops, message }), ops.map((o) => o.path));
-  out(`decision ${ids.join(', ')}: superseded by ${by}`);
+  else finish(ctx, brainWrite(ctx, { ops, message, ...replacedWrite(gone) }), ops.map((o) => o.path));
+  out(`decision ${ids.join(', ')}: replaced by ${by} and deleted (git keeps it)`);
 }
 
 /** The open items of the handovers this write may resolve (scripts/item-overlap.mjs); never fails the save. */
@@ -556,15 +566,15 @@ function saveDecision(ctx) {
     if (hasRemote(ctx.brainDir)) brainSync(ctx.brainDir);
     id = nextDecisionId(ctx.brainDir);
     rel = dataRel(ctx.brainDir, 'decisions', `${id.toLowerCase()}-${slug}.md`);
-    const ops = [];
     // Read again after the sync; checked above, before the lock (no fail() here: process.exit skips the release of the lock).
-    for (const old of readDecisions(ctx.brainDir).filter((d) => supers.includes(d.id || d.key))) ops.push({ path: old.path, content: supersededText(parsedOld(old), id) });
+    const gone = replacedInBrain(ctx, supers);
+    const ops = gone.map((old) => ({ path: old.path, remove: true }));
     // The topic this thread works on (frontmatter `topic`): the decision names the topic it was made in.
     const topic = heldTopics(ctx.brainDir, ctx.thread).find((t) => t.kind !== 'main')?.id;
     const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: supers.length > 1 ? supers : supers[0], ...(topic ? { topic } : {}), created: today() };
     const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
     ops.push({ path: rel, content: serializeFrontmatter(data, body) });
-    return brainWrite(ctx, { ops, message: `save decision ${id} ${slug}` });
+    return brainWrite(ctx, { ops, message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
   });
   finish(ctx, res, [rel]);
   out(`decision ${id}: reference it in the commit message of the change it drives (P-008)`);
@@ -595,13 +605,11 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
   const slug = normalizeKey(title).slice(0, 40);
   const rel = dataRel(recordRoot(ctx, repo), 'decisions', `${id.toLowerCase()}-${slug}.md`);
   const ops = [];
-  if (old) {
-    ops.push({ path: knowledgeRel(ctx, old.path), content: supersededText(parseFrontmatter(readText(path.resolve(ctx.brainDir, old.path), '')), id) });
-  }
+  if (old) ops.push({ path: knowledgeRel(ctx, old.path), remove: true });
   const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: args.supersedes ? String(args.supersedes).replace(new RegExp(`^${repo}/`), '') : undefined, created: today() };
   const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
   ops.push({ path: rel, content: serializeFrontmatter(data, body) });
-  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save decision ${id} ${slug}` })));
+  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save decision ${id} ${slug}${replacedSuffix(old ? [decisionKey(repo, args.supersedes)] : [])}` })));
   out(`decision ${repo}/${id}: reference it as ${repo}/${id} in the commit message of the change it drives (P-008)`);
   overlapHint(ctx, repo, id, old ? [decisionKey(repo, args.supersedes)] : []);
 }
@@ -995,7 +1003,6 @@ function saveSkill(ctx) {
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
-  if (args['from-sequence']) ops.push(removeNames(ctx.brainDir, 'sequences.log', asList(args['from-sequence'])));
   const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin})` });
   finish(ctx, res, [rel, ...scripts]);
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });

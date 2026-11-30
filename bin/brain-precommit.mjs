@@ -9,7 +9,8 @@ import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, MIGRATE_MOVE_ENV, loadPolicy } from
 import { dataRel, dataLayoutVersion } from '../scripts/layout.mjs';
 
 export const DECISION_MOVED_ENV = 'WORKFLOW_DECISION_MOVED';
-// save decision --remove on an explicit operator order (P-008): the only deletion of a decision besides save move.
+// save decision deletes a decision it replaces, and --remove one on an explicit operator order (P-008): besides save
+// move the only deletions of a decision.
 export const DECISION_REMOVED_ENV = 'WORKFLOW_DECISION_REMOVED';
 import { checkBrainFile } from '../scripts/brain-checks.mjs';
 import { parseFrontmatter } from '../scripts/frontmatter.mjs';
@@ -54,7 +55,7 @@ export function checkStaged(brainDir, { env = process.env } = {}) {
     if (path.posix.dirname(rel) !== dataRel(brainDir, 'decisions') || !rel.endsWith('.md') || moved.includes(rel)) continue;
     // A file without a record key is not a workflow decision (README, older format replaced when a brain is adopted).
     const before = git(['show', `HEAD:${rel}`], { cwd: brainDir });
-    if (!before.ok || parseFrontmatter(before.stdout).data?.key) errors.push(`${rel}: decisions are never deleted, only superseded, except on an explicit operator order through save.mjs decision --remove D-XXXX --reason "operator ..." (P-008)`);
+    if (!before.ok || parseFrontmatter(before.stdout).data?.key) errors.push(`${rel}: a decision is deleted only by save.mjs: the write that replaces it (decision --supersedes, --supersede --by) or, on an explicit operator order, decision --remove D-XXXX --reason "operator ..." (P-008)`);
   }
   return errors;
 }

@@ -252,8 +252,8 @@ test('Stop: state written only when it changed (risk 4.7), in the commit of the 
     const msg = '**Otázky na operátora:**\n1. A?\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** otázka';
     fx.hook('user-prompt-submit.mjs', { prompt: 'pracuj' });
     fs.mkdirSync(path.join(fx.brain, 'local', 'log-buffer'), { recursive: true });
-    fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'touch a' }, tool_response: { stdout: '' } });
-    fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'touch b' }, tool_response: { stdout: '' } });
+    // a failure is the log line of the turn (a command that passed leaves none since 2026-11-30)
+    fx.hook('post-tool-use.mjs', { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'deploy-site --now' }, error: 'Exit code 2' });
     const head0 = fx.git(fx.brain, 'rev-parse', 'HEAD');
     assert.equal(stopRaw(fx, msg).decision, undefined);
     const log = fx.git(fx.brain, 'log', '--format=%s', `${head0}..HEAD`).split('\n').filter(Boolean);

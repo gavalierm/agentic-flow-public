@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { logDecision } from '../scripts/denials.mjs';
-import { flushBuffer, proposalKey } from '../scripts/logs.mjs';
+import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs } from '../scripts/brain.mjs';
 import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
@@ -159,21 +159,10 @@ export async function run(input) {
       else if (unpushed > 0) signals.push(`unpushed: ${unpushed}${sync.error && sync.error !== 'no remote origin' ? ` (${sync.error})` : ''}`);
     }
   };
-  // Signals are queued for the next prompt (P-023 c); each skill proposal once per thread (P-030).
+  // Signals are queued for the next prompt (P-023 c).
   const queue = () => {
     if (!ctx.thread || !signals.length) return;
-    updateThreadState(ctx.brainDir, ctx.thread, (state) => {
-      const proposed = Array.isArray(state.proposed) ? state.proposed : [];
-      const added = [];
-      const fresh = signals.filter((sig) => {
-        const key = proposalKey(sig);
-        if (!key) return true;
-        if (proposed.includes(key) || added.includes(key)) return false;
-        added.push(key);
-        return true;
-      });
-      return fresh.length ? { ...state, pending_signals: [...(state.pending_signals || []), ...fresh].slice(-(ctx.policy.limits?.hook_signal_lines ?? 2)), proposed: [...proposed, ...added].slice(-200) } : null;
-    });
+    updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, pending_signals: [...(state.pending_signals || []), ...signals].slice(-(ctx.policy.limits?.hook_signal_lines ?? 2)) }));
   };
   if (!ctx.thread) { flush(); return {}; }
 

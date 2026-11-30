@@ -166,22 +166,29 @@ export function decisionIds(store, base = store.dir) {
   return new Set(storeRecords(store, base).filter((r) => r.kind === 'decision').map((r) => String(r.id || r.key).toUpperCase()));
 }
 
-// The commit save.mjs decision --remove writes, in a brain and in a repo: "[brain-script] remove decision D-NNNN: <reason>".
-const REMOVED_RE = new RegExp(`^(\\S+) ${BRAIN_COMMIT_TAG.replace(/[[\]]/g, '\\$&')} remove decision (D-\\d{4}):`);
+// The commits of save.mjs that delete a decision, in a brain and in a repo: "[brain-script] remove decision D-NNNN:
+// <reason>" (operator order) and a subject that ends with replacedSuffix (the write that replaces a decision deletes it).
+const TAG = BRAIN_COMMIT_TAG.replace(/[[\]]/g, '\\$&');
+const REMOVED_RE = new RegExp(`^(\\S+) ${TAG} remove decision (D-\\d{4}):`);
+const REPLACED = '; replaced decisions removed: ';
+const REPLACED_RE = new RegExp(`^(\\S+) ${TAG} .*${REPLACED}((?:D-\\d{4}(?:, )?)+)$`);
+/** Subject suffix of the commit that deletes the replaced decisions `ids` ('' for none). */
+export const replacedSuffix = (ids) => (ids.length ? `${REPLACED}${ids.join(', ')}` : '');
 const removedCache = new Map();
 
 /**
- * Decisions removed from a store on an operator order (P-008), read from the git history of the store: Map ID -> short
- * commit of the newest removal. A bare reference to one is history, not a broken reference (removed-decision-refs).
+ * Decisions deleted from a store (removed on an operator order, or replaced; P-008), read from the git history of the
+ * store: Map ID -> short commit of the newest deletion. A bare reference to one is history, not a broken reference
+ * (removed-decision-refs).
  */
 export function removedDecisions(store) {
   const dir = path.resolve(store.dir);
   if (removedCache.has(dir)) return removedCache.get(dir);
   const out = new Map();
-  const r = git(['log', '--all', '--format=%h %s', '--fixed-strings', `--grep=${BRAIN_COMMIT_TAG} remove decision `], { cwd: dir });
+  const r = git(['log', '--all', '--format=%h %s', '--fixed-strings', `--grep=${BRAIN_COMMIT_TAG} remove decision `, `--grep=${REPLACED}`], { cwd: dir });
   if (r.ok) for (const line of r.stdout.split('\n')) {
-    const m = line.match(REMOVED_RE);
-    if (m && !out.has(m[2])) out.set(m[2], m[1]);
+    const m = line.match(REMOVED_RE) || line.match(REPLACED_RE);
+    for (const id of m ? m[2].split(', ') : []) if (!out.has(id)) out.set(id, m[1]);
   }
   removedCache.set(dir, out);
   return out;
@@ -241,12 +248,17 @@ export function rewriteDecisionRefs(text, { bare = () => null, qualified = () =>
   }).join('\n');
 }
 
-/** What is wrong with one reference, read from target (the store the text lives in), or null. */
-export function refProblem(stores, target, ref, base) {
+/**
+ * What is wrong with one reference, read from target (the store the text lives in), or null. A bare D-NNNN the target
+ * deleted (replaced, or removed on an operator order) is history and resolves: a text or link that names it is saved as
+ * it is (bob 2026-11-30: a handover that named replaced decisions was refused after they were deleted). history false
+ * reports it (consolidate lists such references apart).
+ */
+export function refProblem(stores, target, ref, base, { history = true } = {}) {
   const ids = (s) => decisionIds(s, base);
   const holders = stores.filter((s) => ids(s).has(ref.id)).map((s) => `${s.name}/${ref.id}`);
   const where = holders.length ? `; it is ${holders.join(' or ')}` : `; no store has ${ref.id}`;
-  if (!ref.store) return ids(target).has(ref.id) ? null : `${ref.id}: ${target.name} has no ${ref.id} (a bare D-NNNN means the own store${holders.length ? ', another store\'s decision is written <store>/D-NNNN' : ''})${where}`;
+  if (!ref.store) return ids(target).has(ref.id) || (history && removedDecisions(target).has(ref.id)) ? null : `${ref.id}: ${target.name} has no ${ref.id} (a bare D-NNNN means the own store${holders.length ? ', another store\'s decision is written <store>/D-NNNN' : ''})${where}`;
   const named = stores.filter((s) => s.name === ref.store);
   if (target.name === ref.store && !named.some((s) => sameStore(s, target))) named.push(target);
   if (named.some((s) => ids(s).has(ref.id))) return null;

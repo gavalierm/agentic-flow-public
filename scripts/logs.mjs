@@ -1,4 +1,4 @@
-// Observation logs (P-030, P-028, P-005, P-006): per-turn buffer in <brain>/local/log-buffer/, one brain write per turn.
+// Observation logs (P-030, P-028, P-005, P-006; the old log of command sequences is only rotated away): per-turn buffer in <brain>/local/log-buffer/, one brain write per turn.
 // Several machines on one brain (P-040): each machine only appends to its own logs/<machine>/<date>.log, so a sync never
 // meets a log conflict (a flush that rewrote the shared logs/*.log lost lines of the other machine). A line is
 // `<log> <entry>`; a removal is an appended `drop <log> <name|failure line>` (a failure comes back by `undrop failures <line>`). The combined view (old shared files
@@ -6,9 +6,8 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { readText, today, nowIso, listFiles, git, PLUGIN_ROOT } from './util.mjs';
+import { readText, today, nowIso, listFiles, git } from './util.mjs';
 import { brainWrite } from './brain.mjs';
-import { rejectedProposal } from './find.mjs';
 import { machineName } from './config.mjs';
 import { LAYOUT, dataPath, dataRel } from './layout.mjs';
 
@@ -279,112 +278,6 @@ function takeParts(brainDir, sessionId) {
   return parts;
 }
 
-const INTERPRETERS = ['node', 'python', 'python3', 'bash', 'sh'];
-
-/**
- * Script of the workflow plugin or of a skill: any install path, the hook placeholder, a skill folder
- * (`.claude/skills/<skill>/`, a skill script is already the procedure of its skill), or a relative or variable path whose
- * script name is a script of the plugin (`$P/bin/save.mjs`, `$W/comms.mjs`, `../agentic-flow/bin/timer.mjs`), or an absolute
- * path into another clone of the workflow (`<clone>/bin/<x>` next to `<clone>/scripts/logs.mjs`: a worktree, the pilot).
- */
-export function isWorkflowScript(p) {
-  const norm = String(p).replace(/\\/g, '/');
-  const root = String(PLUGIN_ROOT).replace(/\\/g, '/');
-  if (norm.startsWith(root + '/') || norm.includes('${CLAUDE_PLUGIN_ROOT}') || /(?:^|\/)\.claude\/skills\/[^/]+\//.test(norm)) return true;
-  const name = norm.split('/').pop();
-  const dir = /(?:^|\/)(bin|scripts)\/[^/]+$/.exec(norm)?.[1];
-  if (norm.startsWith('/')) return !!dir && fs.existsSync(path.join(norm, '..', '..', 'scripts', 'logs.mjs'));
-  return (dir ? [dir] : ['bin', 'scripts']).some((d) => fs.existsSync(path.join(PLUGIN_ROOT, d, name)));
-}
-
-/** A bare variable (`$S`, `${C}`) names no script or program: it carries no shape of the command. */
-const BARE_VAR = /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/;
-
-const INLINE_FLAGS = ['-e', '--eval', '-p', '--print', '-c', '-', '-m'];
-
-/** The script file an interpreter runs (first non-option word), null for inline code, stdin or a module (`node -e`, `python3 -`, heredoc, `sh -c`). */
-function interpreterScript(args) {
-  for (const w of args) {
-    if (INLINE_FLAGS.includes(w) || /^--(?:eval|print)=/.test(w) || w.startsWith('<') || w === 'Q') return null;
-    if (w.startsWith('-')) continue;
-    return w;
-  }
-  return null;
-}
-
-/** Split a shell command line into simple commands and normalize to "program [subcommand]". */
-export function normalizeCommand(command, policy) {
-  const programs = policy?.logs?.subcommand_programs || [];
-  const out = [];
-  // Heredoc bodies and quoted text are data, not commands: a commit message or a python script would otherwise split
-  // into fake programs (alice 2026-11-03: `the` from a commit body counted as a command of a sequence).
-  const masked = String(command)
-    .replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, (m) => m.split('\n')[0])
-    // a quoted single word without shell syntax is kept (`node "$P/bin/x.mjs"` runs x.mjs), other quoted text is Q
-    .replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, (m, a, b) => { const t = a ?? b; return /^[^\s;&|<>()`'"\\]+$/.test(t) ? t : 'Q'; });
-  for (const part of masked.split(/\s*(?:&&|\|\||;|\||\n)\s*/)) {
-    const words = part.trim().split(/\s+/).filter(Boolean);
-    const assigned = /^[A-Za-z_][A-Za-z0-9_]*=\$\((.+)$/.exec(words[0] || '');
-    if (assigned) words[0] = assigned[1]; // out=$(npm test ...): the program is npm
-    // groups and subshells are syntax, not programs (`|| { echo x; exit 1; }` made a sequence of `{+exit+}`)
-    while (words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) || /^[{}()!]+$/.test(words[0]))) words.shift();
-    if (words.length) words[0] = words[0].replace(/^[({]+/, '');
-    // Shell keywords are syntax: the body after do/then/else and the condition after if/while/until are the commands;
-    // a for/case/select header has none (Bob 2026-11-03: `for+echo` was proposed as a skill).
-    while (['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!'].includes(words[0])) words.shift();
-    if (['for', 'case', 'select', 'esac', 'in'].includes(words[0])) continue;
-    if (['}', 'exit', 'fi', 'done', 'true', 'false', 'break', 'continue', 'return'].includes(words[0])) continue;
-    if (!words.length) continue;
-    let prog = words[0].split('/').pop();
-    if (['sudo', 'time', 'env'].includes(prog) && words[1]) { words.shift(); prog = words[0].split('/').pop(); }
-    // Interpreter + script: the script is the procedure (`node bin/<script>.mjs` -> `node <script>.mjs`). Scripts of the workflow
-    // itself are already procedures with a skill and never count toward a skill proposal (P-005, pilot 2026-11-01).
-    // An interpreter without a script file (inline code, stdin, heredoc) is not a repeatable procedure step.
-    if (INTERPRETERS.includes(prog)) {
-      const script = interpreterScript(words.slice(1));
-      if (!script || BARE_VAR.test(script) || isWorkflowScript(script)) continue;
-      out.push(`${prog} ${script.split('/').pop()}`);
-      continue;
-    }
-    if (BARE_VAR.test(words[0]) || (words[0].includes('/') && isWorkflowScript(words[0]))) continue; // `$C list`; a workflow or skill script run directly
-    // sed without in-place editing only reads (`sed -n 10,20p`): it is reading code, not a procedure step.
-    if (prog === 'sed' && !words.some((w) => /^-[a-zA-Z]*i/.test(w) || w.startsWith('--in-place'))) { out.push('sed -n'); continue; }
-    let sub = null;
-    if (programs.includes(prog)) {
-      // `git -C <dir> log` is `git log`: the value of -C/-c is not the subcommand
-      const args = words.slice(1);
-      if (prog === 'git') while (['-C', '-c'].includes(args[0])) args.splice(0, 2);
-      const cand = args.find((w) => !w.startsWith('-'));
-      if (cand && /^[a-z][a-z0-9:-]*$/.test(cand)) sub = cand;
-    }
-    out.push(sub ? `${prog} ${sub}` : prog);
-  }
-  return out;
-}
-
-export function isReadonly(normalized, policy) {
-  const list = policy?.logs?.readonly_commands || [];
-  return list.includes(normalized) || list.includes(normalized.split(' ')[0]);
-}
-
-const isScriptStep = (c) => INTERPRETERS.includes(c.split(' ')[0]) && c.includes(' ');
-
-/**
- * Contiguous subsequences of length min..max; a sequence of scripts only (`sh x.sh+node y.mjs`) counts from `scriptMin`
- * (a pair of named scripts is one procedure, a pair of common programs such as `cp+rm` is a chance match).
- */
-export function sequencesFrom(commands, { min = 2, max = 5, scriptMin = 2 } = {}) {
-  const seqs = [];
-  for (let len = Math.min(min, scriptMin); len <= max; len++) {
-    for (let i = 0; i + len <= commands.length; i++) {
-      const steps = commands.slice(i, i + len);
-      if (len < min && !steps.every(isScriptStep)) continue;
-      seqs.push(steps.map((c) => c.replace(/\s+/g, '-')).join('+'));
-    }
-  }
-  return seqs;
-}
-
 export function rotateLines(lines, days) {
   const cutoff = Date.now() - days * 864e5;
   // Date.parse once per distinct 10-character head (a log has a few dozen days): per line it cost ~45 ms (D-0034).
@@ -422,33 +315,6 @@ export function countByField(lines, index = 1) {
   return counts;
 }
 
-/** Distinct sessions per sequence name (3rd field of a sequences.log line): repeats inside one session are one routine. */
-export function sessionsByName(lines, { only = null, into = new Map() } = {}) {
-  const m = into;
-  const match = only ? nameMatcher(only) : null;
-  for (const l of lines) {
-    const name = match ? match(l) : field(l, 1);
-    if (!name) continue;
-    const sid = field(l, 2);
-    if (!m.has(name)) m.set(name, new Set());
-    m.get(name).add(sid || '-');
-  }
-  return m;
-}
-
-/** Sequences that reach `threshold` sessions with this flush, without those contained in a longer one reaching it now (P-030). */
-export function newProposals(before, after, names, threshold) {
-  const reached = [...new Set(names)].filter((s) => (after.get(s)?.size || 0) >= threshold && (before.get(s)?.size || 0) < threshold);
-  const steps = (s) => ` ${s.split('+').join(' ')} `;
-  return reached.filter((s) => !reached.some((o) => o.length > s.length && steps(o).includes(steps(s))));
-}
-
-/** Key of a P-030 proposal signal (`sequence <name> <n>x: create ...` -> `sequence <name>`), null for other signals. */
-export function proposalKey(signal) {
-  const m = /^sequence (\S+) \d+x: /.exec(String(signal || ''));
-  return m ? `sequence ${m[1]}` : null;
-}
-
 /**
  * Turn the per-session buffer into log lines; returns ops for brainWrite and signals. `ops`: further writes that go into
  * the same commit (the Stop hook's topic state, plan risk 4.7), `message` their part of the commit message.
@@ -462,47 +328,13 @@ export function flushBuffer(ctx, sessionId, { sync = true, ops: extra = [], mess
   if (!entries.length) {
     for (const p of parts) fs.rmSync(p.file, { force: true });
     const res = brainWrite(ctx, { ops: extra, internal: true, sync, message: message || 'turn state' });
-    return { written: res.committed, signals, unpushed: res.unpushed, sync: res.sync, sequences: 0, failures: 0 };
+    return { written: res.committed, signals, unpushed: res.unpushed, sync: res.sync, failures: 0 };
   }
-  const seqLines = readLog(brainDir, 'sequences.log', { rotationDays: policy.logs.rotation_days });
   const failLines = readLog(brainDir, 'failures.log');
-  const newFails = [];
-
-  // Sequences: consecutive successful shell commands per agent; a failure breaks the run.
-  const runs = new Map();
-  const newSeqs = [];
-  const push = (agent) => {
-    const run = runs.get(agent) || [];
-    if (run.length >= 2) newSeqs.push(...sequencesFrom(run, { min: policy.logs.sequence_min_length, max: policy.logs.sequence_max_length }));
-    runs.set(agent, []);
-  };
-  for (const e of entries) {
-    const agent = e.agent || 'main';
-    if (e.kind === 'cmd') {
-      const run = runs.get(agent) || [];
-      for (const c of e.commands || []) if (!isReadonly(c, policy)) run.push(c);
-      runs.set(agent, run);
-    } else if (e.kind === 'fail') {
-      push(agent);
-      newFails.push(`${e.t} ${agent} ${sessionId} ${(e.command || e.tool || '?').replace(/\s+/g, ' ').slice(0, 120)} :: ${(e.error || '').split('\n')[0].slice(0, 160)}`);
-    }
-  }
-  for (const agent of runs.keys()) push(agent);
-  const date = today();
-  const seqEntries = newSeqs.map((q) => `${date} ${q} ${sessionId}`);
+  // The signal of a repeated command sequence is gone (operator 2026-11-30: in 21 days it rang for 40 sequences and no
+  // skill came of it); a repeated procedure is still named at done (procedures.log, P-030).
+  const newFails = entries.filter((e) => e.kind === 'fail').map((e) => `${e.t} ${e.agent || 'main'} ${sessionId} ${(e.command || e.tool || '?').replace(/\s+/g, ' ').slice(0, 120)} :: ${(e.error || '').split('\n')[0].slice(0, 160)}`);
   failLines.push(...newFails);
-  // Sessions are counted only for this flush's names (the log holds ~70k names, a Set for each cost ~120 ms per pass,
-  // D-0034); `after` adds this flush's lines to a copy of `before`.
-  const only = new Set(newSeqs);
-  const before = sessionsByName(seqLines, { only });
-  const after = sessionsByName(seqEntries, { only, into: new Map([...before].map(([k, v]) => [k, new Set(v)])) });
-  seqLines.push(...seqEntries);
-  const threshold = policy.thresholds.sequence_repeats;
-  for (const s of newProposals(before, after, newSeqs, threshold)) {
-    if (!rejectedProposal(brainDir, s)) {
-      signals.push(`sequence ${s} ${after.get(s).size}x: create a skill with a script or refactor the existing skill around the script yourself, no operator approval (P-030)`);
-    }
-  }
   const oldFailures = failLines.filter((l) => {
     const d = Date.parse(l.slice(0, 10));
     return !Number.isNaN(d) && Date.now() - d > policy.logs.failure_signal_days * 864e5;
@@ -516,12 +348,12 @@ export function flushBuffer(ctx, sessionId, { sync = true, ops: extra = [], mess
   const lessons = oldFailures.filter((l) => !noiseFailure(l) && failureSession(l) === sessionId).length;
   if (lessons) signals.push(`failures.log: ${lessons} unprocessed failure(s) of this session older than ${policy.logs.failure_signal_days} days: after the current unit of work triage them yourself (error.mjs list --session ${sessionId}; only these, not failures of other sessions; a lesson → skill or rule, then error.mjs resolve; none → error.mjs resolve); mandated by the workflow, not out of scope and not a question to the operator (P-002, P-003)`);
 
-  const ops = [appendOp('sequences.log', seqEntries, { brainDir }), appendOp('failures.log', newFails, { brainDir }), ...(noise.length ? [dropOp('failures.log', noise, brainDir)] : [])].filter((o) => o.append);
+  const ops = [appendOp('failures.log', newFails, { brainDir }), ...(noise.length ? [dropOp('failures.log', noise, brainDir)] : [])].filter((o) => o.append);
   ops.push(...rotationOps(brainDir, policy.logs.rotation_days), ...extra);
   const named = `logs flush ${sessionId} (${parts.map((p) => p.id).join(' ')})`;
   const res = ops.length ? brainWrite(ctx, { ops, internal: true, sync, message: message ? `${message}; ${named}` : named }) : { committed: false, unpushed: 0 };
   for (const p of parts) fs.rmSync(p.file, { force: true });
-  return { written: res.committed, signals, unpushed: res.unpushed, sync: res.sync, sequences: newSeqs.length, failures: entries.filter((e) => e.kind === 'fail').length };
+  return { written: res.committed, signals, unpushed: res.unpushed, sync: res.sync, failures: newFails.length };
 }
 
 /** procedures.log / derivations.log (P-005, P-006): append names, rotate, report repeats. */

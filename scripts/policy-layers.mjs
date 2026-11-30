@@ -23,7 +23,6 @@ export const POLICY_KEY_CLASSES = {
   immutable_principles: 'union',
   'harness.ask_commands_except': 'intersect',
   'harness.subagent_stop_exempt_agent_types': 'intersect',
-  'logs.readonly_commands': 'intersect',
   'domain.allow_outside': 'intersect',
   'limits.*': 'min',
   'limits.worker_skill_min_matches': 'ignore',

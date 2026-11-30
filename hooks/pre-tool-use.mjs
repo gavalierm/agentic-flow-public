@@ -1208,20 +1208,15 @@ export function noTopicWork(tool, toolInput = {}, cwd = process.cwd()) {
   if (hit) return `writes ${toPosix(path.resolve(cwd, hit))}`;
   return SKILL_RUN.test(cmd) ? 'runs a skill script' : null;
 }
-// Work needs a topic (operator 2026-11-17: "ako môže existovať vlákno bez témy … ak téma neexistuje, má sa vynútiť"): there
-// is no choice without a topic; the step passes only once this thread holds one. A thread asked twice, could not take the
-// topic another thread held and the operator answered "Bez témy": the work stayed only in the work files, the handover
-// empty, the next session knew nothing of it.
-export const NO_TOPIC_REASON = ({ what, verdict, topics, work, answered = false }) => {
-  if (answered) return `this thread holds no topic and this step ${what}; the operator answered: claim or create the chosen topic first (topic.mjs claim <id>, topic.mjs create <id> --subject "..." --class ...; a topic another thread holds only on the operator's choice "Prevziať tému": topic.mjs claim <id> --force --operator-approved), then run the step in it; work needs a topic, outside one it would stay only in ${work}, outside git (P-012, P-078)`;
-  const named = verdict?.belongs_to ? topics.find((t) => t.id === verdict.belongs_to) : null;
-  const others = topics.filter((t) => t !== named).slice(0, 5).map((t) => `${t.id} ("${String(t.subject).slice(0, 80)}"${t.holder?.thread ? ', held by another thread' : ', free'})`).join(', ');
-  const options = named && named.holder?.thread
-    ? [`"Pokračovať vo vlákne témy ${named.id}" (recommended: ${verdict.reason || named.subject}; another thread holds it: the operator continues there, this turn ends without the work)`,
-      `"Prevziať tému ${named.id}" (the other thread loses it: topic.mjs claim ${named.id} --force --operator-approved)`]
-    : [named ? `"Pokračovať v téme ${named.id}" (recommended: ${verdict.reason || named.subject}; topic.mjs claim ${named.id})` : (others ? `"Pokračovať v existujúcej téme" with the topic named (open: ${others}; a free one topic.mjs claim <id>; one another thread holds: "Prevziať tému <id>", topic.mjs claim <id> --force --operator-approved)` : null)];
-  options.push(`"Nová téma"${named || others ? '' : ' (recommended)'} (topic.mjs create <id> --subject "..." --class ...)`);
-  return `this thread holds no topic and this step ${what}. Work needs a topic. Ask the operator first in one AskUserQuestion which topic the work goes to, the options in this order: ${options.filter(Boolean).join('; ')}; there is no option without a topic. Then claim or create the chosen topic and run the step in it; the step passes once this thread holds a topic (P-012, P-078)`;
+// Work needs a topic (operator 2026-11-17: "ako môže existovať vlákno bez témy … ak téma neexistuje, má sa vynútiť"): the
+// step passes only once this thread holds one. A thread that worked "Bez témy" left the work only in the work files, the
+// handover empty, the next session knew nothing of it. The thread takes the topic itself (operator 2026-11-30: a dialog
+// "continue in the other thread, take it over or a new topic" stood before every small task that touched a larger topic).
+export const NO_TOPIC_REASON = ({ what, topics, work }) => {
+  const label = (t) => `${t.id} ("${String(t.subject).slice(0, 80)}")`;
+  const free = topics.filter((t) => !t.holder?.thread).slice(0, 5).map(label).join(', ');
+  const held = topics.filter((t) => t.holder?.thread).slice(0, 5).map(label).join(', ');
+  return `this thread holds no topic and this step ${what}. Work needs a topic: ${free ? `claim the free open topic the task continues (${free}; topic.mjs claim <id>), else ` : ''}create a new topic named from the task (topic.mjs create <id> --subject "..." --class ...), then run the step in it; do not ask the operator which topic${held ? ` and do not take over a topic another thread holds (${held}): name it in one sentence of the reply when the task touches the same thing` : ''}; outside a topic the work would stay only in ${work}, outside git (P-012, P-078)`;
 };
 
 const WAIT_UNIT = { '': 1, s: 1, m: 60, h: 3600, d: 86400 };
@@ -1707,8 +1702,8 @@ export function closedTargetsNote(ctx, input) {
 /**
  * P-012: the topic choice of the running turn, as a deny reason or null. The judge (UserPromptSubmit, detached) found the
  * task off the subject of the held topic: a write of the turn is refused until the operator answered a dialog in it (switch
- * topic, new topic or continue); no verdict yet (late, failed, off): nothing is refused. A thread without a topic is asked
- * where the work goes at its first step of work. Runs after every other check (a refusal for data protection or consent
+ * topic, new topic or continue); no verdict yet (late, failed, off): nothing is refused. A thread without a topic takes or
+ * makes one before its first step of work. Runs after every other check (a refusal for data protection or consent
  * comes first) and locks no path (the step passes after the answer).
  */
 function topicChoice(ctx, input, tool, toolInput, cwd) {
@@ -1721,15 +1716,15 @@ function topicChoice(ctx, input, tool, toolInput, cwd) {
     const what = noTopicWork(tool, toolInput, cwd);
     let held = [];
     try { held = heldTopics(ctx.brainDir, ctx.thread); } catch { held = []; }
-    // Work needs a topic: refused until this thread holds one, also after the answer (no choice without a topic).
+    // Work needs a topic: refused until this thread holds one.
     if (what && !held.length) {
       let topics = [];
-      if (!answered) try { topics = listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject); } catch { topics = []; }
-      return NO_TOPIC_REASON({ what, verdict: answered ? null : readDrift(ctx.brainDir, ctx.thread, turnKey), topics, work: topicWorkLabel(ctx.brainDir, ctx.projectDir), answered });
+      try { topics = listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject && t.state !== 'closed'); } catch { topics = []; }
+      return NO_TOPIC_REASON({ what, topics, work: topicWorkLabel(ctx.brainDir, ctx.projectDir) });
     }
   }
   const verdict = !answered ? readDrift(ctx.brainDir, ctx.thread, turnKey) : null;
-  if (verdict && verdict.fits === false && !verdict.no_topic && !DRIFT_REMEDY.test(driftRemedyText(tool, toolInput)) && driftWrite(tool, toolInput, cwd, ctx, input.session_id)) {
+  if (verdict && verdict.fits === false && !DRIFT_REMEDY.test(driftRemedyText(tool, toolInput)) && driftWrite(tool, toolInput, cwd, ctx, input.session_id)) {
     patchThreadState(ctx.brainDir, ctx.thread, { drift_denied_at: turnKey });
     return DRIFT_REASON(verdict);
   }
