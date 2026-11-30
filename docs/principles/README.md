@@ -110,6 +110,7 @@ Hodnoty určil agent (operátor delegoval rozhodnutie, 2026-10-31). Sú to vých
 | Okno rotácie `procedures.log`, `derivations.log` | 30 dní | P-005, P-006, P-030 | opakovanie má zmysel v rozumnom čase |
 | Vek nespracovaného zlyhania pre signál | 7 dní | P-030 | týždeň bez spracovania je zabudnuté poučenie |
 | Prah opakovania postupu | 3 výskyty | P-005, P-030 | určil operátor |
+| Schvaľovateľ skillov (`skills.approver`) | prázdne (bez schválenia) | P-003, P-005 | projekt môže určiť človeka, ktorý skilly schvaľuje |
 | Prah opakovania odvodenia | 2 výskyty | P-006 | druhé odvodenie už je plytvanie |
 | Výsledok subagenta | bez pevného limitu; dĺžku podľa povahy tasku určí zadanie (SubagentStop vynúti iba „Failures“) | P-027 | záver so zdrojmi, nie obsah |
 | Limit zobudení | 6 za hodinu na dvojicu tém, stop pri 2 rovnakých správach za sebou | P-043 | slučku prezradí skôr opakovanie než počet |

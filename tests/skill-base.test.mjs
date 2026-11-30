@@ -37,3 +37,23 @@ test('skill --replace over a commit of another thread is refused until --base na
     assert.equal(save(['--content', body('šesť'), '--replace']).status, 0, 'the merged save is the new base');
   } finally { fx.cleanup?.(); }
 });
+
+// Brain policy skills.approver (mail 2026-11-30: the operator of a project named one person who approves skills).
+test('with policy skills.approver a new skill and a change of meaning need --approved; a rewording passes', () => {
+  const fx = setup({ thread: 'sa1', remote: false });
+  try {
+    fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ skills: { approver: 'Jana' } })}\n`);
+    const save = (extra) => fx.run('save.mjs', ['skill', 'sa-demo', '--origin', 'routine', ...extra]);
+    const fresh = ['--description', 'Použi, keď skúšaš schválenie skillu.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'];
+    let r = save(fresh);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /approval of Jana[\s\S]*new skill/);
+    assert.ok(!fs.readdirSync(fx.brain, { recursive: true }).map(String).some((f) => f.includes('sa-demo')), 'nothing saved');
+    r = save([...fresh, '--approved', 'áno, ulož']);
+    assert.equal(r.status, 0, r.out);
+    r = save(['--sed', 's/zabudne krok/stratia dáta/']);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /changes its meaning/);
+    assert.equal(save(['--sed', 's/Urob krok jeden/Sprav krok jeden/']).status, 0, 'rewording keeps the meaning');
+  } finally { fx.cleanup?.(); }
+});

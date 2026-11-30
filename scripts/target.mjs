@@ -68,13 +68,18 @@ export function defaultRepo(ctx) {
 
 /**
  * Target repos of a topic (spec 4.5): { main, list, from }; from = 'topic' (its .tema.json), 'default' (the default repo
- * of the domain) or 'none' (no target repo: no outputs, no sources).
+ * of the domain) or 'none' (no target repo: no outputs, no sources). The repo of the topic's code copy is always in the
+ * list: `topic.mjs copy` of a discussion topic records `copy` and `repo` and leaves repos.list empty, so done --topic
+ * closed the topic with its pushed branch unmerged and the copy left (mail 20261130T221122724Z).
  */
 export function targetRepos(ctx, topic) {
-  const list = Array.isArray(topic?.repos?.list) ? [...new Set(topic.repos.list.filter((r) => typeof r === 'string' && r))] : [];
-  if (list.length) return { main: list.includes(topic.repos.main) ? topic.repos.main : list[0], list, from: 'topic' };
-  const def = defaultRepo(ctx);
-  return def ? { main: def, list: [def], from: 'default' } : { main: null, list: [], from: 'none' };
+  const own = Array.isArray(topic?.repos?.list) ? [...new Set(topic.repos.list.filter((r) => typeof r === 'string' && r))] : [];
+  const def = own.length ? null : defaultRepo(ctx);
+  const base = own.length ? own : def ? [def] : [];
+  const copyRepo = topic?.copy && typeof topic.repo === 'string' && topic.repo && !base.includes(topic.repo) ? [topic.repo] : [];
+  const list = [...base, ...copyRepo];
+  if (!list.length) return { main: null, list, from: 'none' };
+  return { main: own.includes(topic.repos.main) ? topic.repos.main : list[0], list, from: def ? 'default' : 'topic' };
 }
 
 /** Checkout of a target repo by name: the repo of the domain, else the session's repo of that name; null when absent. */

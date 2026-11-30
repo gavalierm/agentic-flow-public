@@ -6,6 +6,7 @@ import { git, gitRemote, readText, readJson, nowIso, relPosix, toPosix, realPath
 import { stamp, live } from './lock.mjs';
 import { installPushHook, pushBranch } from './push-hook.mjs';
 import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, readWorkflowConfig, PERSONA_BRAIN } from './config.mjs';
+import { targetRepos } from './target.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
 import { bellContinuation } from './waker.mjs';
 import { brainWrite, brainSync, readHolder, currentBranch, withBrainLock, isHolderOf } from './brain.mjs';
@@ -1050,7 +1051,7 @@ export function removeTaskCopies(dir, id) {
  * for the comparison of a takeover with "Hotové" of the handover. One line per repo.
  */
 export function pushedTopicBranches(ctx, topic) {
-  const names = Array.isArray(topic?.repos?.list) && topic.repos.list.length ? topic.repos.list : topic?.repo ? [topic.repo] : [];
+  const names = targetRepos(ctx, topic).list;
   if (!names.length) return [`pushed branches: topic ${topic.id} has no target repo (no code branch to compare)`];
   return names.map((name) => {
     const dir = ctx.domain && fs.existsSync(path.join(ctx.domain.root, name, '.git')) ? path.join(ctx.domain.root, name) : path.basename(mainCheckout(ctx.projectDir)) === name ? mainCheckout(ctx.projectDir) : null;

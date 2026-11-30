@@ -154,7 +154,9 @@ const NEEDS_WRITE = /(ulo[žz]|zap[ií][šs]|uchovaj|save|store|write)\p{L}*[^.\
 export const needsWrite = (task) => NEEDS_WRITE.test(String(task || ''));
 // report-dd4ad700: an agent skipped a paid data source because the brief named no budget.
 const PAID = /(platen\p{L}*|plat[ií]\s+sa\s+za|spoplatn\p{L}*|\bpaid\b|\bpay-per\p{L}*|\bapi\s+s\s+poplatkom)/iu;
-const BUDGET = /(rozpo[čc]\p{L}*|budget|limit\p{L}*\s+(ceny|n[aá]klad\p{L}*|kredit\p{L}*|\$|€)|najviac\s+\$?\d|max(\.|imum)?\s+\$?\d|nepou[žz][ií]va[jť]\s+platen|bez\s+platen)/iu;
+// A declined paid source counts in both word orders of one sentence ("platený zdroj sa nepoužíva"): the check knew only
+// "nepoužívaj platen…" and refused a brief that declined the source in the passive (mail 20261130T220537596Z).
+const BUDGET = /(rozpo[čc]\p{L}*|budget|limit\p{L}*\s+(ceny|n[aá]klad\p{L}*|kredit\p{L}*|\$|€)|najviac\s+\$?\d|max(\.|imum)?\s+\$?\d|bez\s+platen|[žz]iadn\p{L}*\s+(platen|spoplatn)|(nepou[žz]|nevyu[žz]|nevolaj)\p{L}*[^.\n]{0,60}?(platen|spoplatn)|(platen|spoplatn)\p{L}*[^.\n]{0,60}?(nepou[žz]|nevyu[žz]|nevolaj)\p{L}*|\b(no|without|not\s+use|don'?t\s+use|do\s+not\s+use|never\s+use)\s+(an?\s+|any\s+|the\s+)?paid|\bpaid\b[^.\n]{0,60}?\bnot\s+(be\s+)?used)/iu;
 export function paidWithoutBudget(task) {
   const text = String(task || '');
   const m = text.match(PAID);
@@ -205,7 +207,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
     const conflict = readBanConflict(task);
     if (conflict) fail(`the brief forbids reading files ("${conflict.ban}") and names ${conflict.file}: the worker needs the files the brief names (a source list, an input), so allow reading them and forbid only the rest (flow-public#48)`);
     const paid = paidWithoutBudget(task);
-    if (paid) fail(`the brief names a paid source ("${paid}") without a budget: state the budget (rozpočet: najviac <suma> / <počet volaní>) or that the paid source is not used, so the worker neither skips it nor overspends (report-dd4ad700)`);
+    if (paid) fail(`the brief names a paid source ("${paid}") without a budget: state the budget (rozpočet: najviac <suma> / <počet volaní>) or that the paid source is not used (platený zdroj nepoužívaj), so the worker neither skips it nor overspends (report-dd4ad700)`);
     let agentDef = null;
     if (args.agent && args.agent !== true) {
       agentDef = agentTools(args.agent, { projectDir: ctx.projectDir });
@@ -242,7 +244,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
       parts.push('## Nástroje agenta', `- Typ ${args.agent}: ${agentDef.tools ? agentDef.tools.join(', ') : 'všetky nástroje'}${agentDef.disallowed.length ? ` (bez ${agentDef.disallowed.join(', ')})` : ''}.`,
         w.length ? `- Zápis súborov: ${w.join(', ')}.` : '- Súbory zapisovať nevie: dáta vráť vo výsledku, uloží ich rodič.', '');
     }
-    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do brain, nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025).', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
+    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do záznamov brain (témy, rozhodnutia, skilly, politika), nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025). Pracovné súbory z riadku nižšie záznamom nie sú, aj keď ich priečinok leží v brain: tam zapisuj.', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
     if (bundled.length) {
       parts.push('## Pribalené skilly');
       // D-0065: in a persona the deployed copies are <persona>-<name>; the bundled text calls their scripts the same way.

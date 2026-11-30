@@ -31,7 +31,7 @@ test('target branch: main by default, target_branch when set, knowledge_branch n
   } finally { fx.cleanup(); }
 });
 
-test('target repos: the list of .tema.json, else default_repo of the domain brain, else none', () => {
+test('target repos: the list of .tema.json, else default_repo of the domain brain, else none; the repo of the code copy always', () => {
   const fx = domain3({ web: false, defaultRepo: 'project' });
   try {
     const ctx = { brainDir: fx.brain, domain: { brain: fx.brain, root: fx.root } };
@@ -39,6 +39,11 @@ test('target repos: the list of .tema.json, else default_repo of the domain brai
     assert.deepEqual(targetRepos(ctx, { repos: { main: null, list: [] } }), { main: 'project', list: ['project'], from: 'default' });
     const bare = { brainDir: fx.project };
     assert.deepEqual(targetRepos(bare, { repos: { main: null, list: [] } }), { main: null, list: [], from: 'none' });
+    // the repo of a recorded code copy is merged at the close also when repos.list does not name it (topic.mjs copy)
+    const copied = { copy: '../.worktrees/web/t1', repo: 'web', repos: { main: null, list: [] } };
+    assert.deepEqual(targetRepos(bare, copied), { main: 'web', list: ['web'], from: 'topic' });
+    assert.deepEqual(targetRepos(ctx, copied), { main: 'project', list: ['project', 'web'], from: 'default' });
+    assert.deepEqual(targetRepos(ctx, { repo: 'web', repos: { main: null, list: [] } }).list, ['project'], 'no copy: repo alone adds nothing');
   } finally { fx.cleanup(); }
 });
 

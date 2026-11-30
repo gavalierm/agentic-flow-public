@@ -143,6 +143,9 @@
     "P-040",
     "P-047"
   ],
+  "skills": {
+    "approver": ""
+  },
   "thread_title": {
     "command": "t3 thread show --json"
   },

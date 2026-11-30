@@ -899,6 +899,28 @@ function skillTestRotation(dir, relDir, text, fresh, removed) {
   return { ops, line: gone.length || p.rows.some((r) => r.demoted) ? budgetLine(p, 'this save') : '' };
 }
 
+/** --approved "<words>" of a skill save: the yes of a person, so never in a turn a message started (P-047). */
+function approvedSave(ctx, what) {
+  const approved = typeof args.approved === 'string' && args.approved.trim().length >= 2;
+  if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047)`);
+  return approved;
+}
+const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim();
+/**
+ * Brain policy skills.approver (mail 20261130T220530669Z: the operator of a project named one person who creates and
+ * approves skills, and P-003 and P-005 made the agent create them alone): a new skill and a change of a skill's meaning
+ * are saved only with --approved; a cosmetic edit passes. `before` is the saved text, null for a new skill. Returns
+ * the commit note of the approval. An empty policy value keeps P-005 (no approval).
+ */
+function requireSkillApproval(ctx, name, before, next) {
+  const who = skillApprover(ctx);
+  if (!who) return '';
+  const diff = before === null ? null : meaningDiff(before, next);
+  if (diff && !diff.length) return '';
+  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${diff ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : 'this is a new skill'}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then keep the lesson as a memory or a decision, not as a skill`);
+  return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
+}
+
 function saveSkill(ctx) {
   const [name] = rest;
   // report-5d6c4ce2: the usage listed only the new-skill form, so an agent editing an existing skill passed a
@@ -931,6 +953,7 @@ function saveSkill(ctx) {
   let basis = null;
   // A save that replaces a whole file (the body, an existing script) needs the commits of the skill the thread knows.
   let whole = true;
+  let approval = '';
   if (hit) {
     basis = editBasis(hit.skillName);
     rel = hit.path;
@@ -954,10 +977,9 @@ function saveSkill(ctx) {
     // edit, refactor); a change of meaning is reported to the operator and saved with --approved after their yes.
     if (hit.owner === 'operator') {
       const diff = meaningDiff(readText(path.join(ctx.brainDir, rel), ''), next);
-      const approved = typeof args.approved === 'string' && args.approved.trim().length >= 2;
-      if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('--approved: an operator skill cannot change meaning in a turn started by a message (P-047)');
+      const approved = approvedSave(ctx, 'an operator skill cannot change meaning');
       if (diff.length && !approved) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
-    }
+    } else approval = requireSkillApproval(ctx, hit.skillName, readText(path.join(ctx.brainDir, rel), ''), next);
     ops.push({ path: rel, content: next });
   } else {
     if (sed !== null) fail(`--sed: skill ${name} does not exist`);
@@ -967,6 +989,7 @@ function saveSkill(ctx) {
     rel = dataRel(ctx.brainDir, 'skills', AGENTIC_OWNER, name, 'SKILL.md');
     const data = { name, description: args.description, origin, aliases: asList(args.aliases), created: today() };
     ops.push({ path: rel, content: serializeFrontmatter(data, String(args.content)) });
+    approval = requireSkillApproval(ctx, name, null, ops[0].content);
   }
   // Scripts of the skill (P-030 "skill with a script"): copied next to SKILL.md; skills-sync deploys the whole directory.
   const scripts = [];
@@ -1003,7 +1026,7 @@ function saveSkill(ctx) {
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
-  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin})` });
+  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})` });
   finish(ctx, res, [rel, ...scripts]);
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
@@ -1031,7 +1054,7 @@ function saveSkill(ctx) {
 
 /** Skill of one repo (`<repo>/agentic/skills/<name>/`): agentic only, one name per domain (skills-sync deploys both). */
 function saveRepoSkill(ctx, repo, name) {
-  if (args.approved !== undefined) fail('skills of a repo are agentic only; operator skills stay in brain (P-032)');
+  if (args.approved !== undefined && !skillApprover(ctx)) fail('skills of a repo are agentic only; operator skills stay in brain (P-032)');
   if (workflowSkillNames().includes(name)) fail(`"${name}" is a workflow skill name; choose another (P-024)`);
   const inBrain = readSkills(ctx.brainDir).find((sk) => sk.skillName === name);
   if (inBrain) fail(`skill ${name} exists in brain (${inBrain.path}): one skill name per domain; move it: save.mjs move ${path.posix.dirname(inBrain.path)} --repo ${repo}`);
@@ -1075,6 +1098,7 @@ function saveRepoSkill(ctx, repo, name) {
     if (!args.description) fail('new skill needs --description "Použi, keď ..." (trigger, P-003)');
     text = serializeFrontmatter({ name, description: args.description, origin, aliases: asList(args.aliases), created: today() }, String(args.content));
   }
+  const approval = requireSkillApproval(ctx, name, hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null, text);
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();
@@ -1093,7 +1117,7 @@ function saveRepoSkill(ctx, repo, name) {
   const errors = found2.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
-  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin})` })));
+  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})` })));
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (rotation.line) out(rotation.line);

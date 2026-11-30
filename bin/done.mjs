@@ -110,11 +110,14 @@ function doneUnit(ctx, id) {
   const p = recordNames(ctx, 'procedures.log', procedures, { thread: ctx.thread });
   const d = recordNames(ctx, 'derivations.log', derivations, { thread: ctx.thread });
   ops.push(p.op, d.op);
+  const approver = String(ctx.policy?.skills?.approver || '').trim();
   for (const [name, n] of p.counts) {
     if (n >= ctx.policy.thresholds.procedure_repeats && procedures.includes(name)) {
       notes.push(rejectedProposal(ctx.brainDir, name)
         ? `procedure ${name} ${n}x: skill was rejected earlier, no new proposal (P-005)`
-        : `procedure ${name} ${n}x: create the skill yourself, no operator approval (name, trigger, steps, script): save skill <name> --origin routine --from-procedure ${name} (P-005)`);
+        : approver
+          ? `procedure ${name} ${n}x: this brain saves a skill only with the approval of ${approver} (policy skills.approver): give them the proposal (name, trigger, steps); after their yes save skill <name> --origin routine --from-procedure ${name} --approved "<their words>"`
+          : `procedure ${name} ${n}x: create the skill yourself, no operator approval (name, trigger, steps, script): save skill <name> --origin routine --from-procedure ${name} (P-005)`);
     }
   }
   for (const [key, n] of d.counts) {
