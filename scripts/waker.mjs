@@ -47,10 +47,11 @@ export function parseDelay(s) {
   return Math.round(n * (unit === 's' ? 1000 : unit === 'h' ? 3600_000 : 60_000));
 }
 
-/** Ids of the harness tasks a tool call started or waits on (background command, async agent, Monitor, t3_background_wait):
- * the end notification of the task spends its waker (withoutFinished). */
 /** The answer of SendMessage that resumed a finished agent (also JSON-escaped, as in the session transcript). */
 const RESUMED = /resumedAgentId[\\":\s]+([\w-]+)/;
+
+/** Ids of the harness tasks a tool call started or waits on (background command, async agent, Monitor, t3_background_wait):
+ * the end notification of the task spends its waker (withoutFinished). */
 
 function taskIds(ti, resp, respText) {
   const ids = Array.isArray(ti.taskIds) ? ti.taskIds.filter((x) => typeof x === 'string') : [];
@@ -86,6 +87,29 @@ export function finishedTasks(text) {
   return out;
 }
 
+/** The ids a JSON answer lists under `key` (also JSON-escaped, as an MCP text block), null when the answer has no such list. */
+function listed(respText, key) {
+  const m = new RegExp(`"${key}"\\s*:\\s*\\[([^\\]]*)\\]`).exec(String(respText).replace(/\\+"/g, '"'));
+  return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : null;
+}
+
+const fileSize = (file) => { try { return fs.statSync(file).size; } catch { return null; } };
+
+/** The end of a task is searched from where its waker was armed, at most this far back. */
+export const TASK_SCAN_MAX = 32 * 1024 * 1024;
+
+/**
+ * Bytes of the transcript end that hold every end notification of the task wakers: from the oldest `pos` (the size of the
+ * transcript when the waker was armed) to the end, at least `min`. A fixed tail lost a notification that came in the
+ * running turn before more than its size of tool output (a project 2026-11-30: the next wait call came 3.7 MB after
+ * the notification, the tail is 2 MB).
+ */
+export function taskScanBytes(wakers, transcriptPath, min) {
+  const from = Math.min(...(wakers || []).filter((w) => w.tasks?.length && Number.isFinite(w.pos)).map((w) => w.pos));
+  const size = Number.isFinite(from) ? fileSize(transcriptPath) : null;
+  return size > from ? Math.max(min, Math.min(size - from, TASK_SCAN_MAX)) : min;
+}
+
 /** Wakers without those whose tasks all ended: the harness rings nobody for them any more (operator 2026-11-13: a release
  * notified 1 h before still counted for 2 h, so "Stav: hotovo" passed with a next step in the handover). */
 export function withoutFinished(wakers, finished) {
@@ -106,8 +130,19 @@ export function wakerFromTool(input, now = Date.now()) {
     const id = ti.task_id || ti.shell_id || (resp && typeof resp === 'object' ? resp.task_id : null);
     return id ? { kind: 'background', ended: [String(id)], at } : null;
   }
+  // A refused call started nothing and rings nobody (t3_background_wait refuses a task that already ended).
+  if (input?.hook_event_name === 'PostToolUseFailure') return null;
   const tasks = taskIds(ti, resp, respText);
-  const bg = (kind) => ({ kind, at, until: new Date(now + BACKGROUND_WAKER_MS).toISOString(), ...(tasks.length ? { tasks } : {}) });
+  const pos = fileSize(input?.transcript_path);
+  const bg = (kind, ids = tasks) => ({ kind, at, until: new Date(now + BACKGROUND_WAKER_MS).toISOString(), ...(ids.length ? { tasks: ids, ...(pos === null ? {} : { pos }) } : {}) });
+  // t3_background_wait: only a task T3 took over rings (`matched`); `waiting=false` gives the wait up, so the wakers of its
+  // tasks go. A wait for an ended task and each `waiting=false` armed 2 h more, and TaskStop of the ended task left them
+  // (a project 2026-11-30: "čakám" with nothing running).
+  if (/(^|__)t3_background_wait$/.test(tool)) {
+    if (ti.waiting === false) return tasks.length ? { kind: 'background', ended: tasks, at } : null;
+    const live = listed(respText, 'matched') ?? tasks;
+    return live.length ? bg('scheduler', live) : null;
+  }
   if ((tool === 'Bash' || tool === 'PowerShell') && ti.run_in_background === true) return bg('background');
   if ((tool === 'Agent' || tool === 'Task') && (ti.run_in_background === true || /async_launched|running in the background|run_in_background/i.test(respText))) return bg('agent');
   // A message that resumes a finished agent starts it again in the background and the harness notifies its end (a project
@@ -129,7 +164,7 @@ export function wakerFromTool(input, now = Date.now()) {
   }
   if (tool === 'CronDelete') return { kind: 'scheduler', id: ti.id || null, remove: true, at };
   if (tool === 'ScheduleWakeup' && Number(ti.delaySeconds) > 0) return { kind: 'scheduler', at, until: new Date(now + Math.max(BACKGROUND_WAKER_MS, Number(ti.delaySeconds) * 1000 + 15 * 60_000)).toISOString() };
-  if (/(^|__)(t3_background_wait|delegate_task)$/.test(tool) || ['ScheduleWakeup', 'Monitor'].includes(tool)) return bg('scheduler');
+  if (/(^|__)delegate_task$/.test(tool) || ['ScheduleWakeup', 'Monitor'].includes(tool)) return bg('scheduler');
   // Mail sent here is no waker of this thread: the mail's wait for its answer rings (1e, `awaitingWaker`, P-072).
   return null;
 }
@@ -190,7 +225,10 @@ export function recordWaker(brainDir, thread, waker) {
   updateThreadState(brainDir, thread, (state) => {
     const keep = (state.wakers || []).filter((w) => !removed(w) && (w.recurring || (w.until && Date.parse(w.until) > now))).slice(-20);
     if (waker.ended) return { ...state, wakers: withoutFinished(keep, new Set(waker.ended)) };
-    return { ...state, wakers: waker.remove ? keep : [...keep.filter((w) => !(waker.id && w.id === waker.id)), waker] };
+    // A repeated wait for the same tasks replaces its entry: copies would push other wakers out of the 20 kept.
+    const same = (w) => (waker.id && w.id === waker.id) || (waker.tasks?.length && w.kind === waker.kind && w.tasks?.length === waker.tasks.length && w.tasks.every((id) => waker.tasks.includes(id)));
+    const old = keep.find(same);
+    return { ...state, wakers: waker.remove ? keep : [...keep.filter((w) => !same(w)), Number.isFinite(old?.pos) ? { ...waker, pos: old.pos } : waker] };
   });
 }
 

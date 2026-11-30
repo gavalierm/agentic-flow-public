@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { isInside, toPosix, escapeRe } from './util.mjs';
 
 const MAX_DENIALS = 20;
-const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
+export const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
 /** Harness wording of a permission refusal (rule, dialog answered "no"); a workflow hook denial is recorded in thread state. */
 export const HARNESS_DENIAL = /has been denied|doesn't want to proceed|tool use was rejected|denied by the user|user rejected/i;
 // flow-public#47: the text of a workflow hook refusal in the transcript (a harness without `permissionDecision.source`).

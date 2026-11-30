@@ -33,8 +33,8 @@ import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts } from '../scripts/topic-turn.mjs';
-import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, resumeAtFor } from '../scripts/waker.mjs';
-import { transcriptTail } from '../scripts/bypass.mjs';
+import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScanBytes, resumeAtFor } from '../scripts/waker.mjs';
+import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
 import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
@@ -176,7 +176,7 @@ export async function run(input) {
   // A task whose end the harness already notified rings nobody: its waker is spent (operator 2026-11-13).
   let before = readThreadState(ctx.brainDir, ctx.thread);
   if ((before.wakers || []).some((w) => w.tasks?.length)) {
-    const finished = finishedTasks(transcriptTail(input.transcript_path));
+    const finished = finishedTasks(transcriptTail(input.transcript_path, taskScanBytes(before.wakers, input.transcript_path, TRANSCRIPT_TAIL)));
     before = updateThreadState(ctx.brainDir, ctx.thread, (st) => {
       const live = withoutFinished(st.wakers || [], finished);
       return live.length !== (st.wakers || []).length ? { ...st, wakers: live } : null;

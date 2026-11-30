@@ -4,7 +4,11 @@
 // characters; four finished agents kept their wakers for 2 h and the turn closed "čakám" with no continuation).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishedTasks, withoutFinished, wakerFromTool } from '../scripts/waker.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { finishedTasks, withoutFinished, wakerFromTool, recordWaker, taskScanBytes, TASK_SCAN_MAX } from '../scripts/waker.mjs';
+import { readThreadState } from '../scripts/config.mjs';
 
 const note = (id, status, result) => `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<output-file>/tmp/x/${id}.output</output-file>\n<status>${status}</status>\n<summary>Agent "x" finished</summary>\n<note>A task-notification fires each time this agent stops.</note>\n<result>${result}</result>\n</task-notification>`;
 
@@ -40,4 +44,38 @@ test('an agent resumed by a message has a waker again and its earlier end does n
   const tail = [note('c1', 'completed', 'x'), JSON.stringify({ content: resumed })].join('\n');
   assert.deepEqual([...finishedTasks(tail)], []);
   assert.deepEqual([...finishedTasks([tail, note('c1', 'completed', 'y')].join('\n'))], ['c1']);
+});
+
+test('t3_background_wait: only a task T3 took over arms a waker; a refused call and waiting=false arm nothing, waiting=false drops the wakers of its tasks (2026-11-30)', () => {
+  const wait = 'mcp__t3-code__t3_background_wait';
+  const call = (tool_input, tool_response, extra = {}) => wakerFromTool({ tool_name: wait, tool_input, tool_response, ...extra });
+  // the answer as an MCP text block and as plain JSON
+  assert.deepEqual(call({ taskIds: ['t1', 't2'] }, [{ type: 'text', text: JSON.stringify({ matched: ['t1'], unmatched: ['t2'] }) }]).tasks, ['t1']);
+  assert.equal(call({ taskIds: ['t1'] }, '{"matched":[],"unmatched":["t1"]}'), null);
+  assert.equal(call({ taskIds: ['t1'] }, undefined, { hook_event_name: 'PostToolUseFailure', error: 'None of these IDs is running background work' }), null);
+  assert.deepEqual(call({ taskIds: ['t1'], waiting: false }, '{"matched":[],"unmatched":["t1"]}').ended, ['t1']);
+  assert.equal(wakerFromTool({ tool_name: 'Bash', tool_input: { command: 'x', run_in_background: true }, hook_event_name: 'PostToolUseFailure' }), null);
+
+  const brain = fs.mkdtempSync(path.join(os.tmpdir(), 'waker-'));
+  try {
+    const transcript = path.join(brain, 't.jsonl');
+    fs.writeFileSync(transcript, 'x'.repeat(100));
+    const started = wakerFromTool({ tool_name: 'Bash', tool_input: { command: 'x', run_in_background: true }, tool_response: { backgroundTaskId: 't1' }, transcript_path: transcript });
+    assert.equal(started.pos, 100);
+    recordWaker(brain, 'th', started);
+    fs.appendFileSync(transcript, 'y'.repeat(50));
+    const waited = () => call({ taskIds: ['t1'] }, '{"matched":["t1"],"unmatched":[]}', { transcript_path: transcript });
+    recordWaker(brain, 'th', waited());
+    recordWaker(brain, 'th', waited());
+    const wakers = readThreadState(brain, 'th').wakers;
+    assert.deepEqual(wakers.map((w) => [w.kind, w.pos]), [['background', 100], ['scheduler', 150]], 'a repeated wait replaces its own entry');
+    // the end is searched from where the oldest task waker was armed, at least the usual tail, at most TASK_SCAN_MAX
+    assert.equal(taskScanBytes(wakers, transcript, 10), 50);
+    assert.equal(taskScanBytes(wakers, transcript, 80), 80);
+    assert.equal(taskScanBytes([{ tasks: ['t1'], pos: 0 }], transcript, 10), 150);
+    assert.equal(taskScanBytes([{ tasks: ['t1'] }], transcript, 10), 10);
+    assert.ok(TASK_SCAN_MAX >= 16 * 1024 * 1024);
+    recordWaker(brain, 'th', call({ taskIds: ['t1'], waiting: false }, '{"matched":[],"unmatched":["t1"]}'));
+    assert.deepEqual(readThreadState(brain, 'th').wakers, []);
+  } finally { fs.rmSync(brain, { recursive: true, force: true }); }
 });
