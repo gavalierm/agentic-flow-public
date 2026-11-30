@@ -22,7 +22,7 @@
 // refuses an Agent call that names the copy without the marker or with another model.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, readStdin, readText } from '../scripts/util.mjs';
+import { parseArgs, fail, readStdin, readText, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, inSubagent } from '../scripts/config.mjs';
 import { heldTopics, hasCodeCopy, isDiscussionTopic, implementationClass, ensureCodeCopy, taskCopy, recordImplementation, implementMarker, IMPLEMENT_CLASSES, IMPLEMENT_HELP } from '../scripts/topic.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
@@ -42,6 +42,12 @@ const COMMON = new Set(['treba', 'pouzi', 'kedy', 'potom', 'alebo', 'tento', 'ta
 const args = parseArgs(process.argv.slice(2));
 const [cmd] = args._;
 const out = (s) => process.stdout.write(s + '\n');
+/** The brief line on the browser of the machine: a worker has no skills, so the command with its path is here (skill browser). */
+function browserLine() {
+  const b = `node ${toPosixPath(path.join(PLUGIN_ROOT, 'bin', 'browser.mjs'))}`;
+  return `- Stránku, ktorej obsah načíta JavaScript, a dávku stránok čítaj prehliadačom stroja: \`${b} text <url> [<url> ...] --out <priečinok pracovných súborov>\` (jeden príkaz, 4 stránky naraz; súbory čítaj cez Grep alebo Read); klik, formulár a stránkovanie skriptom \`${b} run <skript.mjs>\` (\`export default async ({ browser, page, args }) => ...\`, API Puppeteer). Neinštaluj puppeteer ani playwright: prehliadač na stroji je, hook inštaláciu zamietne.`;
+}
+
 /** The brief line on work files; an attempt and a one-run script go to the helper folder where the end of a turn empties it. */
 function workFilesLine(ctx) {
   const dir = workDir(ctx);
@@ -244,7 +250,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
       parts.push('## Nástroje agenta', `- Typ ${args.agent}: ${agentDef.tools ? agentDef.tools.join(', ') : 'všetky nástroje'}${agentDef.disallowed.length ? ` (bez ${agentDef.disallowed.join(', ')})` : ''}.`,
         w.length ? `- Zápis súborov: ${w.join(', ')}.` : '- Súbory zapisovať nevie: dáta vráť vo výsledku, uloží ich rodič.', '');
     }
-    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do záznamov brain (témy, rozhodnutia, skilly, politika), nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025). Pracovné súbory z riadku nižšie záznamom nie sú, aj keď ich priečinok leží v brain: tam zapisuj.', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
+    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do záznamov brain (témy, rozhodnutia, skilly, politika), nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025). Pracovné súbory z riadku nižšie záznamom nie sú, aj keď ich priečinok leží v brain: tam zapisuj.', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', browserLine(), workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
     if (bundled.length) {
       parts.push('## Pribalené skilly');
       // D-0065: in a persona the deployed copies are <persona>-<name>; the bundled text calls their scripts the same way.

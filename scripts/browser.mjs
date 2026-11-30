@@ -1,0 +1,122 @@
+// The browser of this machine for agents (operator 2026-11-30: work with a browser is a critical part of the flow).
+// Agents reached for `npm install puppeteer`, which downloads a second Chrome next to the one the machine has, and the
+// preview tools of the harness take one model turn per navigation (200 pages = 400 turns). Here: the browser the machine
+// already has (the harness's chrome-headless-shell, else Chrome, Chromium or Edge) driven by puppeteer-core, which
+// downloads no browser. The driver is installed once per machine into the cache folder, at a pinned version.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { machineCacheDir } from './util.mjs';
+
+/** Pinned: a later version is taken by changing this line, never by a floating range (a driver update is a code change). */
+export const DRIVER = { name: 'puppeteer-core', version: '25.19.0' };
+export const browserDir = (env = process.env, platform = process.platform) => path.join(machineCacheDir(env, platform), 'browser');
+
+const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+const subdirs = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+// Version folders by their numbers, so 158.0.8127.88 is newer than 99.0.1.1.
+const newestFirst = (names) => [...names].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+
+/** chrome-headless-shell under <root>/<platform>/<version>/ (the layout of the harness and of @puppeteer/browsers), newest first. */
+function shellsUnder(root, platform) {
+  const exe = platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
+  const out = [];
+  for (const plat of newestFirst(subdirs(root))) for (const ver of newestFirst(subdirs(path.join(root, plat)))) {
+    // @puppeteer/browsers unpacks into one more folder (chrome-headless-shell-linux64/).
+    for (const dir of [path.join(root, plat, ver), ...subdirs(path.join(root, plat, ver)).map((d) => path.join(root, plat, ver, d))]) if (isFile(path.join(dir, exe))) out.push(path.join(dir, exe));
+  }
+  return out;
+}
+
+/** Installed browsers of the system by platform; a name without a slash is looked up on PATH. */
+function systemBrowsers(env, platform) {
+  if (platform === 'win32') {
+    const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+    return roots.flatMap((r) => [path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]);
+  }
+  if (platform === 'darwin') return ['Google Chrome', 'Chromium', 'Microsoft Edge'].map((n) => `/Applications/${n}.app/Contents/MacOS/${n}`);
+  const dirs = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+  return ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'].flatMap((n) => dirs.map((d) => path.join(d, n)));
+}
+
+/**
+ * The browser of this machine: { path, from } or { path: null, tried }. Order: WORKFLOW_BROWSER (an explicit path), the
+ * chrome-headless-shell of the harness (T3 Code keeps it for its preview), an installed Chrome, Chromium or Edge, then
+ * the one `browser.mjs install-browser` put into the cache folder.
+ */
+export function findBrowser(env = process.env, platform = process.platform) {
+  const home = env.HOME || os.homedir();
+  const t3 = env.T3CODE_HOME || path.join(home, '.t3');
+  const candidates = [
+    ...(env.WORKFLOW_BROWSER ? [{ path: env.WORKFLOW_BROWSER, from: 'WORKFLOW_BROWSER' }] : []),
+    ...shellsUnder(path.join(t3, 'tools', 'chrome-headless-shell'), platform).map((p) => ({ path: p, from: 'harness' })),
+    ...systemBrowsers(env, platform).map((p) => ({ path: p, from: 'system' })),
+    ...shellsUnder(path.join(browserDir(env, platform), 'chrome-headless-shell'), platform).map((p) => ({ path: p, from: 'installed' })),
+  ];
+  const hit = candidates.find((c) => isFile(c.path));
+  return hit || { path: null, tried: ['WORKFLOW_BROWSER', path.join(t3, 'tools', 'chrome-headless-shell'), 'Chrome, Chromium, Edge of the system', path.join(browserDir(env, platform), 'chrome-headless-shell')] };
+}
+
+const driverVersion = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', DRIVER.name, 'package.json'), 'utf8')).version; } catch { return null; } };
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const npm = (args, dir) => spawnSync('npm', args, { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
+
+/**
+ * The driver in the cache folder at the pinned version; installed once (about 2 s, 33 MB, no browser download). Serial
+ * under a lock folder: two agents that start together would run npm in one folder (a shared write, so no parallel run).
+ * Returns { dir, installed }.
+ */
+export function ensureDriver(env = process.env) {
+  const dir = browserDir(env);
+  if (driverVersion(dir) === DRIVER.version) return { dir, installed: false };
+  fs.mkdirSync(dir, { recursive: true });
+  const lock = path.join(dir, 'install.lock');
+  for (let waited = 0; ; waited += 250) {
+    try { fs.mkdirSync(lock); break; } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      if (driverVersion(dir) === DRIVER.version) return { dir, installed: false };
+      // A lock of a killed install: npm needs seconds, so a lock older than 3 minutes has no owner.
+      let age = 0; try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
+      if (age > 180000) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
+      if (waited > 120000) throw new Error(`browser driver: another install holds ${lock} for over 2 minutes`);
+      sleep(250);
+    }
+  }
+  try {
+    if (!fs.existsSync(path.join(dir, 'package.json'))) fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"agentic-flow-browser","private":true}\n');
+    const r = npm(['install', `${DRIVER.name}@${DRIVER.version}`, '--no-audit', '--no-fund', '--save-exact'], dir);
+    if (r.status !== 0 || driverVersion(dir) !== DRIVER.version) throw new Error(`browser driver: npm install ${DRIVER.name}@${DRIVER.version} in ${dir} failed: ${String(r.stderr || r.error?.message || '').trim().split('\n').pop()}`);
+    return { dir, installed: true };
+  } finally { fs.rmSync(lock, { recursive: true, force: true }); }
+}
+
+// The unpacker of the browser download: without it the download needs `unzip` of the system, and on a machine without
+// unzip every `npm install puppeteer` of an agent left an empty version folder and no browser (this server, 2026-11-30).
+const UNPACKER = { name: 'yauzl', version: '3.4.0' };
+/** chrome-headless-shell into the cache folder, for a machine with no browser at all (a download of about 280 MB unpacked). */
+export function installBrowser(env = process.env) {
+  const { dir } = ensureDriver(env);
+  const root = path.join(dir, 'chrome-headless-shell');
+  let r = npm(['install', `${UNPACKER.name}@${UNPACKER.version}`, '--no-audit', '--no-fund', '--save-exact'], dir);
+  if (r.status === 0) r = npm(['exec', '--', 'browsers', 'install', 'chrome-headless-shell@stable', '--path', dir], dir);
+  if (r.status !== 0) {
+    // A download that did not finish leaves its version folder, and the next install stops on it: remove what has no browser.
+    for (const v of subdirs(root)) if (!shellsUnder(root, process.platform).some((p) => p.startsWith(path.join(root, v) + path.sep))) fs.rmSync(path.join(root, v), { recursive: true, force: true });
+    const lines = String(r.stderr || r.stdout || r.error?.message || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    throw new Error(`browser install failed: ${lines.find((l) => /^- \w+Provider:|^npm error|Error:/.test(l)) || lines.pop() || 'no output'}`);
+  }
+  return findBrowser(env);
+}
+
+/** puppeteer-core of the cache folder and the launch options of this machine's browser. */
+export function loadPuppeteer(env = process.env) {
+  const found = findBrowser(env);
+  if (!found.path) throw new Error(`no browser on this machine (looked at: ${found.tried.join('; ')}): node <plugin>/bin/browser.mjs install-browser downloads chrome-headless-shell, or set WORKFLOW_BROWSER=<path of chrome>`);
+  const { dir } = ensureDriver(env);
+  const puppeteer = createRequire(path.join(dir, 'package.json'))(DRIVER.name);
+  // Chrome refuses its sandbox for root; a server agent that runs as root has no other way to start it.
+  const args = typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : [];
+  return { puppeteer, launchOptions: { executablePath: found.path, args }, browser: found, driverDir: dir };
+}

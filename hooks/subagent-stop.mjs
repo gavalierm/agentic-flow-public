@@ -34,7 +34,7 @@ export function failuresText(text) {
 // also ends with a non-zero exit code), except a command that runs a browser: a browser that did not start is a source
 // not read, even when curl then returned a page without its JavaScript content (flow-public#52).
 const SOURCE_TOOL = /^(WebFetch|WebSearch|mcp__.+)$/;
-const BROWSER_CMD = /(^|[^\w-])(agent-browser|playwright|puppeteer|chromium(-browser)?|google-chrome|chrome\.exe|msedge(\.exe)?)([^\w-]|$)/i;
+const BROWSER_CMD = /(^|[^\w-])(browser\.mjs|agent-browser|playwright|puppeteer|chromium(-browser)?|google-chrome|chrome\.exe|msedge(\.exe)?)([^\w-]|$)/i;
 const isSourceCall = (c) => SOURCE_TOOL.test(String(c.name || '')) || (c.name === 'Bash' && BROWSER_CMD.test(String(c.input?.command || '')));
 const TRANSCRIPT_MAX = 8 * 1024 * 1024;
 

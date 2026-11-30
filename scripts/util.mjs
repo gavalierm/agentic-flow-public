@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Folder of the machine files of the workflow (projects root, pins, mail of the machine, timer and watch indexes). */
 export const machineConfigDir = (env = process.env) => path.join(env.HOME || os.homedir(), '.config', 'agentic-flow');
+/** Folder of machine files the workflow can make again (the browser driver of scripts/browser.mjs); not in git, not config. */
+export function machineCacheDir(env = process.env, platform = process.platform) {
+  const home = env.HOME || os.homedir();
+  if (platform === 'win32') return path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'agentic-flow');
+  return path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'agentic-flow');
+}
 
 // A closed pipe (e.g. `| head`) must not crash a script.
 process.stdout.on('error', (err) => { if (err.code === 'EPIPE') process.exit(0); });

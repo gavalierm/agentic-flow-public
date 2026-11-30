@@ -176,6 +176,17 @@ export function deniedCommand(command, rules, cwd = '', { key = 'harness.deny_co
   return null;
 }
 
+// An install of a browser driver that downloads its own browser. The machine has a browser and bin/browser.mjs drives it
+// (operator 2026-11-30: agents kept installing puppeteer next to the browser of the machine; on a server without unzip the
+// download left an empty folder each time). A project that lists the package installs it with `npm install` or `npm ci`.
+const BROWSER_INSTALL = /(?:^|[\s;&|(])(?:(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\b[^\n;&|]*?\s(?:puppeteer|playwright)(?:@[\w.^~-]+)?(?=\s|$|[;&|)])|(?:npx|pnpx|bunx)\s+(?:-y\s+|--yes\s+)?puppeteer\s+browsers\s+install\b)/;
+export function browserInstall(command) {
+  const text = dataQuotesMasked(String(command || ''));
+  if (!BROWSER_INSTALL.test(text) || /PUPPETEER_SKIP_DOWNLOAD=/.test(text)) return null;
+  const b = `node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'browser.mjs'))}`;
+  return `this machine has a browser and the workflow drives it, a second one is not downloaded: ${b} text <url> [<url> ...] [--out <dir>] (text of pages after their JavaScript), ${b} run <script.mjs> (export default async ({ browser, page, args }) => ...; clicks, forms, a loop over pages), ${b} shot <url> <file.png>. For a tool of your own: puppeteer-core (it downloads no browser) with executablePath from ${b} path. A project that lists the package in package.json installs it with npm install or npm ci`;
+}
+
 /** History operation that needs confirmation: a listed command as a whole word sequence, minus listed safe forms (P-018). */
 export function historyOperation(normalized, asks, except = []) {
   // The options of git itself stand before the subcommand: `git -C <dir> reset --hard` is `git reset --hard` (it passed
@@ -2148,7 +2159,7 @@ function pathChecks(input, ctx, cwd) {
     // flow-public#66: a reminder next to the listing came too late (the listing was already in context); the first
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
-    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd);
+    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd);
     if (forbidden) return permissionOutput('deny', forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);
