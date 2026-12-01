@@ -22,6 +22,7 @@ import { overview, overviewLines, obligationLines, isSupervisorSession } from '.
 import { repoWorkFinding, HELPER_DIR } from './work-classes.mjs';
 import { migrateLocalMail } from './comms-migrate.mjs';
 import { operatorProfile } from './people.mjs';
+import { fixedWorkarounds } from './report.mjs';
 export const BOOT_MARKERS = ['## Pravidlá', '## Stav vlákna', '## Index pamäte', '## Index rozhodnutí', '## Otvorené témy', '## Workflow'];
 
 /**
@@ -282,6 +283,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     shown = shownIndexes(indexes.records, who);
     topics = heldTopicsAll(ctx);
     notices.push(...indexes.warnings.map((w) => `limit: ${w}`));
+    notices.push(...fixedWorkarounds(ctx));
     // CLAUDE.md is loaded unchecked into every session and goes stale; its knowledge belongs in brain (P-007, operator 2026-11-03).
     const stray = ['CLAUDE.md', 'CLAUDE.local.md'].filter((f) => fs.existsSync(path.join(ctx.projectDir, f)));
     if (stray.length) notices.push(`${stray.join(', ')} in the project: loaded into every session unchecked, so it goes stale; move what is still valid into brain (workflow:save) and delete it (git rm), after the current unit of work (P-007)`);

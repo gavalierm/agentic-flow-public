@@ -9,6 +9,8 @@
     "status_line_lines": 1,
     "open_topics_lines": 10,
     "skill_description_chars": 300,
+    "skill_body_chars": 8000,
+    "skill_doc_chars": 16000,
     "boot_context_chars": 9500,
     "skills_list_chars": 6000,
     "repo_handover_lines": 150,

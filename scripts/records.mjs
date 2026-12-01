@@ -66,6 +66,8 @@ export function readSkills(brainDir, base = brainDir) {
       r.owner = owner;
       r.skillName = String(r.data.name || entry.name);
       r.key = r.skillName;
+      // Text files of the skill (read on demand): find reaches their words; read only when asked for (not at session start).
+      Object.defineProperty(r, 'docsText', { enumerable: false, get() { try { return fs.readdirSync(path.dirname(file)).filter((f) => /^[a-z0-9][a-z0-9._-]*\.md$/.test(f)).map((f) => fs.readFileSync(path.join(path.dirname(file), f), 'utf8')).join('\n'); } catch { return ''; } } });
       out.push(r);
     }
   }

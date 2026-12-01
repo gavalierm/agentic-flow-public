@@ -15,7 +15,7 @@
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
 //   save.mjs exception P-XXX --wording "..." --reason "..." [--layer project|harness|machine|local] [--title "..."]
 //   save.mjs exception P-XXX --remove --reason "..." [--layer project|harness|machine|local]   removes its section (one commit; an empty file goes)
-//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--script <file>[,<file>]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (existing skill: --script or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
+//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
 //   save.mjs docs [--message "..."]   persona only: commits the files written directly into docs/ (P-024)
@@ -76,7 +76,7 @@ import { uncitedDecisions, uncitedLine, boundSkills, boundLine } from '../script
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
-import { checkSkill, meaningDiff, workLayout, namesOwnScript } from '../scripts/skill-check.mjs';
+import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
 import { skillPlan, budgetLine, isTestFile } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
@@ -141,9 +141,9 @@ export function nonEnglishScriptTokens(base, skillText = '', scriptNames = [base
     return true;
   });
 }
-function checkScriptName(src, base, skillText, scriptNames) {
+function checkScriptName(src, base, skillText, scriptNames, flag = '--script') {
   const bad = nonEnglishScriptTokens(base, skillText, scriptNames);
-  if (bad.length) fail(`--script ${src}: the name must be English; not English: ${bad.join(', ')}. Name the action and its target, e.g. \`deploy-cloudflare.sh\`, not \`nasad-produkciu.sh\` or \`deploy-production.sh\`. A proper name (product, supplier, service) passes when the skill text names it with a capital letter, e.g. \`Cloudflare\` (P-049)`);
+  if (bad.length) fail(`${flag} ${src}: the name must be English; not English: ${bad.join(', ')}. Name the action and its target, e.g. \`deploy-cloudflare.sh\`, not \`nasad-produkciu.sh\` or \`deploy-production.sh\`. A proper name (product, supplier, service) passes when the skill text names it with a capital letter, e.g. \`Cloudflare\` (P-049)`);
 }
 
 /**
@@ -151,13 +151,16 @@ function checkScriptName(src, base, skillText, scriptNames) {
  * comment) is asked only of a script the skill does not hold yet (`heldFile(base)`: its path in the store), else null: find
  * shows that line, so the next agent finds the script instead of writing a second one (scripts/skill-scripts.mjs).
  */
-function skillScriptFile(src, skillText, scriptFiles, heldFile) {
+function skillScriptFile(src, skillText, scriptFiles, heldFile, doc = false) {
   const file = path.resolve(src);
   const base = path.basename(file);
-  if (!SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)`);
-  checkScriptName(src, base, skillText, scriptFiles);
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`--script ${src}: file not found`);
-  if (fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
+  const flag = doc ? '--doc' : '--script';
+  // A text file of the skill (--doc, scripts/skill-check.mjs SKILL_DOC): its size is the budget of the skill check.
+  if (doc && !SKILL_DOC.test(base)) fail(`--doc ${src}: a text file of a skill is <lowercase-english-name>.md (P-049); SKILL.md itself goes with --content`);
+  if (!doc && !SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)${/\.md$/i.test(base) ? '; a text file read on demand goes with --doc' : ''}`);
+  checkScriptName(src, base, skillText, scriptFiles, flag);
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`${flag} ${src}: file not found`);
+  if (!doc && fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
   const content = fs.readFileSync(file, 'utf8');
   let about = null;
   if (SCRIPT_FILE.test(base) && !isTestFile(base, content) && !fs.existsSync(heldFile(base))) {
@@ -921,12 +924,25 @@ function requireSkillApproval(ctx, name, before, next) {
   return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
 }
 
+/** --script and --doc files of this call: [{ src, base, doc }]; a text file is also read here (the approval reads it). */
+function skillFileArgs() {
+  return [...asList(args.script).map((src) => ({ src, doc: false })), ...asList(args.doc).map((src) => ({ src, doc: true }))].map((f) => ({ ...f, base: path.basename(path.resolve(String(f.src))) }));
+}
+const pendingDocsOf = (files) => Object.fromEntries(files.filter((f) => f.doc).map((f) => [f.base, readText(path.resolve(String(f.src)), '')]));
+/** The sizes the growth budget compares with: the saved body (null: new skill) and the saved text files of this call. */
+function sizesBefore(dir, oldText, pendingDocs) {
+  const saved = skillDocs(dir);
+  return { body: oldText === null ? null : parseFrontmatter(oldText).body.length, docs: Object.fromEntries(Object.keys(pendingDocs).map((f) => [f, f in saved ? saved[f].length : null])) };
+}
+const skillBudget = (ctx) => ({ bodyLimit: ctx.policy?.limits?.skill_body_chars ?? SKILL_BODY_CHARS, docLimit: ctx.policy?.limits?.skill_doc_chars ?? SKILL_DOC_CHARS });
+const fileLine = (base, runner, file) => (SKILL_DOC.test(base) ? `text file read on demand: ${file} (name it in SKILL.md with the situation it is read in)` : `script runs as: ${runner} ${file} (write this path in the skill text)`);
+
 function saveSkill(ctx) {
   const [name] = rest;
   // report-5d6c4ce2: the usage listed only the new-skill form, so an agent editing an existing skill passed a
   // placeholder --description and it replaced the real one; the edit forms keep the description without it.
   if (!name || !isValidId(name) || hasDiacritics(name)) fail('usage: save.mjs skill <name> --description "Použi, keď ..." --content "..." --origin error|routine (new skill)\n'
-    + '       save.mjs skill <name> --origin error|routine|operator --sed \'s/<pattern>/<replacement>/\' | --script <file> | --content "..." --replace (existing skill: keeps its description; --description only to change it, it replaces the old one)');
+    + '       save.mjs skill <name> --origin error|routine|operator --sed \'s/<pattern>/<replacement>/\' | --script <file> | --doc <file>.md | --content "..." --replace (existing skill: keeps its description; --description only to change it, it replaces the old one)');
   const repo = repoTarget(ctx);
   if (repo) return saveRepoSkill(ctx, repo, name);
   if (args.remove) return removeSkill(ctx, name);
@@ -942,9 +958,11 @@ function saveSkill(ctx) {
   // likewise changes only the description (workflow-dev 2026-11-14: it was refused and the body had to be re-sent).
   // --remove-script drops scripts of an existing skill (a project 2026-11-18: scripts moved to another skill stayed in the
   // old one, in its deployed copy and, by share, in the other brain; only --remove of the whole skill existed).
-  const removeList = asList(args['remove-script']).map((x) => path.basename(String(x)));
-  const scriptOnly = sed === null && args.content === undefined && !args.replace && (asList(args.script).length > 0 || removeList.length > 0 || Boolean(args.description));
-  if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --remove-script / --description alone to change its scripts or description)');
+  const removeList = [...asList(args['remove-script']), ...asList(args['remove-doc'])].map((x) => path.basename(String(x)));
+  const files = skillFileArgs();
+  const pendingDocs = pendingDocsOf(files);
+  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || removeList.length > 0 || Boolean(args.description));
+  if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --doc / --remove-script / --description alone to change its files or description)');
   const skills = readSkills(ctx.brainDir);
   const hit = skills.find((s) => s.skillName === name || s.aliases.map(normalizeKey).includes(normalizeKey(name)))
     || find(ctx.brainDir, name).map((m) => skills.find((s) => s.path === m.path)).find(Boolean);
@@ -954,11 +972,12 @@ function saveSkill(ctx) {
   // A save that replaces a whole file (the body, an existing script) needs the commits of the skill the thread knows.
   let whole = true;
   let approval = '';
+  let oldText = null;
   if (hit) {
     basis = editBasis(hit.skillName);
     rel = hit.path;
     const dir = path.posix.dirname(toPosixPath(rel));
-    whole = Boolean(args.replace) || asList(args.script).some((x) => fs.existsSync(path.join(ctx.brainDir, dir, path.basename(String(x)))));
+    whole = Boolean(args.replace) || files.some((f) => fs.existsSync(path.join(ctx.brainDir, dir, f.base)));
     if (whole && ctx.thread) {
       const since = heldTopics(ctx.brainDir, ctx.thread).map((t) => t.holder?.since).filter(Boolean).sort()[0] || null;
       const base = typeof args.base === 'string' && args.base.trim() ? args.base.trim() : null;
@@ -966,7 +985,8 @@ function saveSkill(ctx) {
       try { unseen = unseenSkillCommits(ctx.brainDir, ctx.thread, hit.skillName, dir, { base, since }); } catch (err) { fail(err.message); }
       if (unseen.length) fail(UNSEEN_REASON(hit.skillName, dir, ctx.brainDir, unseen, base));
     }
-    const parsed = parseFrontmatter(readText(path.join(ctx.brainDir, rel), ''));
+    oldText = readText(path.join(ctx.brainDir, rel), '');
+    const parsed = parseFrontmatter(oldText);
     const data = { ...parsed.data, aliases: [...new Set([...asList(parsed.data.aliases), ...asList(args.aliases)])], updated: today() };
     if (args.description) data.description = args.description;
     // --replace: the refactored whole body replaces the old one; --sed: in-place edit, frontmatter kept.
@@ -975,29 +995,32 @@ function saveSkill(ctx) {
     const next = serializeFrontmatter(data, body);
     // P-032 (operator 2026-11-07): an operator skill changes without approval only when its meaning stays (cosmetic
     // edit, refactor); a change of meaning is reported to the operator and saved with --approved after their yes.
+    // The meaning of a skill is its body with its text files: a part moved into a text file is not lost.
+    const absDir = path.join(ctx.brainDir, dir);
+    const [wholeBefore, wholeNext] = [withDocs(oldText, skillDocs(absDir)), withDocs(next, skillDocs(absDir, { pending: pendingDocs, removed: removeList }))];
     if (hit.owner === 'operator') {
-      const diff = meaningDiff(readText(path.join(ctx.brainDir, rel), ''), next);
+      const diff = meaningDiff(wholeBefore, wholeNext);
       const approved = approvedSave(ctx, 'an operator skill cannot change meaning');
       if (diff.length && !approved) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
-    } else approval = requireSkillApproval(ctx, hit.skillName, readText(path.join(ctx.brainDir, rel), ''), next);
+    } else approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext);
     ops.push({ path: rel, content: next });
   } else {
     if (sed !== null) fail(`--sed: skill ${name} does not exist`);
     if (origin === 'operator') fail('--origin operator is for an edit of an existing skill; a new skill is error | routine (P-032)');
-    if (scriptOnly) fail(`--${asList(args.script).length ? 'script' : 'description'} alone: skill ${name} does not exist; a new skill needs --content`);
+    if (scriptOnly) fail(`--${files.length ? 'script or --doc' : 'description'} alone: skill ${name} does not exist; a new skill needs --content`);
     if (!args.description) fail('new skill needs --description "Použi, keď ..." (trigger, P-003)');
     rel = dataRel(ctx.brainDir, 'skills', AGENTIC_OWNER, name, 'SKILL.md');
     const data = { name, description: args.description, origin, aliases: asList(args.aliases), created: today() };
     ops.push({ path: rel, content: serializeFrontmatter(data, String(args.content)) });
-    approval = requireSkillApproval(ctx, name, null, ops[0].content);
+    approval = requireSkillApproval(ctx, name, null, withDocs(ops[0].content, pendingDocs));
   }
   // Scripts of the skill (P-030 "skill with a script"): copied next to SKILL.md; skills-sync deploys the whole directory.
   const scripts = [];
   const newScripts = [];
   const runners = new Map();
-  const scriptFiles = asList(args.script).map((x) => path.basename(path.resolve(x)));
-  for (const src of asList(args.script)) {
-    const sc = skillScriptFile(src, ops[0].content, scriptFiles, (b) => path.join(ctx.brainDir, path.dirname(rel), b));
+  const scriptFiles = files.map((f) => f.base);
+  for (const { src, doc } of files) {
+    const sc = skillScriptFile(src, ops[0].content, scriptFiles, (b) => path.join(ctx.brainDir, path.dirname(rel), b), doc);
     const scriptRel = `${path.posix.dirname(toPosixPath(rel))}/${sc.base}`;
     ops.push({ path: scriptRel, content: sc.content });
     if (sc.about !== null) newScripts.push({ file: sc.base, about: sc.about });
@@ -1013,15 +1036,16 @@ function saveSkill(ctx) {
       if (scriptFiles.includes(base)) fail(`--remove-script ${base}: also given in --script; one of them`);
       if (!fs.existsSync(path.join(skillDir, base))) fail(`--remove-script ${base}: skill ${name} has no such file (${toPosixPath(path.relative(ctx.brainDir, skillDir))}/)`);
       // The body must not call a script that goes: the deployed path would point at nothing.
-      if (namesOwnScript(ops[0].content, base, path.basename(skillDir))) fail(`--remove-script ${base}: SKILL.md still names it; change the body in the same call (--sed or --content --replace), nothing saved`);
+      const rest2 = withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList }));
+      if (namesOwnScript(rest2, base, path.basename(skillDir))) fail(`--remove-script ${base}: SKILL.md or a text file of the skill still names it; change that text in the same call (--sed, --content --replace or --doc), nothing saved`);
       ops.push({ path: `${path.posix.dirname(toPosixPath(rel))}/${base}`, remove: true });
     }
   }
   const scriptTexts = Object.fromEntries(ops.slice(1).filter((o) => !o.remove).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), ops[0].content, scriptTexts, removeList) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList })), scriptTexts, removeList) : { ops: [], line: '' };
   const expired = rotation.ops;
   ops.push(...expired);
-  const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts });
+  const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)).filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts, docs: pendingDocs, before: sizesBefore(skillDir, oldText, pendingDocs), ...skillBudget(ctx) });
   const errors = found.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
@@ -1047,7 +1071,7 @@ function saveSkill(ctx) {
   const deployedName = deployedSkillName(ctx.projectDir, name);
   out(notDeployed ? `not deployed to the project (${notDeployed}); it reaches the project at the next session start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}${deployedName !== name ? ` as skill ${deployedName}` : ''}`);
   // P-052: the skill text calls its script by the deployed absolute path, never relative to the cwd or from scratch.
-  for (const s of scripts) out(`script runs as: ${runners.get(s)} ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s)))} (write this path in the skill text)`);
+  for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s)))));
   // Report 2026-11-17: the skill was called consistent with the decisions it cites; a valid decision of another topic it does not cite set its output.
   try { const line = uncitedLine(uncitedDecisions(ctx.brainDir, String(ops[0].content))); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
@@ -1079,8 +1103,10 @@ function saveRepoSkill(ctx, repo, name) {
   if (!['error', 'routine', 'operator'].includes(origin)) fail('origin must be error | routine (P-032); operator only for an edit of an existing skill');
   const sed = args.sed === undefined ? null : SEDS.length ? SEDS : [String(args.sed)];
   if (sed !== null && (args.content !== undefined || args.replace)) fail('--sed edits the existing body; do not combine it with --content or --replace');
-  const scriptOnly = sed === null && args.content === undefined && !args.replace && (asList(args.script).length > 0 || Boolean(args.description));
-  if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --description alone to add a script to it or change its description)');
+  const files = skillFileArgs();
+  const pendingDocs = pendingDocsOf(files);
+  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || Boolean(args.description));
+  if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --doc / --description alone to add a file to it or change its description)');
   let text;
   let basis = null;
   if (hit) {
@@ -1094,26 +1120,27 @@ function saveRepoSkill(ctx, repo, name) {
   } else {
     if (sed !== null) fail(`--sed: skill ${name} does not exist in repo ${repo}`);
     if (origin === 'operator') fail('--origin operator is for an edit of an existing skill; a new skill is error | routine (P-032)');
-    if (scriptOnly) fail(`--${asList(args.script).length ? 'script' : 'description'} alone: skill ${name} does not exist in repo ${repo}; a new skill needs --content`);
+    if (scriptOnly) fail(`--${files.length ? 'script or --doc' : 'description'} alone: skill ${name} does not exist in repo ${repo}; a new skill needs --content`);
     if (!args.description) fail('new skill needs --description "Použi, keď ..." (trigger, P-003)');
     text = serializeFrontmatter({ name, description: args.description, origin, aliases: asList(args.aliases), created: today() }, String(args.content));
   }
-  const approval = requireSkillApproval(ctx, name, hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null, text);
+  const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
+  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, withDocs(text, skillDocs(dirAbs, { pending: pendingDocs })));
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();
-  const scriptFiles = asList(args.script).map((x) => path.basename(path.resolve(x)));
-  for (const src of asList(args.script)) {
-    const sc = skillScriptFile(src, text, scriptFiles, (b) => path.join(dirAbs, b));
+  const scriptFiles = files.map((f) => f.base);
+  for (const { src, doc } of files) {
+    const sc = skillScriptFile(src, text, scriptFiles, (b) => path.join(dirAbs, b), doc);
     ops.push({ path: `${path.posix.dirname(rel)}/${sc.base}`, content: sc.content });
     scripts.push(sc.base);
     runners.set(sc.base, scriptRunner(sc.base, process.platform, sc.content));
   }
   const scriptTexts2 = Object.fromEntries(ops.slice(1).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), text, scriptTexts2, []) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), withDocs(text, skillDocs(dirAbs, { pending: pendingDocs })), scriptTexts2, []) : { ops: [], line: '' };
   const expired = rotation.ops;
   ops.push(...expired);
-  const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts, removedScripts: expired.map((o) => path.posix.basename(o.path)), layout: workLayout(ctx), scriptTexts: scriptTexts2 });
+  const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.filter((b) => !SKILL_DOC.test(b)), removedScripts: expired.map((o) => path.posix.basename(o.path)), layout: workLayout(ctx), scriptTexts: scriptTexts2, docs: pendingDocs, before: sizesBefore(dirAbs, oldText, pendingDocs), ...skillBudget(ctx) });
   const errors = found2.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
@@ -1122,7 +1149,7 @@ function saveRepoSkill(ctx, repo, name) {
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (rotation.line) out(rotation.line);
   out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);
-  for (const base of scripts) out(`script runs as: ${runners.get(base)} ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, name, base))} (write this path in the skill text)`);
+  for (const base of scripts) out(fileLine(base, runners.get(base), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, name, base))));
 }
 
 /** State of a repo for whoever takes it over (`<repo>/agentic/HANDOVER.md`); the handover of a topic stays in brain (P-011). */

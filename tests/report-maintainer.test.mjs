@@ -102,3 +102,35 @@ test('mail unavailable (queued): not delivered to the thread, the report goes to
     assert.equal(fx.ghCalls().length, 1);
   } finally { fx.cleanup(); }
 });
+
+// P-003 (operator 2026-12-01): a skill that works around a workflow error lives until the release with the fix. A wrong
+// line would make an agent remove a valid skill, so the three states are held: no fix, fix arrived, skill edited after it.
+test('report --skill: the mail carries the key; session start names the skill only between the fix and its next edit', async () => {
+  const { fixedWorkarounds, skillFile } = await import('../scripts/report.mjs');
+  const fx = stubbed({ send_id: 'm-wa', maintainer_thread: 'thread-m1' });
+  try {
+    const args = ['--title', 'done zlyhal', '--text', 'chyba: x; príčina: y; uložené: skill wa-demo', '--skill', 'wa-demo'];
+    let r = fx.report(args);
+    assert.match(r.out, /no skill wa-demo in this brain/);
+    assert.equal(fx.sends().length, 0, 'nothing sent without the skill');
+    r = fx.run('save.mjs', ['skill', 'wa-demo', '--description', 'Použi, keď skúšaš obchádzku chyby.', '--origin', 'error', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok']);
+    assert.equal(r.status, 0, r.out);
+    r = fx.report(args);
+    assert.equal(r.status, 0, r.out);
+    const key = (/^key: (report-[0-9a-f]{8})$/m.exec(fx.sends()[0].text) || [])[1];
+    assert.ok(key, fx.sends()[0].text);
+    const ctx = { brainDir: fx.brain };
+    const fixed = path.join(fx.root, 'fixed');
+    fs.mkdirSync(fixed);
+    assert.deepEqual(fixedWorkarounds(ctx, fixed), [], 'no fix shipped');
+    const skill = skillFile(fx.brain, 'wa-demo');
+    const t = fs.statSync(skill).mtime;
+    fs.writeFileSync(path.join(fixed, key), 'done merges the copy\n');
+    fs.utimesSync(path.join(fixed, key), t, new Date(t.getTime() + 5000));
+    const lines = fixedWorkarounds(ctx, fixed);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^workaround: skill wa-demo .*save\.mjs skill wa-demo --remove/);
+    fs.utimesSync(skill, t, new Date(t.getTime() + 10000));
+    assert.deepEqual(fixedWorkarounds(ctx, fixed), [], 'edited after the fix');
+  } finally { fx.cleanup(); }
+});

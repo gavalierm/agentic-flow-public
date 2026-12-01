@@ -114,12 +114,47 @@ const workPathMessage = (p) => `fixed work files path ${p}: the folder depends o
 /** Scripts in one skill folder above which the skill check says the skill is a program. */
 export const SKILL_SCRIPTS_MAX = 20;
 
+// Text files of a skill, read on demand (operator 2026-12-01). Measured on one brain: the guide of a skill stood at the
+// 64 KB file limit five days in a row; a split into further skills took it to 40 KB for one day and added skills to the
+// list every session reads. A skill held only SKILL.md and scripts, so text for one situation had no other place.
+// SKILL.md is the router (hard rules, steps as commands, "situation -> file"); a part read in one situation is a file
+// <name>.md next to it (save.mjs skill <name> --doc <file>), named in SKILL.md, loaded only when the agent reaches it.
+// The budget is hard only against growth: a body or a text file over its limit is saved when it does not grow, so an
+// old skill still takes an edit that shortens it (limits.skill_body_chars, limits.skill_doc_chars).
+export const SKILL_DOC = /^[a-z0-9][a-z0-9._-]*\.md$/;
+export const SKILL_BODY_CHARS = 8000;
+export const SKILL_DOC_CHARS = 16000;
+
+/** Text files of a skill folder: { <file>: content }, `pending` over the saved ones, without `removed`. */
+export function skillDocs(dir, { pending = {}, removed = [] } = {}) {
+  const out = {};
+  let files = [];
+  try { files = dir ? fs.readdirSync(dir).filter((f) => SKILL_DOC.test(f)) : []; } catch { files = []; }
+  for (const f of files) { try { out[f] = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { /* gone meanwhile */ } }
+  Object.assign(out, pending);
+  for (const f of removed) delete out[f];
+  return out;
+}
+
+/** SKILL.md with its text files behind it: the whole text of the skill (facts, names of scripts and tests). */
+export const withDocs = (text, docs = {}) => [String(text), ...Object.keys(docs).sort().map((f) => docs[f])].join('\n');
+
+/**
+ * The growth of a skill text against its budget: 'error' when it is over `limit` and new or longer than `before`
+ * (chars; null: new, undefined: not a save), 'warn' when over and not grown, else null.
+ */
+export function growthLevel(chars, limit, before) {
+  if (chars <= limit) return null;
+  return before !== undefined && (before === null || chars > before) ? 'error' : 'warn';
+}
+const SPLIT_HINT = 'keep in SKILL.md the hard rules, the steps as commands and a table "situation -> file"; move a part read in one situation into a text file of the skill (save.mjs skill <name> --doc <file>.md, named in SKILL.md, read on demand), and leave out what a script prints itself';
+
 /**
  * Check one skill. { name, dir, text, owner: operator|agentic|unmanaged, projectDir, home, limit, layout, scriptTexts }
  * -> findings [{ level, line, code, message }]. layout: data layout of the topic home (2: fixed work paths are errors);
  * scriptTexts: { <file>: content } of scripts being saved (others are read from dir). Pure apart from filesystem reads.
  */
-export function checkSkill({ name, dir, text, owner, projectDir, home = os.homedir(), limit = 300, pendingScripts = [], removedScripts = [], known = null, layout = null, scriptTexts = {} }) {
+export function checkSkill({ name, dir, text, owner, projectDir, home = os.homedir(), limit = 300, pendingScripts = [], removedScripts = [], known = null, layout = null, scriptTexts = {}, docs = {}, before = undefined, bodyLimit = SKILL_BODY_CHARS, docLimit = SKILL_DOC_CHARS }) {
   const findings = [];
   const add = (level, line, code, message) => findings.push({ level, line, code, message });
   // Work files per topic (no scratch/: layouts 2, 3): a fixed work files path is an error (P-068).
@@ -151,11 +186,13 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     else if (h.ttl && h.ttl < today()) add('error', 0, 'test-header', `test ${file}: ttl ${h.ttl} is past; a test of one fix lives at most ${DEFAULT_TTL_DAYS} days after its first commit (P-079)`);
   }
   const referenced = new Set();
-  const lines = body.split('\n');
+  const allDocs = skillDocs(dir, { pending: docs, removed: removedScripts });
   let additions = 0;
   let hasNie = false;
-  lines.forEach((raw, i) => {
-    const n = bodyStart + i + 1;
+  // The body, then every text file of the skill: a finding in a text file names the file and its line.
+  const scan = (lines, start, file) => lines.forEach((raw, i) => {
+    const n = file ? 0 : start + i + 1;
+    const add = (level, at, code, message) => findings.push({ level, line: at, code, message: file ? `${file}:${i + 1}: ${message}` : message });
     const line = raw.trim();
     if (/^##\s+Doplnenie\b/.test(line)) additions++;
     for (const f of own) if (line.includes(f)) referenced.add(f);
@@ -186,11 +223,20 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     if (/\S\\n\S|\\n\d+\./.test(line.replace(/`[^`]*`/g, ''))) add('error', n, 'format', 'literal \\n in the text: the line breaks were saved as characters (pass real newlines)');
     for (const [re, level, message] of ANTI) if (re.test(line) && (level === 'error' || !MENTION.test(line))) add(level, n, 'anti-pattern', message);
   });
+  scan(body.split('\n'), bodyStart, null);
+  for (const [file, content] of Object.entries(allDocs)) scan(String(content).split('\n'), 0, file);
   if (owner === 'agentic' && data.origin === 'error' && !hasNie) add('warn', 0, 'nie-line', 'skill from an error has no "nie <wrong way>, lebo <why>" line (P-003)');
   // An appended section makes the skill a pile of additions instead of one procedure (operator 2026-11-08).
   if (additions >= 1) add('warn', 0, 'growth', `${additions} "## Doplnenie" section(s): merge them into one coherent body without loss of meaning (save skill --replace)`);
-  if (body.length > 8000) add('warn', 0, 'growth', `body ${body.length} chars: shorten or split by tool`);
-  for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md`);
+  const grown = growthLevel(body.length, bodyLimit, before === undefined ? undefined : before.body);
+  if (grown) add(grown, 0, 'growth', `body ${body.length} chars, budget ${bodyLimit}${grown === 'error' ? `${before.body === null ? '' : ` (was ${before.body})`}: a body over the budget is saved only when it does not grow` : ''}: ${SPLIT_HINT}`);
+  for (const [file, content] of Object.entries(allDocs)) {
+    // Nobody reads a text file SKILL.md does not name.
+    if (!body.includes(file)) add('error', 0, 'doc', `${file} is not named in SKILL.md: write in SKILL.md when the agent reads it ("<situation>: read <file>")`);
+    const level = growthLevel(String(content).length, docLimit, before === undefined || !(file in docs) ? undefined : before.docs?.[file] ?? null);
+    if (level) add(level, 0, 'growth', `${file} ${String(content).length} chars, budget ${docLimit}${level === 'error' ? ': a text file over the budget is saved only when it does not grow' : ''}: split it by situation into further text files of the skill`);
+  }
+  for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);
   // A skill with tens of scripts is a program kept as a procedure (operator 2026-11-30; measured 2026-11-29: two skills
   // with 143 and 51 scripts, copied whole into every project and brain that uses them).
   if (own.length > SKILL_SCRIPTS_MAX) add('warn', 0, 'program', `${own.length} scripts (over ${SKILL_SCRIPTS_MAX}): the skill is a program: propose to the operator to move the code into its own repository (tests, versions, one entry command) and keep in the skill only the procedure and the calls`);
@@ -237,17 +283,18 @@ export function checkProject(ctx, only = null) {
   const known = knownSkillNames(ctx, skills);
   return skills.filter((s) => !only || s.name === only).map((s) => ({
     ...s,
-    findings: [...checkSkill({ name: s.name, dir: s.dir, text: fs.readFileSync(s.file, 'utf8'), owner: s.owner, projectDir: ctx.projectDir, limit, known, layout: workLayout(ctx) }), ...testRotation(s.dir, fs.readFileSync(s.file, 'utf8'))],
+    findings: [...checkSkill({ name: s.name, dir: s.dir, text: fs.readFileSync(s.file, 'utf8'), owner: s.owner, projectDir: ctx.projectDir, limit, known, layout: workLayout(ctx) }), ...testRotation(s.dir, withDocs(fs.readFileSync(s.file, 'utf8'), skillDocs(s.dir)))],
   }));
 }
 
 /**
  * Whether a skill body still calls its own script `base`: a bare name or a path through this skill's folder counts, a
  * path through another skill's folder (`<other-skill>/<base>`, the script moved there) does not (a project 2026-11-18).
+ * A full stop after the name ends the sentence, not the name (2026-12-01: `… read old-steps.md.` did not count as named).
  */
 export function namesOwnScript(text, base, skillName) {
   const esc = escapeRe(base);
-  for (const m of String(text).matchAll(new RegExp(`(?:([\\w.-]+)/)?${esc}(?![\\w.-])`, 'g'))) {
+  for (const m of String(text).matchAll(new RegExp(`(?:([\\w.-]+)/)?${esc}(?![\\w-]|\\.\\w)`, 'g'))) {
     if (m.index > 0 && /[\w.-]/.test(text[m.index - 1]) && !m[1]) continue; // part of a longer name
     if (!m[1] || m[1] === skillName) return true;
   }

@@ -115,7 +115,7 @@ export function findBodyAll(ctx, query) {
   const want = tokens(query);
   if (!want.length) return [];
   return select(machineRecords(ctx), (r) => {
-    const have = new Set(tokens(r.body || ''));
+    const have = new Set(tokens(`${r.body || ''} ${r.docsText || ''}`));
     return want.every((t) => have.has(t));
   }).map((m) => ({ ...m, in: 'body' }));
 }

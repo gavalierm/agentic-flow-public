@@ -4,9 +4,11 @@
 //   error.mjs check <tool-or-work>      -> existing brain skill to extend, or "none"
 //   error.mjs resolve <id> [<id> ...]   -> remove the listed failures (stable id from list, not the number) after the lesson was saved
 //   error.mjs restore <brain commit>    -> bring back the failure(s) a wrong resolve commit dropped
-//   error.mjs report --title "..." --text "..."   -> report to the maintainer's T3 thread (the mail server names it), sent once
+//   error.mjs report --title "..." --text "..." [--skill <name>]   -> report to the maintainer's T3 thread (the mail server names it), sent once
 //                                                by mail; no maintainer thread: an issue in the public workflow repo; both
 //                                                unavailable: a draft in the held topic and a task for the operator (spec 7.3 to 7.5, P-003)
+//                                                --skill: the brain skill that works around the error until the fix;
+//                                                session start names it when the installed workflow carries the fix
 //   error.mjs report --to <[brain[@machine]:]project/topic | [project/]topic> --title "..." --text "..." -> to the thread that did the work; maintainer only if unreachable
 //   error.mjs report --from <message id>         -> a mailed report without pickup (no reply / undelivered: the thread is gone):
 //                                                an issue in the public workflow repo, never mailed again (spec 7.4)
@@ -22,12 +24,13 @@ import { tokens } from '../scripts/keys.mjs';
 import { brainWrite, readHolder } from '../scripts/brain.mjs';
 import { heldTopics } from '../scripts/topic.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
-import { report, scrub } from '../scripts/report.mjs';
+import fs from 'node:fs';
+import { report, scrub, skillFile } from '../scripts/report.mjs';
 import { confirmIssue, reopenIssue, watchIssues, undeliveredIssues, undeliveredFor, updateIssue, baseOf } from '../scripts/issue-watch.mjs';
 
 // P-003 step 5 (operator 2026-11-21): only an error of the workflow or the mail goes to the maintainer, so the workflow
 // gets fixed; an error of a domain's own work, tool or skill is the scope of that skill, its lesson stays in the brain.
-const REPORT_LINE = 'an error of the workflow or the mail (script, hook, workflow skill): then report it to the workflow maintainer: error.mjs report --title "<short>" --text "chyba: ...; príčina: ...; uložené: ..."; only its line "reported: ..." means reported. An error of your own work, tool or domain skill: do not report it, the lesson stays in this brain (P-003)';
+const REPORT_LINE = 'an error of the workflow or the mail (script, hook, workflow skill): then report it to the workflow maintainer: error.mjs report --title "<short>" --text "chyba: ...; príčina: ...; uložené: ..." (--skill <name> when a skill works around it); only its line "reported: ..." means reported. An error of your own work, tool or domain skill: do not report it, the lesson stays in this brain (P-003)';
 
 const args = parseArgs(process.argv.slice(2));
 const [cmd, arg] = args._;
@@ -63,7 +66,9 @@ try {
     const text = args.text && args.text !== true ? String(args.text) : null;
     if (!fromId && !text) fail('usage: error.mjs report [--to <[project/]topic>] --title "<short>" --text "chyba: ...; príčina: ...; uložené: ..." | --from <message id>');
     const title = args.title && args.title !== true ? String(args.title) : (text || '').split(/[;\n]/)[0].slice(0, 80);
-    const r = await report(ctx, { text, title, fromId, to });
+    const skill = args.skill && args.skill !== true ? String(args.skill) : null;
+    if (skill && !fs.existsSync(skillFile(ctx.brainDir, skill))) fail(`no skill ${skill} in this brain (--skill names the saved skill that works around the error: save it first, save.mjs skill ${skill} --origin error); nothing reported`);
+    const r = await report(ctx, { text, title, fromId, to, skill });
     out(r.line);
   } else if (cmd === 'confirm' || cmd === 'reopen') {
     const text = args.text && args.text !== true ? String(args.text) : null;

@@ -57,3 +57,44 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     assert.equal(save(['--sed', 's/Urob krok jeden/Sprav krok jeden/']).status, 0, 'rewording keeps the meaning');
   } finally { fx.cleanup?.(); }
 });
+
+// Operator 2026-12-01: a skill text has a budget that is hard only against growth, and a part read in one situation is a
+// text file of the skill (--doc). A wrong refusal would block the save of a lesson (P-003), so the four cases are held.
+test('skill budget: growth over the limit is refused, a shorter or moved text is saved; a text file must be named in SKILL.md', () => {
+  const fx = setup();
+  try {
+    fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ limits: { skill_body_chars: 200, skill_doc_chars: 400 } })}\n`);
+    const save = (extra) => fx.run('save.mjs', ['skill', 'bd-demo', '--origin', 'routine', ...extra]);
+    const para = (n, w) => `${n}. ${`${w} `.repeat(12).trim()}.`;
+    const small = `${para(1, 'krok')}\n\nnie ručne, lebo sa zabudne krok\n`;
+    let r = save(['--description', 'Použi, keď skúšaš rozpočet skillu.', '--content', `${small}${para(2, 'dlhy')}\n${para(3, 'dalsi')}\n${para(4, 'tretí')}\n`]);
+    assert.match(r.out, /body \d+ chars, budget 200: a body over the budget is saved only when it does not grow/);
+    r = save(['--description', 'Použi, keď skúšaš rozpočet skillu.', '--content', small]);
+    assert.equal(r.status, 0, r.out);
+    const file = path.join(fx.brain, fs.readdirSync(fx.brain, { recursive: true }).map(String).find((f) => f.endsWith(path.join('bd-demo', 'SKILL.md'))));
+    // a body that is already over the budget (an old skill): written straight into the brain
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + `${para(2, 'stary')}\n${para(3, 'starsi')}\n${para(4, 'najstarsi')}\n`);
+    fx.git(fx.brain, 'commit', '-qam', 'old skill over the budget', '--no-verify');
+    const base = fx.git(fx.brain, 'rev-parse', '--short', 'HEAD');
+    r = save(['--sed', 's/^nie ručne/nie ručne ani poloručne/']);
+    assert.match(r.out, /a body over the budget is saved only when it does not grow/);
+    r = save(['--sed', 's/^4\\. .*\\n//']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /skill check warn: body \d+ chars, budget 200/);
+    // a part moves into a text file: refused while SKILL.md does not name it, then saved and deployed
+    const doc = path.join(fx.root, 'old-steps.md');
+    fs.writeFileSync(doc, `${para(2, 'stary')}\n${para(3, 'starsi')}\n`);
+    r = save(['--content', small, '--replace', '--base', base, '--doc', doc]);
+    assert.match(r.out, /old-steps\.md is not named in SKILL\.md/);
+    r = save(['--content', `${small}Staré kroky: čítaj old-steps.md.\n`, '--replace', '--base', base, '--doc', doc]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /text file read on demand: \S+bd-demo\/old-steps\.md/);
+    assert.ok(fs.existsSync(path.join(path.dirname(file), 'old-steps.md')));
+    assert.doesNotMatch(r.out, /skill check warn: body/);
+    fs.writeFileSync(doc, `${para(2, 'stary')}\n`.repeat(8));
+    r = save(['--doc', doc]);
+    assert.match(r.out, /old-steps\.md \d+ chars, budget 400: a text file over the budget is saved only when it does not grow/);
+    r = save(['--remove-doc', 'old-steps.md']);
+    assert.match(r.out, /still names it/);
+  } finally { fx.cleanup(); }
+});

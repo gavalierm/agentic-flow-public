@@ -160,6 +160,30 @@ export function reportTopic(title, ctx = {}, env = process.env, ver = version())
   return `report-${crypto.createHash('sha256').update(`${t}|${ver}`).digest('hex').slice(0, 8)}`;
 }
 
+// A skill that works around an error of the workflow lives until the release with the fix (operator 2026-12-01: two
+// such skills of one brain stayed after the fix, one was loaded 12 times in 20 days). No age and no count decides: the
+// report names its skill (error.mjs report --skill), the maintainer ships the key of the fixed report as the file
+// policy/fixed/<key>, and session start names the skill. An edit of the skill after the fix arrived ends the line
+// (file times, no state). The cost (P-079): one read of local/error-reports.json per session start.
+export const FIXED_DIR = path.join(PLUGIN_ROOT, 'policy', 'fixed');
+const REPORT_KEY_RE = /^report-[0-9a-f]{8}$/;
+export const skillFile = (brainDir, name) => dataPath(brainDir, 'skills', 'agentic', name, 'SKILL.md');
+
+/** Lines for session start: skills of this brain whose reported workflow error the installed workflow fixed. */
+export function fixedWorkarounds(ctx, fixedDir = FIXED_DIR) {
+  const lines = [];
+  const seen = new Set();
+  for (const rec of Object.values(readReports(ctx))) {
+    if (!rec?.skill || !REPORT_KEY_RE.test(String(rec.key)) || seen.has(rec.skill)) continue;
+    let fixedAt; let skillAt;
+    try { fixedAt = fs.statSync(path.join(fixedDir, rec.key)).mtimeMs; skillAt = fs.statSync(skillFile(ctx.brainDir, rec.skill)).mtimeMs; } catch { continue; }
+    if (skillAt > fixedAt) continue;
+    seen.add(rec.skill);
+    lines.push(`workaround: skill ${rec.skill} works around a workflow error that workflow ${version()} fixed (${rec.key}: ${rec.title}); the workflow does that step itself now: remove the skill (save.mjs skill ${rec.skill} --remove --reason "fixed in ${version()}") or, when it holds more than the workaround, cut the workaround out (save.mjs skill ${rec.skill} --content "<whole body>" --replace --origin routine), after the current unit of work (P-003)`);
+  }
+  return lines;
+}
+
 /**
  * Mail of a report to the maintainer's T3 thread (comms send --maintainer: the server names the thread); delivered =
  * accepted pending (not queued in the outbox). `key` supersedes an unpicked copy of the same report. A server that names
@@ -285,7 +309,7 @@ async function issueLine(ctx, title, text, m, env, why, fromId) {
  * agent; `reported` only after delivery or a created issue. `fromId`: a mailed report that got no reply or bounced
  * (no-reply / undelivered bell): the thread is gone or did not take it, so the report goes to an issue, never mailed again.
  */
-export async function report(ctx, { text, title, fromId, to } = {}, env = process.env) {
+export async function report(ctx, { text, title, fromId, to, skill } = {}, env = process.env) {
   const m = maintainerOf(ctx.policy);
   const why = [];
   if (fromId) {
@@ -302,6 +326,9 @@ export async function report(ctx, { text, title, fromId, to } = {}, env = proces
   // maintainer's thread and the record get the text an issue would.
   title = scrub(String(title || ''), ctx, env).trim();
   text = scrub(`${String(text || '').trimEnd()}\n\n${reportMeta(ctx, env)}`, ctx, env);
+  // The key travels in the text: the maintainer ships it as policy/fixed/<key> with the fix (fixedWorkarounds).
+  const key = reportTopic(title, ctx, env);
+  const workaround = skill ? { key, skill } : {};
   if (to) {
     // The thread that did the work hears it first; the maintainer only when it is not reachable.
     const direct = mailTopicReport(ctx, `title: ${title}\n\n${text}`, to);
@@ -316,15 +343,17 @@ export async function report(ctx, { text, title, fromId, to } = {}, env = proces
   // one project's topic for another project): the mail to the maintainer names them (private mail; the issue does not).
   let fromLine = '';
   try { const p = commsSettings(ctx).project; const t = ctx.brainDir && ctx.thread ? heldTopics(ctx.brainDir, ctx.thread).find((x) => !isMainTopic(x))?.id : null; if (p) fromLine = `from: ${p}${t ? `/${t}` : ''}\n`; } catch { fromLine = ''; }
-  const mail = mailReport(ctx, `title: ${title}\n${fromLine}\n${text}`, { key: reportTopic(title, ctx, env) });
+  text = `${text}\nkey: ${key}`;
+  const mail = mailReport(ctx, `title: ${title}\n${fromLine}\n${text}`, { key });
   if (mail.ok) {
     markMaintainerMail(null, env);
-    writeReport(ctx, mail.id, { text, title, at: new Date().toISOString(), to: mail.to });
+    writeReport(ctx, mail.id, { text, title, at: new Date().toISOString(), to: mail.to, ...workaround });
     const pre = why.length ? `${why.join('; ')}; ` : '';
     return { reported: true, line: `${pre}reported: mail ${mail.id} -> ${mail.to} (the maintainer thread); sent once: without pickup by ${mail.expires_at || 'the deadline'} the bell says no reply / undelivered, then error.mjs report --from ${mail.id} files it as an issue (P-003)` };
   }
   why.push(mail.why);
   const line = await issueLine(ctx, title, text, m, env, why, null);
+  if (line && skill) writeReport(ctx, key, { title, at: new Date().toISOString(), to: 'issue', ...workaround });
   // Operator 2026-11-18: the issue is a fallback, not the channel; an agent that took it quietly left the broken mail
   // unfixed. The machine keeps the mark (session start says it until a report is mailed again) and the line asks for it.
   markMaintainerMail(mail.why, env);
