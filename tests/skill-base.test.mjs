@@ -91,6 +91,12 @@ test('skill budget: growth over the limit is refused, a shorter or moved text is
     assert.match(r.out, /text file read on demand: \S+bd-demo\/old-steps\.md/);
     assert.ok(fs.existsSync(path.join(path.dirname(file), 'old-steps.md')));
     assert.doesNotMatch(r.out, /skill check warn: body/);
+    // report-a101a862: a proper name in a script name passes when a text file of the skill names it
+    const script = path.join(fx.root, 'sync-zentrada.mjs');
+    fs.writeFileSync(script, '// Syncs the stock of the supplier.\n');
+    fs.writeFileSync(doc, `${para(2, 'stary')}\nDodávateľ Zentrada.\n`);
+    r = save(['--doc', doc, '--script', script]);
+    assert.doesNotMatch(r.out, /must be English/);
     fs.writeFileSync(doc, `${para(2, 'stary')}\n`.repeat(8));
     r = save(['--doc', doc]);
     assert.match(r.out, /old-steps\.md \d+ chars, budget 400: a text file over the budget is saved only when it does not grow/);

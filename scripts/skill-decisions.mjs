@@ -30,8 +30,9 @@ export function uncitedDecisions(brainDir, skillText, { limit = 10, min = MIN_SH
 /** Skills a decision may bind (its subject is in their text) and that do not cite it: [{ name, path, share }], best first. */
 export function boundSkills(brainDir, decision, { limit = 5, min = MIN_SHARE } = {}) {
   const ds = stems(`${decision.title || ''} ${decision.body || ''}`);
-  return readSkills(brainDir).filter((s) => !cites(s.body, decision.id))
-    .map((s) => ({ name: s.skillName, path: s.path, share: share(ds, stems(`${s.description} ${s.body}`)) }))
+  // The text of a skill is its body with its text files (a part moved to a text file still cites and still binds).
+  return readSkills(brainDir).map((s) => ({ s, text: `${s.body} ${s.docsText || ''}` })).filter(({ text }) => !cites(text, decision.id))
+    .map(({ s, text }) => ({ name: s.skillName, path: s.path, share: share(ds, stems(`${s.description} ${text}`)) }))
     .filter((s) => s.share >= min).sort((a, b) => b.share - a.share).slice(0, limit);
 }
 

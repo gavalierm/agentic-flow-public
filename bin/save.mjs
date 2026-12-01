@@ -1018,8 +1018,12 @@ function saveSkill(ctx) {
   const newScripts = [];
   const runners = new Map();
   const scriptFiles = files.map((f) => f.base);
+  const skillDir = path.join(ctx.brainDir, path.dirname(rel));
+  // The text of the skill is the body with its text files: a proper name in a script name passes when any of them names
+  // it (report-a101a862: the name moved to a text file with the split of the guide and --script was refused).
+  const fullText = withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList }));
   for (const { src, doc } of files) {
-    const sc = skillScriptFile(src, ops[0].content, scriptFiles, (b) => path.join(ctx.brainDir, path.dirname(rel), b), doc);
+    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(skillDir, b), doc);
     const scriptRel = `${path.posix.dirname(toPosixPath(rel))}/${sc.base}`;
     ops.push({ path: scriptRel, content: sc.content });
     if (sc.about !== null) newScripts.push({ file: sc.base, about: sc.about });
@@ -1027,7 +1031,6 @@ function saveSkill(ctx) {
     runners.set(scriptRel, scriptRunner(sc.base, process.platform, sc.content));
   }
   // Skill health (skill workflow:skill-check): a broken skill is not saved.
-  const skillDir = path.join(ctx.brainDir, path.dirname(rel));
   if (removeList.length) {
     if (!hit) fail(`--remove-script: skill ${name} does not exist`);
     for (const base of removeList) {
@@ -1035,13 +1038,12 @@ function saveSkill(ctx) {
       if (scriptFiles.includes(base)) fail(`--remove-script ${base}: also given in --script; one of them`);
       if (!fs.existsSync(path.join(skillDir, base))) fail(`--remove-script ${base}: skill ${name} has no such file (${toPosixPath(path.relative(ctx.brainDir, skillDir))}/)`);
       // The body must not call a script that goes: the deployed path would point at nothing.
-      const rest2 = withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList }));
-      if (namesOwnScript(rest2, base, path.basename(skillDir))) fail(`--remove-script ${base}: SKILL.md or a text file of the skill still names it; change that text in the same call (--sed, --content --replace or --doc), nothing saved`);
+      if (namesOwnScript(fullText, base, path.basename(skillDir))) fail(`--remove-script ${base}: SKILL.md or a text file of the skill still names it; change that text in the same call (--sed, --content --replace or --doc), nothing saved`);
       ops.push({ path: `${path.posix.dirname(toPosixPath(rel))}/${base}`, remove: true });
     }
   }
   const scriptTexts = Object.fromEntries(ops.slice(1).filter((o) => !o.remove).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList })), scriptTexts, removeList) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), fullText, scriptTexts, removeList) : { ops: [], line: '' };
   const expired = rotation.ops;
   ops.push(...expired);
   const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)).filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts, docs: pendingDocs, before: sizesBefore(skillDir, oldText, pendingDocs), ...skillBudget(ctx) });
@@ -1072,7 +1074,7 @@ function saveSkill(ctx) {
   // P-052: the skill text calls its script by the deployed absolute path, never relative to the cwd or from scratch.
   for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s)))));
   // Report 2026-11-17: the skill was called consistent with the decisions it cites; a valid decision of another topic it does not cite set its output.
-  try { const line = uncitedLine(uncitedDecisions(ctx.brainDir, String(ops[0].content))); if (line) out(line); } catch { /* a hint never fails the save */ }
+  try { const line = uncitedLine(uncitedDecisions(ctx.brainDir, fullText)); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
 
 /** Skill of one repo (`<repo>/agentic/skills/<name>/`): agentic only, one name per domain (skills-sync deploys both). */
@@ -1124,19 +1126,20 @@ function saveRepoSkill(ctx, repo, name) {
     text = serializeFrontmatter({ name, description: args.description, origin, aliases: asList(args.aliases), created: today() }, String(args.content));
   }
   const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
-  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, withDocs(text, skillDocs(dirAbs, { pending: pendingDocs })));
+  const fullText = withDocs(text, skillDocs(dirAbs, { pending: pendingDocs }));
+  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText);
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();
   const scriptFiles = files.map((f) => f.base);
   for (const { src, doc } of files) {
-    const sc = skillScriptFile(src, text, scriptFiles, (b) => path.join(dirAbs, b), doc);
+    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(dirAbs, b), doc);
     ops.push({ path: `${path.posix.dirname(rel)}/${sc.base}`, content: sc.content });
     scripts.push(sc.base);
     runners.set(sc.base, scriptRunner(sc.base, process.platform, sc.content));
   }
   const scriptTexts2 = Object.fromEntries(ops.slice(1).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), withDocs(text, skillDocs(dirAbs, { pending: pendingDocs })), scriptTexts2, []) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), fullText, scriptTexts2, []) : { ops: [], line: '' };
   const expired = rotation.ops;
   ops.push(...expired);
   const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.filter((b) => !SKILL_DOC.test(b)), removedScripts: expired.map((o) => path.posix.basename(o.path)), layout: workLayout(ctx), scriptTexts: scriptTexts2, docs: pendingDocs, before: sizesBefore(dirAbs, oldText, pendingDocs), ...skillBudget(ctx) });
