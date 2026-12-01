@@ -96,7 +96,7 @@ Hodnoty určil agent (operátor delegoval rozhodnutie, 2026-10-31). Sú to vých
 |---|---|---|---|
 | Index pamäte | najviac 50 riadkov | P-010, P-022 | 1 riadok na subjekt, dosť pre projekt, malá záťaž kontextu |
 | Index rozhodnutí | najviac 50 riadkov | P-008, P-022 | rovnaká logika ako pri pamäti |
-| Pravidlá (jadro a všetky vrstvy spolu, po zostavení) | najviac 200 riadkov a 10 000 znakov | P-022, P-035 | odporúčanie dokumentácie Claude Code |
+| Pravidlá po zostavení | najviac 200 riadkov spolu; jadro workflow najviac 10 000 znakov, pravidlá a výnimky projektu (všetky vrstvy spolu) najviac 3 000 znakov | P-022, P-035 | odporúčanie dokumentácie Claude Code; projekt skráti iba to, čo sám pridal (2026-12-01) |
 | Stavový riadok vlákna | 1 riadok | P-021, P-023 | identita, téma, počet správ |
 | Zoznam otvorených tém | najviac 10 riadkov | P-011, P-021, P-022 | viac súbežných tém naraz je signál na upratanie |
 | Popis skillu | najviac 300 znakov | P-022 | popis je trigger, nie návod |

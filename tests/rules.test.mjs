@@ -57,5 +57,14 @@ test('core rules stay within limits; exceeding a limit is reported, nothing trim
   const over = assembleRules({ brainDir: null, policy: tight });
   assert.equal(over.overLimit.length, 2);
   assert.equal(over.text, res.text, 'text is not trimmed');
+  // report-9f221972: a project has its own budget; the workflow rules do not use it up.
+  const brain = tmpBrain();
+  try {
+    fs.mkdirSync(path.join(brain, 'rules'));
+    fs.writeFileSync(path.join(brain, 'rules', 'one.md'), `---\ntitle: one\n---\n${'a'.repeat(700)}\n`);
+    assert.deepEqual(assembleRules({ brainDir: brain, policy }).overLimit, []);
+    fs.writeFileSync(path.join(brain, 'rules', 'two.md'), `---\ntitle: two\n---\n${'b'.repeat(2400)}\n`);
+    assert.match(assembleRules({ brainDir: brain, policy }).overLimit.join(), /^project rules \d+ chars > 3000$/);
+  } finally { fs.rmSync(brain, { recursive: true, force: true }); }
 });
 

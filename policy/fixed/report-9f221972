@@ -1,0 +1,1 @@
+rules limit split: workflow rules 10000 chars, project rules 3000 chars of their own (limits.project_rules_chars)

@@ -670,9 +670,8 @@ function ruleGate(ctx, name, content, oldBody, isNew, enforcedBy, target = null)
   // A repo rule (D-0025) is judged within the rules of that repo's sessions: workflow, domain brain, project brain, repo.
   const where = target || { brainDir: ctx.brainDir, policy: ctx.policy, layers: ctx.layers, id: name };
   const rules = assembleRules({ brainDir: where.brainDir, policy: where.policy, harness: 'claude-code', layers: where.layers });
-  const limit = where.policy?.limits?.rules_chars ?? 10000;
   const grow = content.trim().length - oldBody.trim().length + (isNew ? name.length + 6 : 0);
-  if (grow > 0 && rules.chars + grow > limit) fail(`rules would have ${rules.chars + grow} chars > ${limit}: a rule must not grow the rules over the limit; put the gate into the code (hook, script) or into an existing rule by rewording it shorter, and condense first (skill workflow:consolidate, P-022)`);
+  if (grow > 0 && rules.projectChars + grow > rules.projectLimit) fail(`project rules would have ${rules.projectChars + grow} chars > ${rules.projectLimit}: a rule must not grow the project rules over the limit; put the gate into the code (hook, script) or into an existing rule by rewording it shorter, and condense first (skill workflow:consolidate, P-022)`);
   // Condensing a rule (fewer words, none new) is what the limit asks for; judging it again only re-reports the old wording.
   if (!isNew && onlyCondenses(content, oldBody)) return;
   // agent-alice/D-0094: the exceptions of the project (exceptions/*.md of the brain that grants them) replace their principle

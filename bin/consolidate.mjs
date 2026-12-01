@@ -173,7 +173,7 @@ export function report(ctx) {
   const assembled = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, harness: 'claude-code', layers: ctx.layers });
   const rulesDir = dataPath(ctx.brainDir, 'rules');
   const projectRules = fs.existsSync(rulesDir) ? fs.readdirSync(rulesDir).filter((f) => f.endsWith('.md') && f !== 'README.md').map((f) => ({ name: f.replace(/\.md$/, ''), chars: fs.readFileSync(path.join(rulesDir, f), 'utf8').length })).sort((a, b) => b.chars - a.chars) : [];
-  const rules = { chars: assembled.chars, lines: assembled.lines, over: assembled.overLimit, project: projectRules };
+  const rules = { chars: assembled.chars, lines: assembled.lines, projectChars: assembled.projectChars, projectLimit: assembled.projectLimit, over: assembled.overLimit, project: projectRules };
   const health = checkProject(ctx).filter((r) => r.findings.length).map((r) => ({ name: r.name, errors: r.findings.filter((f) => f.level === 'error').length, warns: r.findings.filter((f) => f.level === 'warn').length }));
   const repos = repoReport(ctx, [...memory, ...readSkills(ctx.brainDir)]);
   // P-076 (agent-alice/D-0094): the hook refusals of the last week by kind, a refusal that keeps coming back is a skill or a
@@ -205,7 +205,7 @@ try {
     out(r.limits.length ? `over limit: ${r.limits.join('; ')}` : 'within limits');
     if (r.repos.repos.length) out(`repo knowledge: ${r.repos.repos.map((x) => `${x.repo} memory ${x.memory}, decisions ${x.decisions}, runbooks ${x.runbooks}, skills ${x.skills}${x.handover ? ', HANDOVER' : ''}`).join('; ')}`);
     out(`in brain and in a repo (keep one home: save.mjs move <path> --repo <repo>, or remove the repo copy with save --repo): ${r.repos.both.length ? r.repos.both.join('; ') : 'none'}`);
-    out(`rules: ${r.rules.chars} chars, ${r.rules.lines} lines; project rules (condense, merge, remove those a core principle covers): ${r.rules.project.length ? r.rules.project.map((p) => `${p.name} ${p.chars}`).join(', ') : 'none'}`);
+    out(`rules: ${r.rules.chars} chars, ${r.rules.lines} lines; project rules ${r.rules.projectChars} of ${r.rules.projectLimit} chars (condense, merge, remove those a core principle covers): ${r.rules.project.length ? r.rules.project.map((p) => `${p.name} ${p.chars}`).join(', ') : 'none'}`);
     out(`stale derived (fingerprint changed, re-derive or delete): ${r.stale.length ? r.stale.join(', ') : 'none'}`);
     out(`possible duplicate subjects (merge): ${r.duplicates.length ? r.duplicates.map((d) => `${d.token}: ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`same subject in another store (one subject, one record: keep one, fold the other into it): ${r.identity.duplicates.length ? r.identity.duplicates.map((d) => `${d.key} (${d.how}, ${d.store} + ${d.other}): ${d.paths.join(' + ')}`).join('; ') : 'none'}`);

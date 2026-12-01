@@ -54,7 +54,7 @@ Poradie je zvolené tak, aby pilot mohol začať čo najskôr: po M0 sa dá over
 
 ### M2: Štartovacia sekvencia, pravidlá, stavový riadok, adaptér Claude Code
 
-- `rules/*.md` (jadro, krátke), `bin/rules.mjs` (vrstvy, výnimky, odmietnutie výnimky z nemenného princípu, limity 200 riadkov / 10 000 znakov).
+- `rules/*.md` (jadro, krátke), `bin/rules.mjs` (vrstvy, výnimky, odmietnutie výnimky z nemenného princípu, limity 200 riadkov, jadro 10 000 znakov, pravidlá projektu 3 000 znakov).
 - `hooks/session-start.mjs` pre všetky zdroje (`startup`, `resume`, `compact`, `clear`): položky P-021 skladané hookom (1, 3–7) v poradí (položku 2 dodáva harness, do kontroly nepatrí), kontrola `.workflow.json` a dostupnosti brain, riadok `workflow <sha>`, pri `compact` navyše handover držanej témy; skopíruje skilly brain (`skills/operator/`, `skills/agentic/`) do `<project>/.claude/skills/` (generované, `.gitignore`, prepíše sa pri každom štarte, žiadne symlinky, P-017); tvrdý limit 15 000 znakov, pri prekročení oznam, nikdy orezanie.
 - `hooks/user-prompt-submit.mjs`: jeden riadok `thread <id> | topic <id> (<state>, mode <mode>) | mail: <n>` (mail: 0 do M4); rozpoznanie šablóny budenia → `WORKFLOW_TURN_SOURCE=wake` v `<brain>/local/threads/<id>.json`; rozpoznanie fráz hlásenia chyby a „ulož“ (bez vkladania obsahu, iba 1 riadok odkazu na skill, trieda c).
 - `hooks/pre-tool-use.mjs`: nebezpečný cieľ cez `git status`/`git check-ignore`, netriviálna zmena (50 riadkov / polovica / 5 súborov) → požiadavka potvrdenia; `find --relates-to` pri úprave súboru → 1 riadok.

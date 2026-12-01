@@ -6,6 +6,7 @@
     "decision_index_lines": 50,
     "rules_lines": 200,
     "rules_chars": 10000,
+    "project_rules_chars": 3000,
     "status_line_lines": 1,
     "open_topics_lines": 10,
     "skill_description_chars": 300,

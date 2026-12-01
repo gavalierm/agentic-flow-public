@@ -57,6 +57,7 @@ export function ruleLayers(brainDir, layers = null) {
     layers.repo && { dir: dataPath(layers.repo.knowledge, 'rules'), root: layers.repo.knowledge, own: false, repo: layers.repo.name, heading: `Pravidlá repa ${layers.repo.name} (\`${dataRel(layers.repo.dir, 'projectKnowledge', dataRel(layers.repo.knowledge, 'rules'))}/\`):` },
   ].filter(Boolean);
 }
+const NO_EXCEPTIONS = 'Výnimky: žiadne';
 /** Heading of the rules of a brain, with its rules folder by layout (dataRel of rules). */
 const projectRules = (root) => `Pravidlá projektu (brain \`${root ? dataRel(root, 'rules') : LAYOUT.rules}/\`):`;
 const ruleFiles = (dir) => listFiles(dir, (f) => f.endsWith('.md') && path.basename(f) !== 'README.md', { recursive: false });
@@ -80,6 +81,8 @@ export function assembleRules({ brainDir = null, policy, harness = 'claude-code'
     if (preamble.trim()) preambles.push(preamble.trim());
     blocks.push(...b);
   }
+  // Chars of the workflow rules alone, before a project layer changes them: the project budget counts only what a project adds.
+  const coreChars = [...preambles.length ? [preambles.join('\n\n')] : [], ...blocks.map((b) => b.text.trimEnd()), NO_EXCEPTIONS].join('\n\n').length + 1;
   const applied = [];
   // The wording of each applied exception (the last layer wins), for the rule gate (scripts/rule-gate.mjs, agent-alice/D-0094).
   const wordings = new Map();
@@ -128,7 +131,7 @@ export function assembleRules({ brainDir = null, policy, harness = 'claude-code'
     parts.push(...blocks.map((b) => b.text.trimEnd()));
     for (const { heading, rules } of ruleSections) if (rules.length) parts.push(heading, ...rules.map((r) => r[which]));
     if (extra.length) parts.push('Výnimky z princípov mimo jadra:', ...extra.map((b) => b.text.trimEnd()));
-    parts.push(applied.length ? `Výnimky: ${applied.map((a) => `${a.id} (${a.layer})`).join(', ')}` : 'Výnimky: žiadne');
+    parts.push(applied.length ? `Výnimky: ${applied.map((a) => `${a.id} (${a.layer})`).join(', ')}` : NO_EXCEPTIONS);
     if (errors.length) parts.push(`Odmietnuté výnimky: ${errors.join('; ')}`);
     return parts.join('\n\n') + '\n';
   };
@@ -139,6 +142,11 @@ export function assembleRules({ brainDir = null, policy, harness = 'claude-code'
   const limits = policy?.limits || {};
   const overLimit = [];
   if (lines > (limits.rules_lines ?? 200)) overLimit.push(`rules ${lines} lines > ${limits.rules_lines ?? 200}`);
-  if (chars > (limits.rules_chars ?? 10000)) overLimit.push(`rules ${chars} chars > ${limits.rules_chars ?? 10000}`);
-  return { text, shown, applied, exceptions: [...wordings.values()], errors, lines, chars, overLimit };
+  // Two budgets (report-9f221972): the workflow rules filled the one shared limit, so a project with one rule of 726 chars
+  // was told to condense its rules and could save none. A project can shorten only what it added.
+  const projectChars = chars - coreChars;
+  const projectLimit = limits.project_rules_chars ?? 3000;
+  if (coreChars > (limits.rules_chars ?? 10000)) overLimit.push(`workflow rules ${coreChars} chars > ${limits.rules_chars ?? 10000}`);
+  if (projectChars > projectLimit) overLimit.push(`project rules ${projectChars} chars > ${projectLimit}`);
+  return { text, shown, applied, exceptions: [...wordings.values()], errors, lines, chars, coreChars, projectChars, projectLimit, overLimit };
 }
