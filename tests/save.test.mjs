@@ -91,7 +91,14 @@ test('handover: an unknown option or no content is refused and the current hando
     assert.equal(fx.run('save.mjs', ['handover', 'hh', '--task', 'Task', '--next', 'step two']).status, 0);
     const before = fx.read('topics/hh/handover.md');
     let r = fx.run('save.mjs', ['handover', 'hh', '--help']);
-    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /unknown option --help; nothing written/);
+    assert.equal(r.status, 0, r.out); assert.match(r.out, /--help, the command did not run, nothing written\n.*save\.mjs handover <topic>/);
+    // report-b733e1a4: --help after valid arguments wrote the record over a valid one
+    assert.equal(fx.run('save.mjs', ['memory', 'project', 'help-demo', '--content', 'Platný záznam o projekte.', '--origin', 'operator']).status, 0);
+    const record = fs.readdirSync(fx.brain, { recursive: true }).map(String).find((f) => f.endsWith('help-demo.md'));
+    const valid = fx.read(record);
+    r = fx.run('save.mjs', ['memory', 'project', 'help-demo', '--content', 'x', '--help']);
+    assert.match(r.out, /nothing written\n.*save\.mjs memory <type> <name>/);
+    assert.equal(fx.read(record), valid);
     r = fx.run('save.mjs', ['handover', 'hh', '--task', 'Task', '--nxt', 'typo']);
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /unknown option --nxt/);
     r = fx.run('save.mjs', ['handover', 'hh']);

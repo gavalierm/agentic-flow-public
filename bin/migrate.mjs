@@ -37,7 +37,7 @@
 // memory people.mjs collect did not carry into osoby/.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, gitToplevel } from '../scripts/util.mjs';
+import { parseArgs, usageHeader, fail, gitToplevel } from '../scripts/util.mjs';
 import { dataLayoutVersion, dataName, parseDataVersion } from '../scripts/layout.mjs';
 import { removeJunk } from '../scripts/leftovers.mjs';
 import { rescanStale } from '../scripts/catalog/stale.mjs';
@@ -45,7 +45,7 @@ import { repoKind, planMigration, formatPlan, readTriage, formatTriageTsv, apply
 import { formatDeployIgnores } from '../scripts/data-index.mjs';
 import * as m3 from '../scripts/migrate-3.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { help: false });
 const out = (s) => process.stdout.write(`${s}\n`);
 // An unknown option ran the preview of the current folder's repository (`migrate.mjs --help`, 2026-11-14): --help prints
 // the usage (the header of this file), an unknown option is refused; nothing else runs.
@@ -53,9 +53,7 @@ const OPTIONS = ['project', 'check', 'fix', 'apply', 'confirmed', 'triage', 'all
 // Without arguments or with --help: the usage, the triage TSV and the values of navrh (the agent looked for them in the
 // source, 2026-11-14); the preview of the current folder is `migrate.mjs .`.
 if (args.help || !process.argv.slice(2).length) {
-  const lines = fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1);
-  const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//')));
-  out(header.map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  out(usageHeader(process.argv[1]).join('\n'));
   out(`\n${TRIAGE_HELP}`);
   process.exit(0);
 }

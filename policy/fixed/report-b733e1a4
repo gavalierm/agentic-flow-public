@@ -1,0 +1,1 @@
+every command: --help or -h prints the usage and runs nothing; save.mjs refuses an unknown option before any write

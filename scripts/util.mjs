@@ -339,8 +339,51 @@ export function fail(message, code = 1) {
   process.exit(code);
 }
 
-/** Minimal argv parser: positionals and --flag value / --flag (boolean). */
-export function parseArgs(argv) {
+/** Usage of a command: the comment header of its file (the lines after the shebang), without the comment marks. */
+export function usageHeader(file) {
+  const lines = fs.readFileSync(file, 'utf8').split('\n').slice(1);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  return lines.slice(0, end < 0 ? lines.length : end).map((l) => l.replace(/^\/\/ ?/, ''));
+}
+
+/**
+ * A call with --help or -h prints the usage and runs nothing. The option was ignored as unknown and the command wrote:
+ * an empty handover (2026-11-12), a migration preview (2026-11-14), a memory record over a valid one (report-b733e1a4).
+ * One place for every command, because each one parses its arguments here. With a subcommand, only its lines.
+ */
+function helpOnly(args) {
+  const file = process.argv[1] || '';
+  const base = path.basename(file);
+  let lines = [];
+  try { lines = usageHeader(file); } catch { /* no header: the first line still says nothing ran */ }
+  const sub = args._.find((a) => a !== '-h');
+  if (sub) {
+    const picked = [];
+    let on = false;
+    for (const l of lines) {
+      if (l.includes(`${base} `)) on = l.includes(`${base} ${sub}`);
+      if (on) picked.push(l);
+    }
+    if (picked.length) lines = picked;
+  }
+  process.stdout.write(`${base}: --help, the command did not run, nothing written\n${lines.join('\n')}\n`);
+  process.exit(0);
+}
+
+/**
+ * Options of a call that the command does not know: an option is known when the source of the command reads it
+ * (`args.x`, `opts['x-y']`) or names it (`--x-y` in its usage or a message). The source is the list, so there is no second
+ * list to keep (the usage header of save.mjs lacked 11 options it reads). A typo no longer runs the command without it.
+ */
+export function unknownOptions(args, file) {
+  const src = fs.readFileSync(file, 'utf8');
+  const known = new Set((src.match(/--[a-z][a-z0-9-]*/gi) || []).map((o) => o.slice(2)));
+  for (const m of src.matchAll(/\b(?:args|opts)(?:\.([A-Za-z_]\w*)|\['([^']+)'\])/g)) known.add(m[1] || m[2]);
+  return Object.keys(args).filter((k) => k !== '_' && !known.has(k));
+}
+
+/** Minimal argv parser: positionals and --flag value / --flag (boolean). `help: false`: the caller prints its own help. */
+export function parseArgs(argv, { help = true } = {}) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -362,6 +405,7 @@ export function parseArgs(argv) {
       args._.push(a);
     }
   }
+  if (help && (args.help !== undefined || args._.includes('-h'))) helpOnly(args);
   return args;
 }
 
