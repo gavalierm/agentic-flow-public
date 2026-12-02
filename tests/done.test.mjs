@@ -116,6 +116,20 @@ test('done --topic is refused in a wake turn and for a non-holder', () => {
   } finally { fx.cleanup(); }
 });
 
+// report-7899f2fa: auto-close reads a settled thread as the operator's word, so done never advises to settle a previous
+// holder that holds another open topic.
+test('done --topic of a taken-over topic: the previous holder with another open topic is not settled', () => {
+  const fx = setup({ second: true });
+  try {
+    for (const id of ['t1', 't2']) assert.equal(fx.run('topic.mjs', ['create', id, '--subject', id, '--class', 'discussion']).status, 0, id);
+    assert.equal(fx.runB('topic.mjs', ['claim', 't1', '--force', '--operator-approved']).status, 0);
+    const r = fx.runB('done.mjs', ['--topic', '--topic-id', 't1', '--knowledge', 'nic nové', '--verified', 'x']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /previous holder thread a1 still holds topic t2, so it stays open/);
+    assert.doesNotMatch(r.stdout, /settle the previous holder thread/);
+  } finally { fx.cleanup(); }
+});
+
 // alice 2026-11-02: done --topic closes the topic in the mail service (new mail 410, waiting mail bounces to the sender);
 // a thread that also holds main is not archived; archived topics from before are closed at the next session start.
 const skip = commsClient() ? false : 'agentic-comms not found next to the plugin (AGENTIC_COMMS_DIR)';

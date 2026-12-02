@@ -472,8 +472,13 @@ function closedTail(ctx, id, holder) {
   else if (held.length) out(`thread: this thread still holds topic ${held.map((t) => t.id).join(', ')}, so it stays open: do not settle or archive it (P-036)`);
   else if (process.env.T3CODE_THREAD_ID) out(SETTLE_THREAD);
   // A topic taken over (claim --force) leaves the previous holder's thread open in T3: settle it too. The t3 CLI has no
-  // settle (t3 thread: list, start, send, show), so done names the step.
-  for (const prev of previousHolders(ctx, id, holder)) out(`thread: settle the previous holder thread ${prev} (t3_thread_organize action settle threadId ${prev}; an archived thread first unarchive)`);
+  // settle (t3 thread: list, start, send, show), so done names the step. Not for a thread that holds another open topic:
+  // auto-close reads a settle as the operator's word and closes that topic, also with open questions (report-7899f2fa).
+  for (const prev of previousHolders(ctx, id, holder)) {
+    const other = heldTopics(ctx.brainDir, prev);
+    if (other.length) out(`thread: the previous holder thread ${prev} still holds topic ${other.map((t) => t.id).join(', ')}, so it stays open: do not settle or archive it (P-036)`);
+    else out(`thread: settle the previous holder thread ${prev} (t3_thread_organize action settle threadId ${prev}; an archived thread first unarchive)`);
+  }
   for (const w of buildIndexes(ctx.brainDir, ctx.policy).warnings) out(`limit: ${w}`);
 }
 
