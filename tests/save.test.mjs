@@ -103,7 +103,12 @@ test('handover: an unknown option or no content is refused and the current hando
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /unknown option --nxt/);
     r = fx.run('save.mjs', ['handover', 'hh']);
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /no content/);
+    // report-d0e80285: a repeated option kept only its last value; a single-value one stops the call, a list one is one list
+    r = fx.run('save.mjs', ['handover', 'hh', '--task', 'One', '--task', 'Two']);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /--task is given 2 times/);
     assert.equal(fx.read('topics/hh/handover.md'), before);
+    assert.equal(fx.run('save.mjs', ['handover', 'hh', '--done', 'first item', '--done', 'second item']).status, 0);
+    assert.match(fx.read('topics/hh/handover.md'), /first item[\s\S]*second item/);
   } finally { fx.cleanup(); }
 });
 

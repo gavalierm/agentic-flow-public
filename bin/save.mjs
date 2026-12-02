@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { lfBytes } from '../scripts/eol.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
+import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { loadContext, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
@@ -84,16 +84,18 @@ import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/s
 import { personRedirect, requireOperatorRepo, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
 import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, replacedSuffix, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+// A list option given more than once is one list (report-d0e80285: the parser kept the last value and the items of the
+// others were lost); --sed applies every expression in order (2026-11-12). Any other repeated option stops the call.
+const LIST_OPTIONS = ['aliases', 'doc', 'enforced-by', 'from-procedure', 'relates-to', 'remove-doc', 'remove-script', 'script', 'sources', 'supersede', 'supersedes', 'unrelate'];
+const HANDOVER_LISTS = ['done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
+const args = parseArgs(process.argv.slice(2), { repeat: { sed: true, ...Object.fromEntries(LIST_OPTIONS.map((k) => [k, ','])), ...Object.fromEntries(HANDOVER_LISTS.map((k) => [k, '; '])) } });
 // An option save does not know stops the call before anything is read or written (report-b733e1a4: it was ignored and
 // the write ran with the rest; scripts/util.mjs unknownOptions).
 {
   const unknown = unknownOptions(args, fileURLToPath(import.meta.url));
   if (unknown.length) fail(`save.mjs: unknown option ${unknown.map((k) => `--${k}`).join(', ')}; nothing written (usage: save.mjs ${args._[0] || '<category>'} --help)`);
 }
-// Every --sed applies, in order: parseArgs keeps only the last value of a repeated option (2026-11-12: two --sed in one
-// call changed only the second text and reported the skill as edited).
-const SEDS = process.argv.slice(2).flatMap((a, i, all) => (a === '--sed' && all[i + 1] !== undefined && !/^--[a-z]/i.test(all[i + 1]) ? [all[i + 1]] : a.startsWith('--sed=') ? [a.slice(6)] : []));
+const SEDS = optionValues(args, 'sed').filter((v) => typeof v === 'string');
 const [category, ...rest] = args._;
 const out = (s) => process.stdout.write(s + '\n');
 const toPosixPath = (p) => String(p).replace(/\\/g, '/');

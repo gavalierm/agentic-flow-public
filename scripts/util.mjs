@@ -382,15 +382,28 @@ export function unknownOptions(args, file) {
   return Object.keys(args).filter((k) => k !== '_' && !known.has(k));
 }
 
-/** Minimal argv parser: positionals and --flag value / --flag (boolean). `help: false`: the caller prints its own help. */
-export function parseArgs(argv, { help = true } = {}) {
+const OPTION_VALUES = new WeakMap();
+/** Every value of an option in the order given (parseArgs keeps one value under `args[key]`). */
+export const optionValues = (args, key) => OPTION_VALUES.get(args)?.[key] || [];
+
+/**
+ * Minimal argv parser: positionals and --flag value / --flag (boolean). `help: false`: the caller prints its own help.
+ * An option given more than once with different values kept only the last one, without a word (report-d0e80285: two
+ * --done of one handover call, the first items were lost; before it --sed and --root, each read from argv by its command).
+ * `repeat[key]`: a separator joins the values into one (a list option: ',' or '; '); `true` keeps the last one and the
+ * command reads them all with optionValues. Any other repeated option stops the command before it does anything.
+ */
+export function parseArgs(argv, { help = true, repeat = {} } = {}) {
   const args = { _: [] };
+  const values = {};
+  OPTION_VALUES.set(args, values);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (/^--[a-z]/i.test(a)) {
       const eq = a.indexOf('=');
       if (eq !== -1) {
         args[a.slice(2, eq)] = a.slice(eq + 1);
+        (values[a.slice(2, eq)] ||= []).push(a.slice(eq + 1));
         continue;
       }
       const key = a.slice(2);
@@ -401,11 +414,17 @@ export function parseArgs(argv, { help = true } = {}) {
       } else {
         args[key] = true;
       }
+      (values[key] ||= []).push(args[key]);
     } else {
       args._.push(a);
     }
   }
   if (help && (args.help !== undefined || args._.includes('-h'))) helpOnly(args);
+  for (const [key, all] of Object.entries(values)) {
+    if (new Set(all).size < 2 || repeat[key] === true) continue;
+    if (typeof repeat[key] === 'string' && all.every((v) => typeof v === 'string')) { args[key] = all.join(repeat[key]); continue; }
+    fail(`${path.basename(process.argv[1] || '')}: option --${key} is given ${all.length} times with different values and only one would be kept; give --${key} once${typeof repeat[key] === 'string' ? ' with a value' : ''}; nothing done`);
+  }
   return args;
 }
 

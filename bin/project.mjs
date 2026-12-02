@@ -32,7 +32,7 @@
 // P-008; an older one without a key may be removed when its rewrite is written).
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, toPosix, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
+import { parseArgs, optionValues, fail, toPosix, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, loadPolicy, inSubagent, isWakeTurn, readThreadState, updateThreadState, WORKFLOW_CONFIG } from '../scripts/config.mjs';
 import { setupT3, startWelcome, pendingT3Line } from '../scripts/t3-setup.mjs';
 import { brainWrite, formatWriteResult } from '../scripts/brain.mjs';
@@ -40,12 +40,12 @@ import { commsSettings, servicesClient } from '../scripts/comms.mjs';
 import { setWizard } from '../scripts/wizard.mjs';
 import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile } from '../scripts/project.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { repeat: { root: true } });
 const [cmd, target] = args._;
 // Roots: every --root, WORKFLOW_PROJECTS_ROOT, the saved root of this machine, ~/agentic when it exists, the root of the
 // session project; new projects go to the first.
 const session = (() => { try { const c = loadContext({ requireBrain: false }); return { projectDir: c.projectDir, brainDir: c.brainDir }; } catch { return {}; } })();
-const explicit = process.argv.slice(2).flatMap((a, i, all) => (a === '--root' && all[i + 1] ? [all[i + 1]] : a.startsWith('--root=') ? [a.slice(7)] : []));
+const explicit = optionValues(args, 'root').filter((v) => typeof v === 'string' && v);
 const roots = projectRoots({ explicit, ...session });
 const root = roots[0];
 const gh = { apiUrl: process.env.GITHUB_API_URL || undefined, tokenFile: args['token-file'] || undefined };
