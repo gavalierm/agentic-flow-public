@@ -23,7 +23,7 @@ Bez nástroja Artifact platí HTML stránka.
    - možnosti ako karty alebo tabuľka, odporúčaná prvá a označená, pri každej cena a riziko;
    - dopady, riziká a čo si neoveril (P-019) v bodoch;
    - súbory a príkazy iba ako krátky zoznam na konci.
-3. Forma: jeden súbor bez externých zdrojov (CSS v `<style>`, SVG vnútri, žiadne CDN), `<meta name="viewport">`, šírka do 960 px, na úzkej obrazovke bez vodorovného posunu; farby ako premenné na `:root` a `@media (prefers-color-scheme: dark)`, telo s vlastným pozadím; systémové písmo. Čitateľnosť podľa WCAG AA v oboch režimoch, meraná, nie odhadnutá:
+3. Forma: jeden súbor bez externých zdrojov (CSS v `<style>`, SVG vnútri, žiadne CDN), `<meta name="viewport">`, šírka podľa okna: obal stránky bez pevnej `max-width` (iba okraje), tabuľka, diagram a karty možností cez celú šírku okna, odsek súvislého textu najviac 75 znakov na riadok (`max-width: 75ch` na odseku, nie na obale); tabuľka širšia než okno má vodorovný posun vo vlastnom obale (`overflow-x: auto`), stránka sama ho nemá ani na úzkej obrazovke; farby ako premenné na `:root` a `@media (prefers-color-scheme: dark)`, telo s vlastným pozadím; systémové písmo. Čitateľnosť podľa WCAG AA v oboch režimoch, meraná, nie odhadnutá:
    - text voči pozadiu, na ktorom leží, aspoň 4,5 : 1 (veľký text od 24 px aspoň 3 : 1), aj vedľajší text, štítok a popis v diagrame; nie tlmený sivý text na sivom podklade;
    - čiara a šípka diagramu voči pozadiu aspoň 3 : 1, aj „zrušené“ či „vypnuté“ (odlíš ich prerušovanou čiarou, nie bledou farbou);
    - text stránky aspoň 12 px; text v SVG aspoň 11 px pri šírke stĺpca 720 px: `viewBox` najviac 720 široký, alebo väčšie písmo (text v kresbe širokej 960 sa zmenší na tri štvrtiny);
@@ -44,6 +44,7 @@ Report výsledku práce (porovnanie, migrácia, kontrola dát) je stránka podľ
 
 nie ukážka 24 správnych riadkov z 11 664 ani samostatná stránka namiesto doplnenia, lebo operátor stránku prerábal 4× v jednej session („chcem len zoznam toho, čo treba skontrolovať alebo vyžaduje pozornosť“, 2026-11-17).
 nie farby „od oka“, lebo operátor diagram siete neprečítal: popisy 11,5 px v kresbe širokej 960, sivý popis 2,5 : 1 a oranžový 3,9 : 1 („toto určite nespĺňa čitateľnosť, neviem to prečítať“, 2026-11-22).
+nie pevná šírka stránky (do v2.0.119 „šírka do 960 px“), lebo tabuľka a porovnanie sa operátorovi do reportu nezmestili ani na širokom okne („stále riešim, že sa mi tam nevojde, čo chcem“, 2026-12-03).
 nie nový artefakt bez pohľadu na stránky témy, lebo vznikli 2 takmer rovnaké reporty a zbytočný sa z vlákna nedal zmazať (operátor 2026-11-18).
 
 ## Mapa stavu
