@@ -22,7 +22,7 @@ import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
-import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, FOLD_ON_LINE, FOLD_OFF_LINE } from '../scripts/topic-turn.mjs';
+import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, foldDefault, foldShown as foldShownOf, FOLD_ON_LINE, FOLD_OFF_LINE, FOLD_SHOW_LINE } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 
 export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 lines', principles: ['P-012', 'P-023', 'P-036', 'P-038', 'P-043', 'P-044', 'P-047', 'P-003', 'P-013', 'P-008'] };
@@ -517,15 +517,18 @@ export async function run(input) {
   // line, no judge, no topic gate); a command among other words („skry úlohy v menu“ may be a task) keeps them. An unfold
   // counts only while the fold is on. While it is on, every turn gets the folded form (a bell turn too: else Stop
   // refuses its first reply).
-  const folded = Array.isArray(state?.items_fold);
+  // Operator 2026-12-03: the fold is the default; an unfold then shows every item once and the fold goes on.
+  const auto = foldDefault(ctx.policy);
+  const shownNow = state ? foldShownOf(state, ctx.policy) : null;
+  const folded = Array.isArray(shownNow);
   const foldAsk = state && turnSource === 'operator' && kind === null ? foldCommand(input.prompt, ctx.policy) : null;
   const fold = foldAsk && (foldAsk.cmd === 'fold' || folded) ? foldAsk : null;
   const foldCmd = fold?.bare === true;
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
   const workTopics = held;
-  const foldShown = fold?.cmd === 'fold' ? (folded ? state.items_fold : itemKeys(workTopics)) : fold?.cmd === 'unfold' ? null : state?.items_fold;
+  const foldShown = fold?.cmd === 'fold' ? (folded ? shownNow : itemKeys(workTopics)) : fold?.cmd === 'unfold' ? (auto ? [] : null) : shownNow;
   if (fold?.cmd === 'fold' && !folded) extras.push(FOLD_ON_LINE);
-  if (fold?.cmd === 'unfold') extras.push(FOLD_OFF_LINE);
+  if (fold?.cmd === 'unfold') extras.push(auto ? FOLD_SHOW_LINE : FOLD_OFF_LINE);
   const foldLine = foldTurnLine(foldFacts(foldShown, workTopics));
   if (foldLine) extras.push(foldLine);
   if (turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && isInstructionPrompt(input.prompt, ctx.policy)) extras.push(INSTRUCTION_READING_LINE);

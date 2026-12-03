@@ -220,6 +220,7 @@
     "keepalive_template": "turn interrupted, continue from handover",
     "continue_template": "turn ended with a next step, continue from handover",
     "nudge_prompts": ["up", "?", "check", "ckeck"],
+    "fold_default": true,
     "fold_words": ["foldni", "fold", "schovaj", "skry", "zbaľ", "zabaľ", "zviň", "zroluj", "collapse", "hide"],
     "unfold_words": ["unfoldni", "unfold", "rozbaľ", "odkry", "ukáž", "zobraz", "vypíš", "expand", "show"],
     "fold_objects": ["otázky", "otázok", "úlohy", "úloh", "položky", "blok", "bloky", "questions", "tasks", "items"],

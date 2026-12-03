@@ -85,7 +85,13 @@ export function operatorItemsLine(topics) {
  * (also empty) means the fold is on. While it is on, a reply carries the line FOLD_LINE with the counts of the handover
  * instead of the blocks; an item whose key is not in the list is new and goes once in full under its heading, so a
  * question added under the fold is never hidden. An item whose text changes in the handover is new again.
+ * Operator 2026-12-03: the fold is the default (policy `prompt.fold_default`): measured on 1 554 replies, the blocks were
+ * in 67 % of them and took a third of the reply. A thread without the list starts with an empty one, so every item goes
+ * once in full; "ukáž otázky" empties the list (all in full once more), it does not turn the fold off.
  */
+export const foldDefault = (policy) => policy?.prompt?.fold_default !== false;
+/** The keys the operator saw in this thread (the fold is on), or null (off: only with `fold_default` false). */
+export const foldShown = (state, policy) => (Array.isArray(state?.items_fold) ? state.items_fold : foldDefault(policy) ? [] : null);
 const itemKey = (id, kind, text) => `${id}\u0000${kind}\u0000${String(text).trim()}`;
 /** Keys of the items for the operator of the topics (questions `q`, tasks `t`). */
 export const itemKeys = (topics) => topics.flatMap((t) => [...(handoverQuestions(t.handover) || []).map((s) => itemKey(t.id, 'q', s)), ...(handoverTasks(t.handover) || []).map((s) => itemKey(t.id, 't', s))]);
@@ -100,9 +106,10 @@ export function foldFacts(shown, topics) {
 }
 /** The line of every turn while the fold is on and the handover holds an item: the agent writes the folded form at once. */
 export const foldTurnLine = (f) => (f && f.questions + f.tasks > 0
-  ? `items folded by the operator: instead of the blocks **Otázky na operátora:** and **Úlohy pre operátora:** write the line "${FOLD_LINE(f.tasks, f.questions)}" (handover counts at the end of the turn) before the state line; only an item the operator did not see yet${f.newQuestions.length + f.newTasks.length ? ` (now ${f.newQuestions.length} question(s), ${f.newTasks.length} task(s))` : ''} goes once in full under its heading`
+  ? `items for the operator are folded (P-061): only an item the operator did not see yet${f.newQuestions.length + f.newTasks.length ? ` (now ${f.newQuestions.length} question(s), ${f.newTasks.length} task(s))` : ''} goes in full, once, numbered under **Otázky na operátora:** or **Úlohy pre operátora:**; the items they saw are not repeated, the line "${FOLD_LINE(f.tasks, f.questions)}" (handover counts at the end of the turn) before the state line stands for them (no line when every item is in full)`
   : null);
 export const FOLD_ON_LINE = 'the operator folds the items for the operator in this thread (until they ask to show them again): confirm it in one sentence';
+export const FOLD_SHOW_LINE = 'the operator asks to see the items for the operator: this reply carries every item of the handover in full under its heading; after it they are folded again';
 export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: from this reply on write the full blocks **Otázky na operátora:** and **Úlohy pre operátora:** again, no line with counts';
 
 /** The open questions of the held topics as one key: the operator saw them (their turn or a dialog) when it is unchanged. */
