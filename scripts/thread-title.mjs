@@ -1,10 +1,11 @@
 // T3-WORKAROUND(t3-cli-title) P-036: the thread title follows the thread's topic. The hook cannot rename a thread itself (T3 renames only through its
 // agent tool), so it reads the title (`thread_title.command`, default `t3 thread show --json <thread>`) once per change of the
 // topic and gives the agent one line. Skipped: persona main threads (they hold `main`), titles the operator changed by hand
-// (title differs from the one the workflow asked for and from the one it saw before), bell turns, a harness outside T3,
-// and a thread that holds more than one work topic: none of them is "the" topic, and `held` is alphabetical, so the first
+// (title differs from the one the workflow asked for and from the one it saw before), a title that names the same subject
+// in other words (operator 2026-12-03), bell turns, a harness outside T3, and a thread that holds more than one work topic: none of them is "the" topic, and `held` is alphabetical, so the first
 // one is arbitrary (alice 2026-11-03: workflow-dev thread renamed to carol-v2, the other topic it held).
 import { spawnSync } from 'node:child_process';
+import { stems } from './rule-gate.mjs';
 
 export const TITLE_TIMEOUT_MS = 3000;
 
@@ -73,6 +74,20 @@ export function topicTitle(topic) {
   return s || String(topic?.id || '');
 }
 
+/**
+ * Operator 2026-12-03: the dialog comes only when the title names another subject than the topic, not for the same subject
+ * in other words ("Popisy kategorie Nitecore celovky" against "Zmena popisov Nitecore celovky": the operator finds the
+ * thread under both). Same subject: the titles share at least half of the word stems of the shorter one, and at least two
+ * (one when the shorter title has one). A title without a word stem (a number, an abbreviation) is another subject.
+ */
+export function sameSubject(a, b) {
+  const [x, y] = [stems(a), stems(b)];
+  const least = Math.min(x.size, y.size);
+  if (!least) return false;
+  const shared = [...x].filter((s) => y.has(s)).length;
+  return shared >= Math.min(2, least) && shared * 2 >= least;
+}
+
 /** The question the rename dialog asks: it names the old and the new title, so the operator knows what to look for. */
 export const renameQuestion = (current, target) => `Premenovať toto vlákno z „${current}“ na „${target}“? Téma vlákna sa zmenila, so starým názvom ho v zozname vlákien nenájdete.`;
 
@@ -93,6 +108,8 @@ export function threadTitleSignal(ctx, held, state, { read = readThreadTitle, en
   if (current === target) return { line: null, patch: { title_topic: topic, auto_title: target } };
   const known = [state.auto_title, state.title_prev].filter((t) => typeof t === 'string');
   if (known.length && !known.includes(current)) return { line: null, patch: { title_topic: topic, title_manual: current } };
+  // The topic id as the title is a slug, not a name (operator 2026-11-19): that one is still asked.
+  if (current !== topic && sameSubject(current, target)) return { line: null, patch: { title_topic: topic, title_prev: current } };
   return {
     line: `thread title: this thread is titled "${current}", its topic "${target}"; a rename is never silent: ask in one AskUserQuestion "${renameQuestion(current, target)}" with the options "Premenovať na „${target}“" (recommended) and "Nechať „${current}“"; only after the yes rename it (tool t3_thread_update, action rename, title "${target}"), after the no keep the title (P-036)`,
     patch: { title_topic: topic, auto_title: target, title_prev: current },
