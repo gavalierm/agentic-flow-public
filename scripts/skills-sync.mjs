@@ -260,9 +260,12 @@ function prefixSkillDir(dir, opts) {
  * (ENOTEMPTY, ENOENT) and left skills out, and a skill did not exist while a sync ran (error report doma-pc: a brain
  * skill missing in .claude/skills). Now one sync runs at a time (the lock is a folder in the target), only a skill
  * whose source changed is deployed (the marker keeps the signature of each source), and its new copy takes the place of
- * the old one by a rename.
+ * the old one by a rename. Where the rename is refused (Windows: a program watches the folder or holds a file of it
+ * open), the files of the copy are replaced in place; before report-a297087e the copy stayed old without a word and
+ * save.mjs skill said "deployed". `inUse` of the result names every skill whose copy could not be updated at all.
+ * `rename`: tests only, a rename that fails as on Windows.
  */
-export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code', repoSources = [], domainBrainDir = null }) {
+export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code', repoSources = [], domainBrainDir = null, rename = fs.renameSync }) {
   const h = harnessSkills(harness);
   const target = path.join(projectDir, h.dir);
   const marker = path.join(target, GENERATED_MARKER);
@@ -333,14 +336,24 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
         if (fs.existsSync(dest) && !previous.includes(it.name)) copyDir(fresh, dest);
         else {
           fs.mkdirSync(path.dirname(old), { recursive: true });
-          if (fs.existsSync(dest)) fs.renameSync(dest, old);
-          fs.renameSync(fresh, dest);
+          if (fs.existsSync(dest)) rename(dest, old);
+          rename(fresh, dest);
         }
         sources[it.name] = sig;
-      } catch (err) {
-        // Windows refuses the rename of a folder with an open file: the deployed copy stays and the next sync tries again.
-        if (!fs.existsSync(dest) && fs.existsSync(old)) { try { fs.renameSync(old, dest); } catch { /* reported below */ } }
-        inUse.push(`skill ${it.name}: its deployed copy is in use, not updated (${err.code || err.message}); the next session start or save.mjs skill deploys it`);
+      } catch {
+        if (!fs.existsSync(dest) && fs.existsSync(old)) { try { rename(old, dest); } catch { /* replaced in place below */ } }
+        // The folder cannot be moved: its files are replaced in place (not atomic, but the copy does not stay old). Files
+        // the source no longer has go too; a hand-written folder keeps its other files.
+        try {
+          copyDir(fresh, dest);
+          if (previous.includes(it.name)) {
+            const keep = new Set(skillFiles(fresh));
+            for (const rel of skillFiles(dest)) if (!keep.has(rel)) fs.rmSync(path.join(dest, rel), { force: true });
+          }
+          sources[it.name] = sig;
+        } catch (err) {
+          inUse.push(`skill ${it.name}: its deployed copy is in use, not updated (${err.code || err.message}); the next session start or save.mjs skill deploys it`);
+        }
       }
     }
     for (const name of previous.filter((n) => !generated.includes(n))) {
@@ -353,5 +366,5 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
   });
   // All copies in place: a path the prefix did not reach names a folder that does not exist (alice-fix 2026-11-15).
   const warnings = [...inUse, ...skills.filter((s) => s.deployed).flatMap((s) => unprefixedPathWarnings(path.join(target, s.deployed), { target, prefix, names: ownNames, deployed: s.deployed }))];
-  return { copied: generated, removed: previous.filter((p) => !generated.includes(p)), conflicts: [], prefix, renamed: prefix ? ownNames : [], warnings };
+  return { copied: generated, removed: previous.filter((p) => !generated.includes(p)), conflicts: [], prefix, renamed: prefix ? ownNames : [], warnings, inUse };
 }

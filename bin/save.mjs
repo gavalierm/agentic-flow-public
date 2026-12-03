@@ -192,7 +192,8 @@ export function scriptRunner(base, platform = process.platform, content = '') {
  */
 function deploySkills(ctx) {
   if (!ctx.brainDir || !ctx.projectDir) return 'no brain or project';
-  try { syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }); return null; }
+  // A copy the sync could not update is said, never "deployed" (report-a297087e).
+  try { return syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse.join('; ') || null; }
   catch (err) { return err.message; }
 }
 

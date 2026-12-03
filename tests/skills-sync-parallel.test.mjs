@@ -52,3 +52,27 @@ test('syncs of one project at the same time: none fails, every skill stays in pl
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// report-a297087e (Windows): the rename of a deployed folder was refused, the copy stayed old and save.mjs skill said
+// "deployed". The files are replaced in place then; a copy that cannot be written at all is named in inUse.
+test('a deployed folder that cannot be renamed gets its files replaced in place', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ssr-'));
+  try {
+    const [brain, project] = [path.join(root, 'brain'), path.join(root, 'project')];
+    fs.mkdirSync(project);
+    const src = (f) => path.join(brain, 'skills', 'agentic', 'skill-a', f);
+    const deployed = (f) => path.join(project, '.claude', 'skills', 'skill-a', f);
+    for (const f of ['SKILL.md', 'old.mjs']) write(src(f), `${f} 1\n`);
+    syncBrainSkills({ projectDir: project, brainDir: brain });
+    write(src('SKILL.md'), 'SKILL.md 2 with a new line\n');
+    write(src('new.mjs'), 'new\n');
+    fs.rmSync(src('old.mjs'));
+    const refuse = () => { throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); };
+    const res = syncBrainSkills({ projectDir: project, brainDir: brain, rename: refuse });
+    assert.deepEqual(res.inUse, []);
+    assert.equal(fs.readFileSync(deployed('SKILL.md'), 'utf8'), 'SKILL.md 2 with a new line\n');
+    assert.deepEqual(fs.readdirSync(path.dirname(deployed('x'))).sort(), ['SKILL.md', 'new.mjs']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

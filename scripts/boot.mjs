@@ -295,7 +295,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   // skills of the brain into the project (P-017)
   if (ctx.brainDir) {
     try {
-      syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, harness, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null });
+      notices.push(...syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, harness, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse);
     } catch (err) {
       notices.push(err.message);
     }
