@@ -8,7 +8,7 @@ import path from 'node:path';
 import { PLUGIN_ROOT, readJson, escapeRe } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { readSkills } from './records.mjs';
-import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix } from './skills-sync.mjs';
+import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix, PART_GUIDE, SKILL_GUIDE, skillPartOf } from './skills-sync.mjs';
 import { dataLayoutVersion, topicHome, layoutFor, layoutVersions } from './layout.mjs';
 import { isTestFile, header, today, addDays, DEFAULT_TTL_DAYS, skillPlan, budgetLine } from './test-header.mjs';
 
@@ -149,6 +149,50 @@ export function growthLevel(chars, limit, before) {
 }
 const SPLIT_HINT = 'keep in SKILL.md the hard rules, the steps as commands and a table "situation -> file"; move a part read in one situation into a text file of the skill (save.mjs skill <name> --doc <file>.md, named in SKILL.md, read on demand), and leave out what a script prints itself';
 
+/** Folders of the skills beside `dir`: its own owner folder and the other owner folders of the same store ([{ name, dir }]). */
+function siblingSkills(dir) {
+  if (!dir) return [];
+  const owners = [path.dirname(dir)];
+  try { for (const e of fs.readdirSync(path.dirname(owners[0]), { withFileTypes: true })) if (e.isDirectory() && path.join(path.dirname(owners[0]), e.name) !== owners[0]) owners.push(path.join(path.dirname(owners[0]), e.name)); } catch { /* one folder */ }
+  const out = [];
+  for (const o of owners) {
+    try { for (const e of fs.readdirSync(o, { withFileTypes: true })) if (e.isDirectory() && path.join(o, e.name) !== dir && fs.existsSync(path.join(o, e.name, SKILL_GUIDE))) out.push({ name: e.name, dir: path.join(o, e.name) }); } catch { /* gone */ }
+  }
+  return out;
+}
+
+/**
+ * A skill system (skills-sync.mjs PART_GUIDE): a part names its root in `part_of`, the root names every part in its
+ * text. A part the root does not name is reached by nobody, since the harness does not list it. Findings for the skill
+ * `name` with the frontmatter `data` and the whole text `whole` (body and text files).
+ */
+function partFindings({ name, dir, data, whole }) {
+  const out = [];
+  const root = data.part_of ? String(data.part_of).trim() : null;
+  const siblings = siblingSkills(dir);
+  const named = (text, part) => new RegExp(`(?<![\\w-])${escapeRe(part)}(?![\\w-])`).test(text);
+  if (root) {
+    const home = siblings.find((s) => s.name === root);
+    if (root === name || !home) out.push(['error', `part_of: skill ${root} ${root === name ? 'is this skill' : 'does not exist in this store'}; a part names its root skill (save.mjs skill ${name} --part-of <root>, --part-of "" makes it a skill of its own again)`]);
+    else if (skillPartOf(home.dir)) out.push(['error', `part_of: skill ${root} is itself a part of ${skillPartOf(home.dir)}; a part names the root, parts do not nest`]);
+    else {
+      let rootText = '';
+      try { rootText = withDocs(fs.readFileSync(path.join(home.dir, SKILL_GUIDE), 'utf8'), skillDocs(home.dir)); } catch { /* reported as missing above */ }
+      if (!named(rootText, name)) out.push(['error', `skill ${root} does not name its part ${name}: the harness does not list a part, so nobody would find it. First add it to the text of ${root} (the task it does and its guide <project>/.claude/skills/${name}/${PART_GUIDE}), then save the part`]);
+    }
+    if (/(?<![\w/.-])SKILL\.md/.test(parseFrontmatter(whole).body)) out.push(['warn', `the text names SKILL.md: the deployed guide of a part is ${PART_GUIDE} (<project>/.claude/skills/${name}/${PART_GUIDE}); write "this file" or the path`]);
+    return out;
+  }
+  const parts = siblings.filter((s) => skillPartOf(s.dir) === name).map((s) => s.name);
+  const lost = parts.filter((p) => !named(whole, p));
+  if (lost.length) out.push(['error', `this skill is the root of ${parts.length} part(s) and its text does not name ${lost.join(', ')}: the harness does not list a part, so nobody would find it; keep its row (the task and the guide <project>/.claude/skills/<part>/${PART_GUIDE}), or make the part a skill of its own first (save.mjs skill <part> --part-of "")`]);
+  if (parts.length && !whole.includes(PART_GUIDE)) out.push(['warn', `this skill is the root of ${parts.length} part(s) and its text does not say how a part is read: the guide of a part is the file <project>/.claude/skills/<part>/${PART_GUIDE}, read with Read (the Skill tool does not load a part)`]);
+  // A new skill beside a system: <root>-<x> without part_of enters the listing of the harness.
+  const beside = siblings.filter((s) => name.startsWith(`${s.name}-`) && siblings.some((o) => skillPartOf(o.dir) === s.name)).map((s) => s.name);
+  if (beside.length) out.push(['warn', `skill ${beside[0]} keeps its parts out of the skill listing (part_of: ${beside[0]}) and this skill has its name in front: when it belongs to that system, add its row to ${beside[0]} and save it with --part-of ${beside[0]}`]);
+  return out;
+}
+
 /**
  * Check one skill. { name, dir, text, owner: operator|agentic|unmanaged, projectDir, home, limit, layout, scriptTexts }
  * -> findings [{ level, line, code, message }]. layout: data layout of the topic home (2: fixed work paths are errors);
@@ -174,6 +218,9 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
   }
   if (owner === 'agentic' && !['error', 'routine'].includes(data.origin)) add('error', 1, 'origin', 'skill in agentic/ needs origin: error | routine (P-032)');
   if (owner === 'unmanaged') add('warn', 1, 'unmanaged', `not in brain: find and consolidate do not see it and other machines do not get it; move it to skills/operator/${name}`);
+
+  const allText = withDocs(text, skillDocs(dir, { pending: docs, removed: removedScripts }));
+  for (const [level, message] of partFindings({ name, dir, data, whole: allText })) add(level, 1, 'part', message);
 
   const principles = principleIds();
   const wf = new Set(workflowSkillNames());

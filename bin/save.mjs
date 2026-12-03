@@ -15,7 +15,7 @@
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
 //   save.mjs exception P-XXX --wording "..." --reason "..." [--layer project|harness|machine|local] [--title "..."]
 //   save.mjs exception P-XXX --remove --reason "..." [--layer project|harness|machine|local]   removes its section (one commit; an empty file goes)
-//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
+//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
 //   save.mjs docs [--message "..."]   persona only: commits the files written directly into docs/ (P-024)
@@ -67,7 +67,7 @@ import { dataPath, dataRel, layoutOf, hasData, layoutRefusal, topicHome, topicWo
 import { hasTypeTriage, targetRepoDir, mainTargetRepo, contentWrite, contentWhere } from '../scripts/target.mjs';
 import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, resultAddOp, recordBigFileOp } from '../scripts/materialy.mjs';
 import { hasDataIndex, sourcesFileRel, sourcesWith } from '../scripts/data-index.mjs';
-import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName } from '../scripts/skills-sync.mjs';
+import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName, PART_GUIDE } from '../scripts/skills-sync.mjs';
 import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
 import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
@@ -970,7 +970,10 @@ function saveSkill(ctx) {
   const removeList = [...asList(args['remove-script']), ...asList(args['remove-doc'])].map((x) => path.basename(String(x)));
   const files = skillFileArgs();
   const pendingDocs = pendingDocsOf(files);
-  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || removeList.length > 0 || Boolean(args.description));
+  // --part-of <root>: the skill is a part of the skill system <root> (skills-sync.mjs PART_GUIDE); "" makes it a skill of
+  // its own again. Alone it changes only that field.
+  const partOf = args['part-of'] === undefined ? undefined : args['part-of'] === true ? '' : String(args['part-of']).trim();
+  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || removeList.length > 0 || Boolean(args.description) || partOf !== undefined);
   if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --doc / --remove-script / --description alone to change its files or description)');
   const skills = readSkills(ctx.brainDir);
   const hit = skills.find((s) => s.skillName === name || s.aliases.map(normalizeKey).includes(normalizeKey(name)))
@@ -998,6 +1001,7 @@ function saveSkill(ctx) {
     const parsed = parseFrontmatter(oldText);
     const data = { ...parsed.data, aliases: [...new Set([...asList(parsed.data.aliases), ...asList(args.aliases)])], updated: today() };
     if (args.description) data.description = args.description;
+    if (partOf) data.part_of = partOf; else if (partOf === '') delete data.part_of;
     // --replace: the refactored whole body replaces the old one; --sed: in-place edit, frontmatter kept.
     if (sed === null && !args.replace && !scriptOnly) requireRefactor(hit.skillName, rel, parsed.body);
     const body = scriptOnly ? parsed.body : sed !== null ? sed.reduce((b, e) => applySed(b, e), parsed.body) : `${String(args.content).trim()}\n`;
@@ -1019,7 +1023,7 @@ function saveSkill(ctx) {
     if (scriptOnly) fail(`--${files.length ? 'script or --doc' : 'description'} alone: skill ${name} does not exist; a new skill needs --content`);
     if (!args.description) fail('new skill needs --description "Použi, keď ..." (trigger, P-003)');
     rel = dataRel(ctx.brainDir, 'skills', AGENTIC_OWNER, name, 'SKILL.md');
-    const data = { name, description: args.description, origin, aliases: asList(args.aliases), created: today() };
+    const data = { name, description: args.description, origin, aliases: asList(args.aliases), ...(partOf ? { part_of: partOf } : {}), created: today() };
     ops.push({ path: rel, content: serializeFrontmatter(data, String(args.content)) });
     approval = requireSkillApproval(ctx, name, null, withDocs(ops[0].content, pendingDocs));
   }
@@ -1081,6 +1085,8 @@ function saveSkill(ctx) {
   // D-0065: in a persona its own skill is deployed as <persona>-<name>; the brain keeps the name.
   const deployedName = deployedSkillName(ctx.projectDir, name);
   out(notDeployed ? `not deployed to the project (${notDeployed}); it reaches the project at the next session start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}${deployedName !== name ? ` as skill ${deployedName}` : ''}`);
+  const savedPart = parseFrontmatter(ops[0].content).data.part_of;
+  if (savedPart && !notDeployed) out(`part of skill ${savedPart}: the harness does not list it and the Skill tool does not load it; its deployed guide is ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, PART_GUIDE))}, named in skill ${savedPart}`);
   // P-052: the skill text calls its script by the deployed absolute path, never relative to the cwd or from scratch.
   for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s)))));
   // Report 2026-11-17: the skill was called consistent with the decisions it cites; a valid decision of another topic it does not cite set its output.

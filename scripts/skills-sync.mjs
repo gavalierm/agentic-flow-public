@@ -9,6 +9,7 @@ import { dataPath, dataRel } from './layout.mjs';
 import { resolveBrain } from './config.mjs';
 import { PERSONA_REPO_RE, PERSONA_PREFIX } from './persona-name.mjs';
 import { forkOf, excludeLocal } from './fork.mjs';
+import { parseFrontmatter } from './frontmatter.mjs';
 
 export const GENERATED_MARKER = '.workflow-generated.json';
 export const PROJECT_SKILLS_DIR = path.join('.claude', 'skills');
@@ -20,6 +21,23 @@ const SYNC_LOCK = '.workflow-sync.lock';
 // holds open (Windows) must not keep the lock from being released.
 const SYNC_STAGE = '.workflow-sync';
 const SYNC_WAIT = { waitMs: 10_000, staleMs: 120_000, sleepMs: 20 };
+
+/**
+ * A part of a skill system (operator 2026-12-03): a skill with `part_of: <root>` in its frontmatter is not a skill of
+ * its own for the harness. Its folder is deployed under the same name (scripts and paths stay), but its guide is the
+ * file PART_GUIDE, not SKILL.md: the harness lists and loads only the root, whose text names the part and the file.
+ * Measured on the 18 skills of one shop system: the listing held 4 881 chars of 17 descriptions the root repeats, and
+ * in 14 of 26 sessions a part was entered without the common rules of the root. Hidden with the harness's own field
+ * (`disable-model-invocation`) a call of the part answers "ask the user ... do not replicate this skill's workflow by
+ * other means"; a folder without SKILL.md answers "Unknown skill" and the agent goes on through the root (9 of 9 trials).
+ */
+export const PART_GUIDE = 'PART.md';
+export const SKILL_GUIDE = 'SKILL.md';
+/** The root a skill folder names in `part_of`, or null. */
+export function skillPartOf(dir) {
+  const root = parseFrontmatter(readText(path.join(dir, SKILL_GUIDE), '')).data.part_of;
+  return root ? String(root).trim() || null : null;
+}
 
 /** Generated skills directory of a harness (relative to the project) and whether workflow skills are copied too. */
 export function harnessSkills(harness = 'claude-code') {
@@ -301,9 +319,13 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
   // Another project on a persona brain: paths into the brain repo's skills point to its prefixed copies (report-117ef1b9).
   const brainPrefix = prefix ? '' : brainRepoSkillPrefix(brainDir);
   const ownFiles = prefix ? new Map(own.map((s) => [s.name, new Set(skillFiles(s.dir))])) : null;
+  // A part is deployed as one only when its root is deployed too: else nobody would name its guide.
+  const rootNames = new Set(skills.map((s) => s.name));
+  const partOf = (s) => { const root = skillPartOf(s.dir); return root && root !== s.name && rootNames.has(root) ? root : null; };
   const items = skills.map((s) => ({
     name: s.deployed || s.name,
     src: s.dir,
+    part: partOf(s),
     rewrite: s.deployed ? (dest) => prefixSkillDir(dest, { projectDir, prefix, names: ownNames, self: s.name, files: ownFiles })
       : brainPrefix && own.includes(s) ? (dest) => rewriteSkillDir(dest, (text) => brainSkillPathText(text, { brainDir, prefix: brainPrefix, names: ownNames }))
         : null,
@@ -323,17 +345,19 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
     const stage = path.join(target, SYNC_STAGE, `${process.pid}-${Date.now()}`);
     for (const it of items) {
       const dest = path.join(target, it.name);
-      const sig = crypto.createHash('sha1').update(context).update(sourceSignature(it.src)).digest('hex');
-      if (before.sources?.[it.name] === sig && fs.existsSync(path.join(dest, 'SKILL.md'))) { sources[it.name] = sig; continue; }
+      const guide = it.part ? PART_GUIDE : SKILL_GUIDE;
+      const sig = crypto.createHash('sha1').update(context).update(it.part ? `part of ${it.part}` : '').update(sourceSignature(it.src)).digest('hex');
+      if (before.sources?.[it.name] === sig && fs.existsSync(path.join(dest, guide))) { sources[it.name] = sig; continue; }
       // The new copy is built beside the deployed one and takes its place by a rename: the skill is there the whole time.
       const fresh = path.join(stage, 'new', it.name);
       const old = path.join(stage, 'old', it.name);
       copyDir(it.src, fresh);
       it.rewrite?.(fresh);
+      if (it.part) fs.renameSync(path.join(fresh, SKILL_GUIDE), path.join(fresh, PART_GUIDE));
       try {
         // A folder of this name the sync did not make (a hand-written project skill) is never moved away: the copy goes
         // over it, as before, and its other files stay.
-        if (fs.existsSync(dest) && !previous.includes(it.name)) copyDir(fresh, dest);
+        if (fs.existsSync(dest) && !previous.includes(it.name)) { copyDir(fresh, dest); if (it.part) fs.rmSync(path.join(dest, SKILL_GUIDE), { force: true }); }
         else {
           fs.mkdirSync(path.dirname(old), { recursive: true });
           if (fs.existsSync(dest)) rename(dest, old);
