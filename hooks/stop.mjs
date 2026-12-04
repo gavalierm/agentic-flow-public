@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
+import { removeSecretFiles } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs } from '../scripts/brain.mjs';
@@ -214,6 +215,12 @@ export async function run(input) {
     flush();
     queue();
     return { decision: 'block', reason: `${violation}\n${FINAL_REPLY}` };
+  }
+  // report-23589fde: the turn ends, so the secret files it got from request_secret go (T3 keeps them 24 h in clear text).
+  // A background command or agent of the thread may still read them: they stay until a Stop with none running.
+  if (before.secret_files?.length && !(before.wakers || []).some((w) => (w.kind !== 'scheduler' || w.tasks?.length) && Date.parse(w.until) > now)) {
+    removeSecretFiles(before.secret_files);
+    patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [] });
   }
   if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
   // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too; the reply

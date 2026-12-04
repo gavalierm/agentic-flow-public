@@ -5,6 +5,7 @@
 // a file it changed from a clean state is recorded, so restoring it later does not ask the operator. Otherwise no output.
 import { readHookInput, emitAndExit, isMain, contextOutput } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState, SCRATCH_DIR } from '../scripts/config.mjs';
+import { t3SecretFiles } from '../scripts/secrets.mjs';
 import { isInside } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
@@ -209,6 +210,9 @@ export async function run(input, now = Date.now()) {
       return { ...lifted, dialog_questions: [], ...answeredNow };
     });
   }
+  // report-23589fde: the files of request_secret hold the value in clear text; Stop removes them at the end of the turn.
+  const secretFiles = ctx.thread ? t3SecretFiles(input) : [];
+  if (secretFiles.length) updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...st, secret_files: [...new Set([...(st.secret_files || []), ...secretFiles])] }));
   // report-80357d47: the address of a published artifact outlives the context (scripts/artifacts.mjs).
   let published = null;
   if (!input.agent_id) { try { published = recordPublish(ctx, input, now); } catch { /* the record never fails the hook */ } }

@@ -13,7 +13,7 @@ import { parse, programIndex } from '../scripts/shell-parse.mjs';
 import { findRelatesTo } from '../scripts/find.mjs';
 import { SUBAGENT_ALLOWED, recordWaitingOperator, isMainTopic } from '../scripts/comms.mjs';
 import { knowledgeDirOf, knowledgeLabel } from '../scripts/repo-knowledge.mjs';
-import { findSecret, secretsDir } from '../scripts/secrets.mjs';
+import { findSecret, secretsDir, ownSecretFile, isT3SecretFile } from '../scripts/secrets.mjs';
 import { LAYOUT, dataPath, isWorkPath, workLabel, topicHome, topicWorkLabel, isSessionWorkPath, hasScratch } from '../scripts/layout.mjs';
 import { workDir, heldWorkDirs, printedWorkDir } from '../scripts/topic-files.mjs';
 
@@ -2231,6 +2231,9 @@ function pathChecks(input, ctx, cwd) {
     const skillsWrite = shellTargets.find((t) => isInside(ctx.projectDir, t) && ['/.claude/skills/', '/.agents/skills/'].some((d) => toPosix(t).includes(d)));
     if (skillsWrite) return permissionOutput('deny', `${toPosix(skillsWrite)}: .claude/skills/ in the project is generated from brain at session start; edit skills in brain via workflow:save (P-017)`);
     const created = createdByThread(ctx);
+    // report-23589fde: a secret file this thread got from request_secret is its own to remove (the state is read only for
+    // a path of that form).
+    const ownSecret = (t) => Boolean(ctx.thread) && isT3SecretFile(t) && ownSecretFile(readThreadState(ctx.brainDir, ctx.thread), t);
     const sudo = sudoDenied(ctx, cmd);
     if (sudo) return permissionOutput('deny', sudo);
     // A domain move writes outside the domain (mv of the domain, ~/.claude history and trust): the operator's step, confirmed
@@ -2240,7 +2243,8 @@ function pathChecks(input, ctx, cwd) {
     if (marker) return permissionOutput('deny', marker);
     if (boundaryActive(ctx)) {
       const writes = shellWriteTargets(cmd, cwd);
-      const outside = [...writes.filter((w) => w.sure).map((w) => w.path), ...edits, ...targets, ...modes].find((t) => !t.startsWith('/dev/') && !insideProject(ctx, t));
+      const outside = [...writes.filter((w) => w.sure).map((w) => w.path), ...edits, ...targets, ...modes].find((t) => !t.startsWith('/dev/') && !insideProject(ctx, t)
+        && !ownSecret(t));
       if (outside) return permissionOutput('deny', `command writes ${outsideReason(ctx, outside)}`);
       // An output option of a program the table does not know: maybe a write, so the operator decides (hooks review C3).
       const guess = writes.find((w) => !w.sure && !insideProject(ctx, w.path));
@@ -2252,7 +2256,7 @@ function pathChecks(input, ctx, cwd) {
     if (forced) return permissionOutput('deny', forced);
     const hookSkip = gitHookBypass(executedText(cmd));
     if (hookSkip) return needsConsent( `git with ${hookSkip} runs past the git hooks that guard brain and repos (brain pre-commit, repo checks); the operator confirms it (P-054)`);
-    const isCreated = (t) => created.has(t) || [...created].some((c) => isInside(c, t));
+    const isCreated = (t) => created.has(t) || ownSecret(t) || [...created].some((c) => isInside(c, t));
     // Appending (`>>`) loses nothing, rmdir removes only an empty directory (skarper 2026-11-10: `rm docs/firma/x.md && rmdir docs/firma docs` asked)
     // and the same file named twice is one file: none of them asks as an overwrite of many files.
     const overwritten = [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))];

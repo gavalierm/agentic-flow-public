@@ -1,6 +1,7 @@
 // Secret detection (P-018, P-052): a secret belongs to local/tajomstva/ (gitignored, never shared), not to scratch/,
 // tracked files or the rest of local/ (workflow state, logs and the outbox live there).
 import fs from 'node:fs';
+import path from 'node:path';
 import { dataPath } from './layout.mjs';
 
 /**
@@ -51,4 +52,38 @@ export function findSecret(text) {
 export function redactUrl(text) {
   return String(text ?? '').replace(/\b([a-z][a-z0-9+.-]*):\/\/([^\s/@'"]+)@/gi, (all, scheme, user) =>
     (user.includes(':') || /^https?$/i.test(scheme) ? `${scheme}://***@` : all));
+}
+
+/**
+ * A file T3 wrote for request_secret (delivery "file", `fields`, a pasted `value`): `<T3 state>/secrets/files/<32 hex>`,
+ * the value in clear text. T3 removes it only 24 h later (hourly sweep by mtime, T3 0.1.13), and the write boundary
+ * refused the agent's own rm (report-23589fde): the files a thread got are its own to remove, and Stop removes the rest.
+ */
+const T3_SECRET_FILE = /(?:[A-Za-z]:)?[\\/][^"'\n]*?[\\/]secrets[\\/]files[\\/][0-9a-f]{32}(?!\w)/g;
+export const isT3SecretFile = (file) => /[\\/]secrets[\\/]files[\\/][0-9a-f]{32}$/.test(String(file));
+
+/** Paths of the secret files in the answer of a request_secret call (PostToolUse input); the answer is JSON or text. */
+export function t3SecretFiles(input) {
+  if (!/(^|__)request_secret$/.test(String(input?.tool_name || ''))) return [];
+  const out = new Set();
+  const walk = (v) => {
+    if (v && typeof v === 'object') return Object.values(v).forEach(walk);
+    if (typeof v !== 'string') return;
+    let parsed = null;
+    try { parsed = JSON.parse(v); } catch { /* plain text */ }
+    if (parsed && typeof parsed === 'object') walk(parsed);
+    else for (const m of v.match(T3_SECRET_FILE) || []) out.add(path.resolve(m));
+  };
+  walk(input.tool_response);
+  return [...out];
+}
+
+/** The target is a secret file this thread got from request_secret (thread state `secret_files`). */
+export const ownSecretFile = (state, abs) => isT3SecretFile(abs) && (state?.secret_files || []).includes(path.resolve(abs));
+
+/** Removes the secret files a thread got; only a path of the T3 form is ever removed. Returns the number removed. */
+export function removeSecretFiles(files) {
+  let n = 0;
+  for (const f of (files || []).filter(isT3SecretFile)) { try { if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); n += 1; } } catch { /* T3 removes it after 24 h */ } }
+  return n;
 }
