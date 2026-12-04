@@ -1,7 +1,7 @@
 // keep: core
 // Spec 10.2 point 1, plan B4, O2: a next step in the handover closes the turn with the step and resume_at, so the mail
 // rings "continue from handover" also with the same step; workflow counts these continuation wakes in .tema.json from the
-// last progress of the topic (a commit of its branch or a task branch, a save of any type except the handover, a message
+// last progress of the topic (a commit of its branch or a task branch, a save of any type except the handover, a result, a changed step, a message
 // picked up, the operator's message in the thread). The wake that reaches topics.continue_max is the last: it marks every
 // item of Ďalší krok stuck and the next Stop closes the turn without a step. Wakes of a timer or the mail do not count.
 import { test } from 'node:test';
@@ -62,6 +62,11 @@ test('every kind of progress starts the count from zero and clears the stuck mar
   try {
     const stuckNow = () => { for (let i = 0; i < 3; i++) { wake(fx); stop(fx); } assert.deepEqual(turnOf(fx).stuck, ['krok A']); };
     stuckNow();
+    // a changed step does not clear a stuck mark: only the other kinds of progress do
+    const step = (text) => { assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--next', text]).status, 0); return fx.hook('stop.mjs', { stop_hook_active: false, last_assistant_message: `Pracujem.\n\n${END.replace('krok A', text)}`, raw: true }).json; };
+    assert.equal(step('krok B').decision, undefined);
+    assert.deepEqual(turnOf(fx).stuck, ['krok A']);
+    step('krok A');
     // a save of another type than the handover (PostToolUse of the main thread): Stop clears count and mark, the step goes on
     fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: `node ${PLUGIN_ROOT}/bin/save.mjs memory tool x --content y` }, tool_response: { stdout: 'saved' } });
     assert.equal(stop(fx).decision, undefined);
@@ -73,6 +78,19 @@ test('every kind of progress starts the count from zero and clears the stuck mar
     fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: `node ${PLUGIN_ROOT}/bin/save.mjs handover alpha --next "krok A"` }, tool_response: { stdout: 'saved' } });
     stop(fx);
     assert.equal((wake(fx), turnOf(fx).continues.n), 2);
+    // a changed Ďalší krok is progress (a project 2026-12-04: texts written to a shop through its API, no commit, marked stuck)
+    assert.equal(step('krok B').decision, undefined);
+    assert.equal(turnOf(fx).continues, null, 'the step moved');
+    step('krok A');
+    assert.equal((wake(fx), turnOf(fx).continues.n), 1);
+    // a result recorded after the count, also one the handover save took
+    const file = path.join(fx.brain, 'topics', 'alpha', 'topic.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), results: { 'vysledok.json': { via: 'handover', at: new Date(Date.now() + 1000).toISOString() } } }, null, 2) + '\n');
+    fx.git(fx.brain, 'commit', '-q', '--no-verify', '-am', 'result');
+    fx.git(fx.brain, 'push', '-q');
+    stop(fx);
+    assert.equal(turnOf(fx).continues, null, 'a result is progress');
+    assert.equal((wake(fx), turnOf(fx).continues.n), 1);
     // the operator's message in the thread
     fx.hook('user-prompt-submit.mjs', { prompt: 'pokračuj s krokom A' });
     stop(fx);

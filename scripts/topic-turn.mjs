@@ -129,15 +129,25 @@ export function branchHeads(ctx, topic) {
   return r.status === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).sort().join(';') : '';
 }
 
+/** The items of Ďalší krok as one key: the count of a continuation keeps it, a changed step is progress. */
+const stepKey = (topic) => (handoverNextStep(topic?.handover || '') || []).map((s) => String(s).trim()).join('\u0001');
+
 /**
  * Progress of the topic since the last counted continuation (10.2): a commit of its branch or a task branch (fingerprint),
- * or a progress event of this thread after the count (`progress_at`: a save of any type except the handover, a message
- * picked up, an operator prompt in the thread). False when nothing was counted.
+ * a progress event of this thread after the count (`progress_at`: a save of any type except the handover, a message
+ * picked up, an operator prompt in the thread), a result recorded after it (`results`, also one the handover save took),
+ * or a changed Ďalší krok while the topic is not stuck. A topic that works through an API of the domain commits nothing:
+ * two batches of texts written to a shop in three wakes counted as no progress and the topic was marked stuck (a project
+ * 2026-12-04). A handover saved with the same step stays no progress, and a stuck mark goes only by the other kinds.
+ * False when nothing was counted.
  */
 export function progressed(ctx, topic, state) {
   const c = topic?.turn?.continues;
   if (!c || typeof c !== 'object') return false;
-  if ((time(state?.progress_at) || 0) > (time(c.at) || 0)) return true;
+  const at = time(c.at) || 0;
+  if ((time(state?.progress_at) || 0) > at) return true;
+  if (Object.values(topic.results || {}).some((r) => (time(r?.at) || 0) > at)) return true;
+  if (typeof c.step === 'string' && !topic.turn.stuck?.length) { const now = stepKey(topic); if (now && now !== c.step) return true; }
   return branchHeads(ctx, topic) !== String(c.heads ?? '');
 }
 
@@ -162,7 +172,7 @@ export function countContinue(ctx, topics, state, { max = CONTINUE_MAX, now = Da
     const fresh = !c || progressed(ctx, t, state);
     const n = (fresh ? 0 : Number(c.n) || 0) + 1;
     const stuck = n >= max ? items : fresh ? null : t.turn?.stuck ?? null;
-    ops.push(fieldsOp(ctx.brainDir, t.id, { turn: { continues: { n, at: new Date(now).toISOString(), heads: branchHeads(ctx, t) }, stuck } }));
+    ops.push(fieldsOp(ctx.brainDir, t.id, { turn: { continues: { n, at: new Date(now).toISOString(), heads: branchHeads(ctx, t), step: stepKey(t) }, stuck } }));
     counts.push({ id: t.id, n, stuck: n >= max ? items : null });
   }
   return { ops, counts };
