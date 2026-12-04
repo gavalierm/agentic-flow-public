@@ -1946,7 +1946,7 @@ export function run(input) {
 
   // P-030: a recurring task collects data with a script and the agent only evaluates its output; a prompt that makes
   // the agent fetch and diff sources itself on every run is not repeatable (alice 2026-11-03: daily news report).
-  const recurring = /(^|__)schedule_task$/.test(tool) ? typeof toolInput.prompt === 'string' : tool === 'CronCreate' && toolInput.recurring !== false;
+  const recurring = /(^|__)schedule_task$/.test(tool) ? typeof toolInput.prompt === 'string' && toolInput.schedule?.type !== 'once' : tool === 'CronCreate' && toolInput.recurring !== false;
   if (recurring && !/[\w./~-]+\.(mjs|cjs|js|sh|py)\b/.test(String(toolInput.prompt || ''))) {
     return permissionOutput('deny', `a recurring task runs a script, not a prompt that does the work by hand: write the deterministic part (fetch, diff against saved state, write the result) as a script, keep it in a skill (save.mjs skill <name> --script <file>, P-030) and let the prompt run it by absolute path and evaluate its output; lasting results go to the topic (save.mjs result <file> --topic <id>), state to local/`);
   }

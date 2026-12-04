@@ -33,7 +33,7 @@ import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts, foldShown } from '../scripts/topic-turn.mjs';
-import { validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScanBytes, resumeAtFor } from '../scripts/waker.mjs';
+import { laterPromise, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScanBytes, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
 import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
@@ -69,6 +69,7 @@ const factsText = (facts, alarms) => [
   ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
 ].join('; ');
 export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts first (save.mjs handover --next / --questions / --tasks, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
+export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again with the same reply.`;
 export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
 
 // flow-public#85: a reply wrote a <task-notification> block (completed, exit 0) for a job still running and went on as if it
@@ -86,7 +87,7 @@ export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 const count = (items) => (Array.isArray(items) ? items.length : 0);
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false, fold = null }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false, fold = null, promise = null }) {
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   if (!reply.state) return NO_STATE_REASON;
@@ -110,6 +111,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   // to carry "Mám to prestaviť?"; the answer was ready after 41 s of a 97 s turn). Its items live in the thread; work needs a
   // topic (PreToolUse, `noTopicWork`), a question to the operator does not.
   } else if (facts.length && (said.questions !== saved.questions || said.tasks !== saved.tasks)) return COUNT_REASON(said, saved);
+  // Before the state: the schedule the agent sets now changes the facts to čakám.
+  if (promise) return PROMISE_REASON(promise);
   if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
   const asks = facts.some((f) => f.facts.questions > 0 && !isDiscussionMode(f.topic));
   // A turn that goes on with a next step needs no dialog: it would hold the continuation (the question stays in the reply).
@@ -205,7 +208,7 @@ export async function run(input) {
   const seen = !!qKey && before.questions_seen === qKey;
   const shown = foldShown(before, ctx.policy);
   const fold = foldFacts(shown, held);
-  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold }) : null;
+  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();

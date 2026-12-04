@@ -154,6 +154,11 @@ export function wakerFromTool(input, now = Date.now()) {
     if (ti.bindToCurrentThread === false) return null;
     const id = ti.scheduledTaskId || /"(?:scheduledTaskId|id)"\s*:\s*"([^"]+)"/.exec(respText)?.[1] || null;
     if (ti.enabled === false) return { kind: 'scheduler', id, remove: true, at };
+    // A task that runs once rings once: its waker ends at its time (2026-12-04: two `once` tasks stood as recurring, so the
+    // thread would wait forever after the last run). An update without a schedule leaves the stored waker as it is.
+    const runAt = ti.schedule?.type === 'once' ? Date.parse(ti.schedule.runAt) : NaN;
+    if (Number.isFinite(runAt)) return { kind: 'scheduler', id, at, until: new Date(runAt).toISOString() };
+    if (ti.scheduledTaskId && !ti.schedule && ti.enabled === undefined) return null;
     return { kind: 'scheduler', id, recurring: true, at };
   }
   if (/(^|__)delete_scheduled_task$/.test(tool)) return { kind: 'scheduler', id: ti.scheduledTaskId || ti.id || null, remove: true, at };
@@ -167,6 +172,29 @@ export function wakerFromTool(input, now = Date.now()) {
   if (/(^|__)delegate_task$/.test(tool) || ['ScheduleWakeup', 'Monitor'].includes(tool)) return bg('scheduler');
   // Mail sent here is no waker of this thread: the mail's wait for its answer rings (1e, `awaitingWaker`, P-072).
   return null;
+}
+
+/** Words of a time a day or more ahead: "o 2 až 3 týždne", "po týždni", "za 5 dní", "zajtra", "in 2 to 3 weeks", "next week". */
+const LATER_SPAN = /(?<![\p{L}\d])(?:(?:o|po|in|after|within)\s+(?:(?:\d+|jeden|jednom|dva|dve|dvoch|tri|troch|pár|niekoľko|a|one|two|three|a few)\s*(?:(?:až|to|-|–)\s*\d+\s*)?)?(?:dn[ií]|dňoch|deň|týžd\p{L}+|mesiac\p{L}*|days?|weeks?|months?)|za\s+\d+\s*(?:(?:až|-|–)\s*\d+\s*)?(?:dn[ií]|týžd\p{L}+|mesiac\p{L}*)|zajtra|pozajtra|tomorrow|(?:budúci|ďalší|next)\s+(?:týždeň|mesiac|week|month))(?![\p{L}])/iu;
+/** A check or a return in the first person, future: "skontrolujem", "overím", "vyhodnotím", "I will check". */
+const LATER_VERB = /(?<![\p{L}])(?:(?:s|pre)?kontrolujem|(?:pre)?over[ií]m|vyhodnot[ií]m|zhodnot[ií]m|porovn[aá]m|pozriem|(?:z|pre)meriam|vrátim sa|ozvem sa|pripomeniem|zopakujem|budem (?:sledovať|kontrolovať|merať|vyhodnocovať)|I(?:['’]ll| will| am going to|['’]m going to)\s+(?:re-?)?(?:check|verify|compare|evaluate|review|measure|report|follow up|come back|look|revisit|assess))(?![\p{L}])/iu;
+
+/**
+ * The sentence of a reply that promises a later step of the agent, a day or more ahead, or null (operator 2026-12-04: a
+ * report said "po 2 až 3 týždňoch porovnám" and the turn ended hotovo; nothing would have rung the thread, the operator had
+ * to order a schedule). Code blocks and quoted lines do not count. Words, not meaning: the Stop hook asks once per turn.
+ */
+export function laterPromise(text) {
+  const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]*>.*$/gm, ' ');
+  const hit = plain.split(/\n+|(?<=[.!?])\s+(?=[\p{Lu}„"])/u).find((s) => LATER_SPAN.test(s) && LATER_VERB.test(s));
+  return hit ? hit.replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+}
+
+/** Something rings this thread later on its own: a thread timer ahead or a harness schedule (recurring, or once and ahead).
+ * A background task is none: it ends within hours. */
+export function laterWaker(state, now = Date.now()) {
+  return threadTimers(state).some((t) => Date.parse(t.at) > now)
+    || (state?.wakers || []).some((w) => w.kind === 'scheduler' && (w.recurring || (!!w.id && Date.parse(w.until) > now)));
 }
 
 /** Every timer of the thread, earliest first. `timer` is the next one (the Stop hook sends its time as resume_at, the prompt
@@ -221,7 +249,7 @@ export function recordWaker(brainDir, thread, waker) {
   if (!brainDir || !thread || !waker) return;
   const now = Date.now();
   // A removed schedule drops its waker (by id; without an id every recurring one, the safe side).
-  const removed = (w) => waker.remove && w.recurring && (!waker.id || !w.id || w.id === waker.id);
+  const removed = (w) => waker.remove && (w.recurring ? !waker.id || !w.id || w.id === waker.id : !!w.id && w.id === waker.id);
   updateThreadState(brainDir, thread, (state) => {
     const keep = (state.wakers || []).filter((w) => !removed(w) && (w.recurring || (w.until && Date.parse(w.until) > now))).slice(-20);
     if (waker.ended) return { ...state, wakers: withoutFinished(keep, new Set(waker.ended)) };

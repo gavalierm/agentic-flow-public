@@ -9,7 +9,7 @@ import path from 'node:path';
 import { setup } from './helpers.mjs';
 import { closeCandidates, ringClose, closeStep } from '../scripts/auto-close.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
-import { threadTimers } from '../scripts/waker.mjs';
+import { threadTimers, recordWaker } from '../scripts/waker.mjs';
 import { dataPath } from '../scripts/layout.mjs';
 
 test('auto close: picks an idle topic that owes nothing or a settled thread, never work in progress; one ring per topic', () => {
@@ -43,6 +43,11 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     age('finished', 1);
     assert.deepEqual(ids(active), [], 'a topic changed a day ago waits');
     age('finished', 5);
+    const holder = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active })[0].thread;
+    recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', at: new Date().toISOString(), until: new Date(Date.now() + 14 * 86400000).toISOString() });
+    assert.deepEqual(ids(settled), [], 'a schedule that runs once later keeps the topics of its thread open');
+    recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', remove: true, at: new Date().toISOString() });
+    assert.deepEqual(ids(active), ['finished'], 'the deleted schedule is no waker');
 
     const [c] = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active });
     const sent = [];

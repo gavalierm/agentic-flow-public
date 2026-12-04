@@ -73,8 +73,11 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), threadStat
   for (const { t, idle } of topics) {
     if (out.length >= s.max) break;
     const thread = t.holder.thread;
-    const rung = readThreadState(brainDir, thread).auto_close?.[t.id];
+    const state = readThreadState(brainDir, thread);
+    const rung = state.auto_close?.[t.id];
     if (rung && now - Date.parse(rung) < s.retryMs) continue;
+    // A schedule that runs once later is work the thread still owes (2026-12-04: an evaluation set 2 weeks ahead).
+    if ((state.wakers || []).some((w) => w.kind === 'scheduler' && !w.recurring && w.id && Date.parse(w.until) > now)) continue;
     const owes = (handoverQuestions(t.handover) || []).length + (handoverTasks(t.handover) || []).length;
     const worked = (sectionItems(t.handover, '## Hotové') || []).length > 0;
     const idleHit = s.idleMs && !owes && worked && !isDiscussionMode(t) && idle >= s.idleMs;

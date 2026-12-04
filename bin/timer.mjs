@@ -34,6 +34,8 @@ try {
   if (!ctx.brainDir || !ctx.thread) fail('timer needs a brain and a stable thread id (thread <id> in the status line)');
   if (cmd === 'set') {
     const ms = parseDelay(args.in);
+    // A timer over the limit rang at 24 h, days early; days were refused without a way (2026-12-04).
+    if (ms > TIMER_MAX_MS || /^\s*[\d.]+\s*(d|w|dn|day|week|týž)/i.test(String(args.in))) fail(`a thread timer rings at most ${TIMER_MAX_MS / 3600_000} h ahead: for a later step use the harness schedule bound to this thread (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes)`);
     if (!ms) fail('usage: timer.mjs --in <30m|2h|90s|15> --then "<step>" [--until "<check>" --deadline <2h>] [--blind]');
     const then = str(args.then);
     if (!then) fail('--then "<step to do when the timer fires>" is required: the ring must say what to do');
@@ -55,7 +57,7 @@ try {
     const t = setTimer(ctx.brainDir, ctx.thread, { delayMs: ms, then, until: until || null, deadline });
     // The wake job timer-check runs the condition before the ring (no prompt to the thread while it does not hold).
     if (until) registerTimerThread(ctx);
-    const clamped = ms < TIMER_MIN_MS || ms > TIMER_MAX_MS ? ` (clamped to ${TIMER_MIN_MS / 60_000}m..${TIMER_MAX_MS / 3600_000}h)` : '';
+    const clamped = ms < TIMER_MIN_MS ? ` (raised to ${TIMER_MIN_MS / 60_000}m)` : '';
     const check = until ? `; code runs the check (exit 0 = met, at most ${UNTIL_TIMEOUT_MS / 1000} s) at each time without a turn and rings the step when it holds or at ${localTime(deadline)}` : '';
     const others = threadTimers(readThreadState(ctx.brainDir, ctx.thread)).filter((x) => x !== t && !(x.at === t.at && x.set_at === t.set_at)).length;
     out(`timer set: ${localTime(t.at)}${clamped}; then: ${t.then}${check}${others ? `; ${others} other timer(s) of this thread stay (timer.mjs show, timer.mjs cancel <n>)` : ''}. The wake module rings this thread then; end the turn with "**Stav:** čakám (na <what>)" (P-061)`);
