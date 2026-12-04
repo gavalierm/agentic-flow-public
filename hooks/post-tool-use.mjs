@@ -19,7 +19,7 @@ import { settleCall, settleShell, recordScratch, inWorkScratch } from '../script
 import { bashTargets, bashEdits } from './pre-tool-use.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
-import { recordPublish } from '../scripts/artifacts.mjs';
+import { recordPublish, loadsProposal } from '../scripts/artifacts.mjs';
 import { shownFile, tmpOwner, syncResults, savedLine } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
@@ -223,6 +223,8 @@ export async function run(input, now = Date.now()) {
   // Only a failure is logged; a command that passed marks progress and leaves no line (its sequences rang for no skill).
   if (entry?.kind === 'fail') bufferAppend(ctx.brainDir, input.session_id, entry);
   if (entry?.kind === 'cmd' && !input.agent_id && ctx.thread && progressCommand(input.tool_input?.command)) markProgress(ctx.brainDir, ctx.thread, now);
+  // report-66152bdc: the session that loaded the skill proposal shows its pages without the reminder (pre-tool-use).
+  if (!input.agent_id && ctx.brainDir && ctx.thread && input.session_id && input.hook_event_name !== 'PostToolUseFailure' && loadsProposal(input)) patchThreadState(ctx.brainDir, ctx.thread, { proposal_loaded: input.session_id });
   // P-061: a waker armed by this call (background task or agent, scheduler, mail) lets the turn end waiting.
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));
   const lines = [shown, readBudget(ctx, input), await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);

@@ -40,7 +40,7 @@ export function dataIndexWrite(absPaths) {
 import { heldTopics, listTopics, topicCopyPath,expectedImplementation, implementMarkers, IMPLEMENT_CLASSES } from '../scripts/topic.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { taskCopyPaths } from '../scripts/topic.mjs';
-import { republishDeny, newArtifactDeny } from '../scripts/artifacts.mjs';
+import { republishDeny, newArtifactDeny, proposalDeny } from '../scripts/artifacts.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
@@ -2009,6 +2009,15 @@ export function run(input) {
     const choice = topicChoice(ctx, input, tool, toolInput, cwd);
     // The context of the checks before (the decision line of P-031 is recorded as said by then) goes with the refusal.
     if (choice) return permissionOutput('deny', choice, out?.hookSpecificOutput?.additionalContext || null);
+    // report-66152bdc: a page for the operator is built by the skill proposal; a session that did not load it is told
+    // once. After the topic check: a thread without a topic takes one first.
+    if (ctx.brainDir && ctx.thread && (tool === 'Artifact' || /(^|__)html_preview$/.test(tool))) {
+      const unread = proposalDeny(input, readThreadState(ctx.brainDir, ctx.thread));
+      if (unread) {
+        patchThreadState(ctx.brainDir, ctx.thread, { proposal_asked: input.session_id });
+        return permissionOutput('deny', unread, out?.hookSpecificOutput?.additionalContext || null);
+      }
+    }
   }
   // P-001 bulk read of docs/principles/ is a hint, not a deny: the check reads the command text and cannot tell a
   // search over the directory from a mention of it, and a wrong deny stopped the work (operator 2026-11-08, hooks

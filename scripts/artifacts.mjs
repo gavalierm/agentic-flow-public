@@ -101,6 +101,23 @@ export function newArtifactDeny(ctx, input, asked = [], { askedAt = null, answer
   return own.length ? { file: p.file, reason: NEW_ARTIFACT_REASON(own) } : null;
 }
 
+export const PROPOSAL_REASON = 'a page shown to the operator follows the skill workflow:proposal (form, a topic has one report, the content of a report, charts) and this session has not loaded it: load it with the Skill tool, check the page against it and repeat this call. For a chart load also the harness skill dataviz when the skill list has it. The page already follows the skill: repeat this call (report-66152bdc: three reports of one hour broke rules of a skill the session never read)';
+
+/** The Skill call loaded the skill proposal (PostToolUse records the session in `proposal_loaded`). */
+export const loadsProposal = (input) => input?.tool_name === 'Skill' && /(^|:)proposal$/.test(String(input.tool_input?.skill || ''));
+
+/**
+ * PreToolUse: the first page a session shows (Artifact publish, html_preview) is refused once when the session did not
+ * load the skill proposal; a repeat passes. `state` holds `proposal_loaded` and `proposal_asked` (session ids). Returns
+ * the reason or null; the caller records `proposal_asked`.
+ */
+export function proposalDeny(input, state) {
+  const session = input?.session_id;
+  if (!session || input.agent_id) return null;
+  if (!pagePublish(input) && !/(^|__)html_preview$/.test(String(input.tool_name || ''))) return null;
+  return state?.proposal_loaded === session || state?.proposal_asked === session ? null : PROPOSAL_REASON;
+}
+
 /** SessionStart compact: the artifacts this thread's topic published, so the summary does not lose their addresses. */
 export function artifactsNote(ctx) {
   if (!ctx.brainDir || !ctx.thread) return null;
