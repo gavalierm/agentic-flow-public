@@ -1782,13 +1782,13 @@ export function run(input) {
   // report-80357d47: a recorded artifact path published without url would get a new address (scripts/artifacts.mjs).
   const republish = tool === 'Artifact' ? republishDeny(ctx, input) : null;
   if (republish) return permissionOutput('deny', republish);
-  // Operator 2026-11-18: a new page in a topic with pages asks first, once per path (new or overwrite; sure → repeat).
+  // Operator 2026-11-18 and 2026-12-04: a new page in a topic with pages is refused; it passes after a dialog with the operator.
   if (tool === 'Artifact' && ctx.brainDir && ctx.thread) {
     const st = readThreadState(ctx.brainDir, ctx.thread);
     const asked = Array.isArray(st.new_artifact_asked) ? st.new_artifact_asked : [];
-    const fresh = newArtifactDeny(ctx, input, asked);
+    const fresh = newArtifactDeny(ctx, input, asked, { askedAt: st.new_artifact_at, answeredAt: st.dialog_answered_at });
     if (fresh) {
-      updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, new_artifact_asked: [...(Array.isArray(cur.new_artifact_asked) ? cur.new_artifact_asked : []), fresh.file].slice(-20) }));
+      updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, new_artifact_at: new Date().toISOString(), new_artifact_asked: [...new Set([...(Array.isArray(cur.new_artifact_asked) ? cur.new_artifact_asked : []), fresh.file])].slice(-20) }));
       return permissionOutput('deny', fresh.reason);
     }
   }

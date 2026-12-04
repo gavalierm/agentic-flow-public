@@ -1,6 +1,7 @@
 // ttl: 2026-12-18
 // Operator 2026-11-18: two nearly identical reports, and an artifact cannot be deleted from a T3 thread. A new page in a
-// topic that already has pages is refused once per path with those pages; a repeat, an update (url) or a first page passes.
+// topic that already has pages is refused with those pages; an update (url) or a first page passes. A repeat passes only
+// after a dialog with the operator (report-fc253fe0, 2026-12-04: "repeat when sure" gave 7 pages in one topic).
 import './tmp-scope.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,12 +22,15 @@ function brain(records) {
 const publish = (file, url) => ({ tool_name: 'Artifact', cwd: '/', tool_input: { file_path: file, ...(url ? { url } : {}) } });
 const old = { file: '/w/report-a.html', url: 'https://claude.ai/artifact/AAA', at: '2026-11-17T22:00:00Z' };
 
-test('a new page in a topic with a page is refused once and names the page; a repeat passes', () => {
+test('a new page in a topic with a page is refused and names the page; a repeat passes only after a dialog', () => {
   const ctx = { brainDir: brain([old]), thread };
   const res = newArtifactDeny(ctx, publish('/w/report-b.html'));
   assert.equal(res.file, '/w/report-b.html');
   assert.match(res.reason, /report-a\.html -> https:\/\/claude\.ai\/artifact\/AAA/);
-  assert.equal(newArtifactDeny(ctx, publish('/w/report-b.html'), [res.file]), null);
+  const at = '2026-12-04T09:00:00.000Z';
+  assert.ok(newArtifactDeny(ctx, publish('/w/report-b.html'), [res.file], { askedAt: at }), 'a repeat without a dialog');
+  assert.ok(newArtifactDeny(ctx, publish('/w/report-b.html'), [res.file], { askedAt: at, answeredAt: '2026-12-04T08:00:00.000Z' }), 'a dialog before the refusal is another question');
+  assert.equal(newArtifactDeny(ctx, publish('/w/report-b.html'), [res.file], { askedAt: at, answeredAt: '2026-12-04T09:01:00.000Z' }), null);
 });
 
 test('an update with url, the first page of a topic and an asset upload pass', () => {

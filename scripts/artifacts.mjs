@@ -82,17 +82,20 @@ export function republishDeny(ctx, input) {
   return url ? REPUBLISH_REASON(p.file, url) : null;
 }
 
-export const NEW_ARTIFACT_REASON = (own) => `a new artifact, and this topic already has ${own.length} published page(s): ${own.slice(-5).map((a) => `${toPosix(a.file)} -> ${a.url}`).join('; ')}. Same work or subject as one of them: publish with its url (overwrite it; read it first with action read if this context has not published it). Other work and you are sure: repeat this publish. Not sure: ask the operator in the dialog, new page or overwrite which one. An artifact cannot be deleted from a T3 thread, so a needless one stays (operator 2026-11-18: two nearly identical reports)`;
+export const NEW_ARTIFACT_REASON = (own) => `a new artifact, and this topic already has ${own.length} published page(s): ${own.slice(-5).map((a) => `${toPosix(a.file)} -> ${a.url}`).join('; ')}. A topic has one report (operator 2026-12-04: "dávaj to všetko do jedného"): add the new content as a section of a page of this topic (the one of the same subject, else the newest report): read it with action read, add the section, publish with its url. A separate page only by the operator's choice: if you think this work needs its own page, ask in the dialog (AskUserQuestion: a section in <which page>, or a new page) and repeat this publish after the answer "new page"; without a dialog after this refusal the repeat is refused again. An artifact cannot be deleted from a T3 thread, so a needless one stays (report-fc253fe0)`;
 
 /**
- * PreToolUse: the first publish of a new page (no url, path not recorded) in a topic that already has published pages is
- * refused once per path with those pages; a repeat of the same path passes (the agent is sure). Returns the reason or null.
- * `asked` is the list of paths already refused in this thread.
+ * PreToolUse: the publish of a new page (no url, path not recorded) in a topic that already has published pages is
+ * refused with those pages. A repeat of the same path passes only after a dialog with the operator that came after the
+ * refusal: "repeat when you are sure" let the agent call each report other work (report-fc253fe0: 7 pages in one topic,
+ * the operator: "už sa to stalo milión krát"). Returns the reason or null. `asked` is the list of paths refused in this
+ * thread, `askedAt` the time of the last refusal, `answeredAt` the time the operator last answered a dialog (ISO, `dialog_answered_at`).
  */
-export function newArtifactDeny(ctx, input, asked = []) {
+export function newArtifactDeny(ctx, input, asked = [], { askedAt = null, answeredAt = null } = {}) {
   if (!ctx.brainDir || !ctx.thread) return null;
   const p = pagePublish(input);
-  if (!p || p.url || asked.includes(p.file) || recordedUrl(ctx.brainDir, p.file)) return null;
+  if (!p || p.url || recordedUrl(ctx.brainDir, p.file)) return null;
+  if (asked.includes(p.file) && askedAt && answeredAt && String(answeredAt) > String(askedAt)) return null;
   const key = recordKey(ctx.brainDir, ctx.thread);
   const own = readArtifacts(ctx.brainDir).filter((a) => a.key === key && a.url && a.file !== p.file);
   return own.length ? { file: p.file, reason: NEW_ARTIFACT_REASON(own) } : null;
