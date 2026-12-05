@@ -279,14 +279,9 @@ function saveMemory(ctx) {
   const linksOnly = args.content === undefined && (args['relates-to'] !== undefined || args.unrelate !== undefined);
   if (args.content === undefined && !linksOnly) fail('--content required');
   const key = makeKey(type, name);
-  let origin = args.origin || 'operator';
-  if (!['operator', 'derived', 'observed'].includes(origin)) fail('origin must be operator | derived | observed (P-009)');
-  let sources = asList(args.sources);
-  if (!linksOnly && origin === 'derived' && !sources.length) fail('derived record needs --sources f1,f2 (P-009)');
-  // An operator record is what the operator said: it has no source to check, and --sources was dropped silently (D-0036).
-  if (!linksOnly && origin === 'operator' && sources.length) fail('--sources belong to a derived or observed record (what it was derived from or checked against); an operator record has none (D-0036)');
+  if (args.origin !== undefined && !['operator', 'derived', 'observed'].includes(args.origin)) fail('origin must be operator | derived | observed (P-009)');
   const repo = repoTarget(ctx);
-  if (!repo) brainGuard(ctx, key, [...asList(args['relates-to']), ...sources]);
+  if (!repo) brainGuard(ctx, key, [...asList(args['relates-to']), ...asList(args.sources)]);
   const matches = find(ctx.brainDir, key, ctx.domain).filter((m) => m.kind === 'memory');
   const byAlias = matches.length ? matches : find(ctx.brainDir, name, ctx.domain).filter((m) => m.kind === 'memory' && m.key.startsWith(type + '-'));
   const elsewhere = otherHome(ctx, byAlias, repo);
@@ -316,6 +311,13 @@ function saveMemory(ctx) {
       fail(`similar key exists (P-031): ${similar.map((s) => `${s.key} (${s.path})`).join(', ')}\nchoose explicitly: reuse the existing name, or pass --new to create ${key}`);
     }
   }
+  // A rewrite without --origin keeps the origin of the record, and without --sources its sources: the default 'operator'
+  // turned an observed record into an operator one and dropped its sources without a word (report-b1cf6b3c).
+  const origin = args.origin || existing?.data.origin || 'operator';
+  let sources = args.sources !== undefined || origin === 'operator' ? asList(args.sources) : asList(existing?.data.sources);
+  if (!linksOnly && origin === 'derived' && !sources.length) fail('derived record needs --sources f1,f2 (P-009)');
+  // An operator record is what the operator said: it has no source to check, and --sources was dropped silently (D-0036).
+  if (!linksOnly && origin === 'operator' && sources.length) fail('--sources belong to a derived or observed record (what it was derived from or checked against); an operator record has none (D-0036)');
   // An alias names one subject: it must not be the key, name or alias of another record in any store (D-0028). The
   // operator or environment record of the same key in another brain is the same subject kept per brain, no clash.
   const selfKey = existing?.data.key || key;
@@ -333,7 +335,6 @@ function saveMemory(ctx) {
   if (linksOnly) {
     if (!existing) fail(`${key} does not exist: --relates-to or --unrelate without --content changes the links of an existing record; give --content`);
     if (args.origin !== undefined || args.sources !== undefined || args.summary !== undefined || args.aliases !== undefined) fail('--relates-to or --unrelate without --content changes only the links: give --content to change origin, sources, summary or aliases');
-    origin = existing.data.origin || 'operator';
     sources = asList(existing.data.sources);
   }
   // A new link must resolve (D-0029); links the record already has are reported, and the agent drops them with --unrelate.
@@ -368,6 +369,7 @@ function saveMemory(ctx) {
   const notes = [
     oldBad.length ? `links of ${data.key} that resolve to nothing (drop or replace them: --unrelate x [--relates-to <key>]): ${oldBad.join('; ')}` : null,
     oldBadSources.length ? `sources of ${data.key} that do not last (replace them in --sources: a file in git, ${dataRel(ctx.projectDir, 'materialy')}/<topic>/, D-NNNN, P-NNN or a URL): ${oldBadSources.join('; ')}` : null,
+    existing && !linksOnly && args.origin === undefined && origin !== 'operator' ? `origin ${origin} kept${args.sources === undefined && sources.length ? ` with its sources (${sources.join(', ')})` : ''}; the content is now what the operator said: save it again with --origin operator` : null,
   ].filter(Boolean);
   const note = notes.length ? `note: ${notes.join('; ')}` : null;
   const hint = () => { if (!linksOnly) itemsHint(ctx, `${name} ${args.content}`); };

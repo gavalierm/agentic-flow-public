@@ -1,0 +1,1 @@
+save memory: a rewrite without --origin keeps the origin and the sources of the record (it made an observed record an operator one and dropped its sources)

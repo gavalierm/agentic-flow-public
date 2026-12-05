@@ -47,6 +47,14 @@ test('memory: fixed format with key/origin; same subject overwrites; similar key
     assert.ok(fx.exists('memory/service-posta.md'));
     assert.match(fx.read('memory/service-posta.md'), /fingerprint: [0-9a-f]{12}/);
     assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /^\[brain-script\] save memory service-posta/);
+    // report-b1cf6b3c: a rewrite without --origin keeps origin and sources; it made the record an operator one and dropped them.
+    r = fx.run('save.mjs', ['memory', 'service', 'Pošta', '--content', 'y']);
+    assert.equal(r.status, 0, r.out); assert.match(r.stdout, /origin derived kept with its sources \(README\.md\)/);
+    let kept = parseFrontmatter(fx.read('memory/service-posta.md'));
+    assert.equal(kept.data.origin, 'derived'); assert.deepEqual(kept.data.sources, ['README.md']); assert.equal(kept.body.trim(), 'y');
+    r = fx.run('save.mjs', ['memory', 'service', 'Pošta', '--content', 'z', '--origin', 'operator']);
+    kept = parseFrontmatter(fx.read('memory/service-posta.md'));
+    assert.equal(r.status, 0, r.out); assert.equal(kept.data.origin, 'operator'); assert.equal(kept.data.sources, undefined);
   } finally { fx.cleanup(); }
 });
 
