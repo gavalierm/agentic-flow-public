@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { laterPromise, laterWaker, wakerFromTool } from '../scripts/waker.mjs';
-import { violationOf, PROMISE_REASON } from '../hooks/stop.mjs';
+import { violationOf, PROMISE_REASON, finalRule, FINAL_REPLY, FINAL_TAIL, STATE_ONLY_REASON } from '../hooks/stop.mjs';
 
 test('laterPromise: a first-person check a day or more ahead; past, present and the operator\'s steps are none', () => {
   for (const s of [
@@ -41,4 +41,13 @@ test('Stop: the promise blocks once without a later waker; a schedule that runs 
   assert.equal(call({ type: 'fixed_time', timeOfDay: '06:00' }).recurring, true);
   assert.equal(call(undefined, { scheduledTaskId: 'scheduled-task:1', title: 'x' }), null, 'an update of other fields keeps the stored waker');
   assert.equal(laterWaker({ wakers: [{ kind: 'agent', at: new Date(now).toISOString(), until: new Date(now + 7200_000).toISOString(), tasks: ['a'] }] }, now), false, 'a background task is no later waker');
+});
+
+// Operator 2026-12-06: T3 0.1.14 shows the blocked reply, so the complete answer written again came twice.
+test('after a block: only the corrected end where T3 shows the blocked reply, else the complete answer', () => {
+  assert.equal(finalRule('x', '0.1.14'), FINAL_TAIL);
+  assert.equal(finalRule('x', '0.2.0'), FINAL_TAIL);
+  assert.equal(finalRule('x', '0.1.13'), FINAL_REPLY);
+  assert.equal(finalRule('x', null), FINAL_REPLY, 'no T3 version known');
+  assert.equal(finalRule(STATE_ONLY_REASON, '0.1.14'), FINAL_REPLY, 'the answer is in an earlier, folded message');
 });

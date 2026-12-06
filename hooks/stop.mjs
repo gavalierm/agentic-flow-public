@@ -31,6 +31,7 @@ import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine } from '../scripts/results.mjs';
 import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs';
+import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts, foldShown } from '../scripts/topic-turn.mjs';
@@ -43,9 +44,16 @@ import { startSweep } from '../scripts/auto-close.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
-// T3 shows the operator only the last message of a turn and folds the earlier ones under "Worked for …": a note written
+// T3 before 0.1.14 shows the operator only the last message of a turn and folds the earlier ones under "Worked for …": a note written
 // after a block hid the answer (operator 2026-11-03: "the payload I want is hidden, I get the operational message").
 export const FINAL_REPLY = 'The operator sees only your last message of this turn (earlier ones are folded away): end with the complete answer (the result, links, items for the operator; corrected where it changed) and its state line, never with only the state line. Never write about this hook, a timer, a waker or IDs (P-061)';
+// T3 0.1.14 shows the reply a Stop block refused as a final answer, and its own notice of the block under it. The complete
+// answer written again came to the operator twice (operator 2026-12-06: "prečo mi prišla správa 2×"; his order: after a
+// block only the corrected end). The rewrite saves few tokens (14 % of a block; 78 % is the context read again).
+export const T3_SHOWS_BLOCKED = '0.1.14';
+export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the corrected end (the items for the operator, the line with their counts, the state line). Never write about this hook, a timer, a waker or IDs (P-061)';
+/** What the agent writes after a block: the corrected end where T3 shows the blocked reply, else the complete answer. */
+export const finalRule = (violation, t3Version = t3ServerVersion()) => (violation !== STATE_ONLY_REASON && versionAtLeast(t3Version, T3_SHOWS_BLOCKED) ? FINAL_TAIL : FINAL_REPLY);
 // flow-public#37: after a block the reply was only its state line and the result stayed in an earlier, folded message.
 export const STATE_ONLY_REASON = 'the last message of this turn is only its skeleton (the state line): the answer stays in an earlier message the operator does not see; write the complete answer above the skeleton in this last message (spec 10.3 item 1, P-061, flow-public#37)';
 
@@ -70,7 +78,7 @@ const factsText = (facts, alarms) => [
   ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
 ].join('; ');
 export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts first (save.mjs handover --next / --questions / --tasks, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
-export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again with the same reply.`;
+export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again.`;
 export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
 
 // flow-public#85: a reply wrote a <task-notification> block (completed, exit 0) for a job still running and went on as if it
@@ -81,7 +89,7 @@ export const FAKE_NOTIFICATION_REASON = 'the reply contains a <task-notification
 
 // Report 2026-11-18: a final reply to the thread's own message waited unread at the end of the turn and the turn ended
 // "hotovo" on older data. The end is refused once while a reply waits in the inbox (read it, then end).
-export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unread: ${ids.join(', ')}; read it with comms receive --id <id> and use it in the result before you end the turn; then write the reply and its **Stav:** line again (P-042, P-061)`;
+export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unread: ${ids.join(', ')}; read it with comms receive --id <id> and use it in the result before you end the turn again (P-042, P-061)`;
 
 export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
@@ -219,7 +227,7 @@ export async function run(input) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
     queue();
-    return { decision: 'block', reason: `${violation}\n${FINAL_REPLY}` };
+    return { decision: 'block', reason: `${violation}\n${finalRule(violation)}` };
   }
   // report-23589fde: the turn ends, so the secret files it got from request_secret go (T3 keeps them 24 h in clear text).
   // A background command or agent of the thread may still read them: they stay until a Stop with none running.
