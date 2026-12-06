@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { closeCandidates, ringClose, closeStep } from '../scripts/auto-close.mjs';
+import { closeCandidates, ringClose, closeStep, ringText, closeTrigger } from '../scripts/auto-close.mjs';
+import { parsePrompt } from '../hooks/user-prompt-submit.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { threadTimers, recordWaker } from '../scripts/waker.mjs';
 import { dataPath } from '../scripts/layout.mjs';
@@ -54,8 +55,14 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     const sent = [];
     const ok = (cmd, args) => { sent.push([cmd, ...args]); return { status: 0, stdout: '', stderr: '' }; };
     assert.equal(ringClose(ctx, c, { run: ok }).rung, true);
-    assert.deepEqual(sent[0].slice(-2), [c.thread, ctx.policy.prompt.continue_template], 'the ring is the continuation text, the step is in the timer');
-    assert.ok(threadTimers(readThreadState(ctx.brainDir, c.thread)).some((t) => t.then === closeStep(c)), 'the holder thread has the timer with the step');
+    // Operator 2026-12-06 ("who woke the thread and why"): the ring names the topic and the cause; the hook must still read it
+    // as a continuation, else the timer never fires and the topic stays open.
+    assert.deepEqual(sent[0].slice(-2), [c.thread, ringText(ctx.policy, c)], 'the ring names the topic and the cause, the step is in the timer');
+    assert.ok(sent[0].at(-1).includes(c.topic) && sent[0].at(-1).includes(c.why));
+    assert.equal(parsePrompt(sent[0].at(-1), ctx.policy)?.kind, 'continue', 'the prompt hook reads the ring as a continuation');
+    const armed = threadTimers(readThreadState(ctx.brainDir, c.thread)).find((t) => t.then === closeStep(c));
+    assert.ok(armed, 'the holder thread has the timer with the step');
+    assert.equal(closeTrigger(armed), 'idle', 'the timer marks its turn as an auto close');
     assert.ok(closeStep(c).length <= 300, 'a timer keeps 300 characters');
     assert.equal(ringClose(ctx, c, { run: ok }).rung, false, 'a second sweep does not ring again');
     assert.deepEqual(ids(active), [], 'a rung topic is not picked again before retry_days');

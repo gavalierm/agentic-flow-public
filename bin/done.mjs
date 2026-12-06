@@ -33,7 +33,7 @@ import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.
 import { closedTopicsPlan, archiveClosed, formatClosedPlan } from '../scripts/archive-closed.mjs';
 import { recordNames, existingNames } from '../scripts/logs.mjs';
 import { rejectedProposal } from '../scripts/find.mjs';
-import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree } from '../scripts/topic.mjs';
+import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, topicHome, topicWorkLabel, hasData } from '../scripts/layout.mjs';
 import { closeTopicInMail } from '../scripts/comms.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
@@ -92,7 +92,7 @@ function guardThread(ctx) {
 // ends the provider stream at once and the turn fails (flow-public#6, seen on Windows and Linux).
 // A thread that goes on with another topic (a finished topic replaced in place, operator 2026-12-06) needs no new session.
 const nextSession = (ctx) => (heldTopics(ctx.brainDir, ctx.thread).length ? '' : ' Start a new session for the next topic (P-026).');
-const SETTLE_THREAD = 'thread: as the last step of this turn settle this thread (tool t3_thread_organize, action settle, no threadId); do not archive it, archiving the own thread fails the running turn (P-036)';
+const SETTLE_THREAD = `thread: as the last step of this turn settle this thread (${SETTLE_OWN_HOW}); do not archive it, archiving the own thread fails the running turn (P-036)`;
 
 function doneUnit(ctx, id) {
   if (!id && !args.verified && !args.procedures && !args.derivations) {

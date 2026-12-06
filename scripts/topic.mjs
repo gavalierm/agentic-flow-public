@@ -1128,6 +1128,9 @@ export function isDiscussionMode(topic) {
   return topic?.mode === 'discussion';
 }
 
+/** How a thread settles itself in T3 (done --topic, the auto close turn). */
+export const SETTLE_OWN_HOW = 'tool t3_thread_organize, action settle, no threadId';
+
 // When the work of a topic ended, in one place: the auto close (scripts/auto-close.mjs) and the replace of a finished
 // topic in its thread (createTopic) read the same facts.
 /** No work goes on in the topic: not main, not paused, no next step in its handover. */

@@ -21,6 +21,7 @@ import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
+import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, foldDefault, foldShown as foldShownOf, FOLD_ON_LINE, FOLD_OFF_LINE, FOLD_SHOW_LINE } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
@@ -142,7 +143,8 @@ export function parsePrompt(prompt, policy) {
   m = exact(cfg.recipient_closed_template, `\\s+${ID}`);
   if (m) return { kind: 'recipient-closed', id: m[1] };
   if (exact(cfg.keepalive_template, '')) return { kind: 'keepalive' };
-  if (exact(cfg.continue_template, '')) return { kind: 'continue' };
+  // The ring of an auto close (scripts/auto-close.mjs ringText) is a continuation: its step is in the timer.
+  if (exact(cfg.continue_template, '') || exact(cfg.auto_close_template, `\\s+${TOPIC}:\\s+[^\\n]{1,120}`)) return { kind: 'continue' };
   const low = p.toLowerCase();
   // A bare nudge („up“, „?“, „check“) is the operator waking the thread to work, not asking for a report.
   if ((cfg.nudge_prompts || []).some((n) => low === String(n).toLowerCase())) return { kind: 'nudge' };
@@ -314,7 +316,7 @@ export async function run(input) {
   const startedAt = new Date().toISOString();
   // turn_opened_at: the record of this turn in the mail is not known yet; the Stop hook then closes the open turn without it
   // (with the time of the turn before, the mail refused the close and the turn stayed open).
-  const turnKeys = { turn_started_at: startedAt, turn_source: turnSource, turn_supervisor: false, turn_intent: null, topic_gate: null, turn_protocol_only: false, turn_opened_at: null };
+  const turnKeys = { turn_started_at: startedAt, turn_source: turnSource, turn_supervisor: false, turn_intent: null, topic_gate: null, turn_protocol_only: false, turn_opened_at: null, turn_auto_close: null };
   if (prior) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...turnKeys }));
   // D-0015, D-0022: a discussion with the operator (the operator started this turn) gets no steer/assist lines; a blocker
   // passes. The mail learns it with the turn record and holds back those rings.
@@ -448,6 +450,9 @@ export async function run(input) {
     }
   }
   if (paused && !snoozeEnded && !BELLS.includes(kind)) extras.push(`topic ${paused.id} is paused${paused.paused_until ? ` until ${paused.paused_until}` : ''}: work the operator gives on it starts with topic.mjs resume ${paused.id}`);
+  // The timer of an auto close marks its turn: no dialog (PreToolUse, Stop) and its rules after the step of the timer.
+  const autoClose = kind === 'continue' && !rearmed ? [timer, ...alsoDue].map(closeTrigger).find(Boolean) || null : null;
+  if (autoClose) extras.unshift(closeTurnLine(autoClose));
   if (snoozeEnded) extras.unshift(`pause of topic ${paused.id} ended: run topic.mjs resume ${paused.id}, then continue from handover (P-026)`);
   else if (kind === 'continue' && timer) extras.unshift(`${untilLine || `timer fired (set ${localTime(timer.set_at)}): ${timer.then}; do it now, the work never stops (P-061)`}${alsoDue.map((t) => `; timer also fired (set ${localTime(t.set_at)}): ${t.then}`).join('')}`);
   else if (stuck.length) { /* the stuck line leads the turn */ }
@@ -583,7 +588,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), ...(fold || bellShown ? { items_fold: foldShown, items_fold_bell: null } : {}), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), ...(fold || bellShown ? { items_fold: foldShown, items_fold_bell: null } : {}), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).

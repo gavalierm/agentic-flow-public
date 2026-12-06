@@ -153,7 +153,7 @@ export function foldReplyOk(reply, fold) {
 }
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false, fold = null, promise = null }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, fold = null, promise = null }) {
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   if (!reply.state) return NO_STATE_REASON;
@@ -183,7 +183,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   const goesOn = facts.some((f) => (f.facts.next || []).length > 0);
   // Questions the operator already saw (their turn showed them, or a dialog asked them) are not asked again in a turn of a
   // bell: the dialog came without context and the operator took it for a new task from mail (a project 2026-11-19).
-  if (turnSource !== 'operator' && factsState === 'otázka' && asks && !dialog && !goesOn && !seen) return DIALOG_REASON;
+  // An auto close turn asks nothing: the flow started it, the questions stay in the reply (scripts/auto-close.mjs).
+  if (turnSource !== 'operator' && factsState === 'otázka' && asks && !dialog && !goesOn && !seen && !autoClose) return DIALOG_REASON;
   return null;
 }
 
@@ -280,7 +281,7 @@ export async function run(input) {
   const seen = !!qKey && before.questions_seen === qKey;
   const shown = foldShown(before, ctx.policy);
   const fold = foldFacts(shown, held);
-  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();

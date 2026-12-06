@@ -40,6 +40,7 @@ export function dataIndexWrite(absPaths) {
 import { heldTopics, listTopics, finishedHeld, topicCopyPath,expectedImplementation, implementMarkers, IMPLEMENT_CLASSES } from '../scripts/topic.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { taskCopyPaths } from '../scripts/topic.mjs';
+import { CLOSE_NO_ASK } from '../scripts/auto-close.mjs';
 import { republishDeny, newArtifactDeny, proposalDeny } from '../scripts/artifacts.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
 import { knownBrains } from '../scripts/update.mjs';
@@ -1804,6 +1805,7 @@ export function run(input) {
   // a text question was lost in the thread among the mail turns. The time is kept for the Stop hook (question asked this turn).
   if (tool === 'AskUserQuestion' && !input.agent_id && ctx.brainDir && ctx.thread) {
     const before = readThreadState(ctx.brainDir, ctx.thread);
+    if (before.turn_auto_close) return permissionOutput('deny', CLOSE_NO_ASK);
     const turnKey = before.turn_started_at || 'turn';
     // P-061 (flow-public#32): an open dialog covers the text of the turn, so a dialog about a long plan written as text was
     // answered blind ("I have not seen it yet"): a dialog that shows little of it is refused once per turn; a repeat passes.

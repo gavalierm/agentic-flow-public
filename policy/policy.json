@@ -219,6 +219,7 @@
     "recipient_closed_template": "recipient closed",
     "keepalive_template": "turn interrupted, continue from handover",
     "continue_template": "turn ended with a next step, continue from handover",
+    "auto_close_template": "flow: auto close of topic",
     "nudge_prompts": ["up", "?", "check", "ckeck"],
     "fold_default": true,
     "fold_words": ["foldni", "fold", "schovaj", "skry", "zbaľ", "zabaľ", "zviň", "zroluj", "collapse", "hide"],
