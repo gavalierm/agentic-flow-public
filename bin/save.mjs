@@ -45,7 +45,8 @@ import { lfBytes } from '../scripts/eol.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
-import { loadContext, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
+import { replyEndLine } from '../scripts/topic-turn.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { brainWrite, formatWriteResult, syncAndCheckHolder, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText } from '../scripts/brain.mjs';
@@ -1381,6 +1382,12 @@ function saveHandover(ctx) {
   // Skill proposal, Report výsledku: one work is one page; a state change goes into the published page, not only the handover.
   const stale = stalePages(ctx.brainDir, topic, lastHandover);
   if (stale.length) out(`published page${stale.length > 1 ? 's' : ''} ${stale.map((p) => `${p.name} (${p.url})`).join(', ')} not changed since the handover before this one: if the state it describes changed, update its work file and publish it again with its url (skill proposal, Report výsledku)`);
+  // The end of the reply by the facts now, before the agent writes it (scripts/topic-turn.mjs replyEndLine).
+  if (ctx.thread) {
+    const held = heldTopics(ctx.brainDir, ctx.thread);
+    const end = held.some((t) => t.id === topic) ? replyEndLine(readThreadState(ctx.brainDir, ctx.thread), held, ctx.policy, { isMain: isMainTopic }) : null;
+    if (end) out(end);
+  }
   for (const k of ['questions', 'tasks']) { const note = !args.file && typeof args[k] === 'string' ? splitNote(k, args[k]) : null; if (note) out(note); }
   if (merged?.kept.length) out(`kept from the current handover: ${merged.kept.join(', ')} (an option not given keeps its section; --<option> "" empties it)`);
   if (merged && merged.added !== null) out(`Hotové: ${merged.added} item(s) added after the current ones (--done adds; --done-replace rewrites Hotové; --done "" empties it)`);

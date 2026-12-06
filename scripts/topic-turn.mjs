@@ -7,11 +7,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { readThreadState, patchThreadState } from './config.mjs';
 import { handoverNextStep, handoverQuestions, handoverTasks } from './brain-checks.mjs';
-import { turnAlarms, turnFields } from './topic-state.mjs';
+import { turnAlarms, turnFields, summaryState, QUESTION } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
 import { threadTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
-import { FOLD_LINE } from './protocol.mjs';
+import { FOLD_LINE, QUESTIONS_MARK, TASKS_MARK } from './protocol.mjs';
 
 /**
  * Plan O2: the continuation goes to the mail with resume_at (end of the turn + this), so the mail rings it also with the same
@@ -111,6 +111,31 @@ export const foldTurnLine = (f) => (f && f.questions + f.tasks > 0
 export const FOLD_ON_LINE = 'the operator folds the items for the operator in this thread (until they ask to show them again): confirm it in one sentence';
 export const FOLD_SHOW_LINE = 'the operator asks to see the items for the operator: this reply carries every item of the handover in full under its heading; after it they are folded again';
 export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: from this reply on write the full blocks **Otázky na operátora:** and **Úlohy pre operátora:** again, no line with counts';
+
+/**
+ * The end of the reply the facts give now, one line `save handover` prints (operator 2026-12-06: Stop refuses a reply whose
+ * end does not match the facts and the agent writes it again; of 171 such turns of a week 120 saved the handover before
+ * the reply, so the facts were known there). The same facts as Stop without the mail: the state is named only where the
+ * mail cannot change it. `held`: the topics the thread holds, read after the write; `isMain` as in hooks/stop.mjs.
+ */
+export function replyEndLine(state, held, policy, { now = Date.now(), isMain = () => false } = {}) {
+  const alarms = threadAlarms(state, null, now);
+  const facts = held.map((t) => topicFacts(t, alarms, { turnEnd: now, now, itemsOnly: isMain(t) }));
+  if (!facts.length || facts.some((f) => f.questions === null || f.tasks === null)) return null;
+  const q = facts.reduce((n, f) => n + f.questions, 0);
+  const t = facts.reduce((n, f) => n + f.tasks, 0);
+  const fold = foldFacts(foldShown(state, policy), held);
+  const quoted = (items) => items.map((i) => `"${String(i).slice(0, 60)}"`).join(', ');
+  const block = (mark, items) => (items.length ? `${mark} with ${items.length} numbered item(s) in full (${quoted(items)})` : null);
+  const parts = fold
+    ? [block(QUESTIONS_MARK, fold.newQuestions), block(TASKS_MARK, fold.newTasks), q + t > 0 && fold.newQuestions.length + fold.newTasks.length < q + t ? `the line "${FOLD_LINE(t, q)}" for the items the operator saw (not repeated)` : null]
+    : [q ? `${QUESTIONS_MARK} with the ${q} item(s) of the handover` : null, t ? `${TASKS_MARK} with the ${t} item(s) of the handover` : null];
+  const waits = facts.some((f) => f.next.length) || alarms.timers.length || alarms.background.length;
+  const stateText = summaryState(facts) === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
+    : waits ? '"**Stav:** čakám (na <what>)" (a next step, a timer or a background task)'
+      : '"**Stav:** hotovo" (čakám only while an answer to your blocking message is awaited)';
+  return `the reply of this turn ends, by the facts now: ${[...parts.filter(Boolean), stateText].join('; then ')}; a later save, timer or background task of this turn changes it`;
+}
 
 /** The open questions of the held topics as one key: the operator saw them (their turn or a dialog) when it is unchanged. */
 export const questionsKey = (facts) => facts.flatMap((f) => (f.facts.questionItems || []).map((q) => `${f.topic.id}\u0000${String(q).trim()}`)).sort().join('\u0001');

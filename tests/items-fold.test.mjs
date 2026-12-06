@@ -52,7 +52,9 @@ test('the fold is the default: an item goes once in full, then the counts line s
 
     // Operator 2026-12-06: the reply after a block counts as seen when it has the form. It did not, so the next reply
     // (the line alone) was blocked again, turn after turn.
-    save('Prvá?; Druhá?; Tretia?');
+    // save handover names the end of the reply by the facts, so the agent writes it right the first time.
+    const saved = fx.run('save.mjs', ['handover', 'alpha', '--questions', 'Prvá?; Druhá?; Tretia?']);
+    assert.match(saved.stdout, /the reply of this turn ends, by the facts now: \*\*Otázky na operátora:\*\* with 1 numbered item\(s\) in full \("Tretia\?"\); then the line "Úlohy: \(1\), Otázky: \(3\)" .*; then "\*\*Stav:\*\* otázka"/);
     prompt('pokračuj');
     assert.match(stop('Audit.\n\nÚlohy: (1), Otázky: (3)\n\n**Stav:** otázka').reason, /"Tretia\?"/);
     fx.hook('stop.mjs', { stop_hook_active: true, last_assistant_message: 'Audit.\n\n**Otázky na operátora:**\n1. Tretia?\n\nÚlohy: (1), Otázky: (3)\n\n**Stav:** otázka', raw: true });
