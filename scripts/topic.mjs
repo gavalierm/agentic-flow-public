@@ -8,9 +8,9 @@ import { installPushHook, pushBranch } from './push-hook.mjs';
 import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, readWorkflowConfig, PERSONA_BRAIN } from './config.mjs';
 import { targetRepos } from './target.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
-import { bellContinuation } from './waker.mjs';
+import { bellContinuation, activeTimer } from './waker.mjs';
 import { brainWrite, brainSync, readHolder, currentBranch, withBrainLock, isHolderOf } from './brain.mjs';
-import { freeHandover, renderHandover, checkHandover, handoverNextStep, sectionItems } from './brain-checks.mjs';
+import { freeHandover, renderHandover, checkHandover, handoverNextStep, handoverQuestions, handoverTasks, sectionItems } from './brain-checks.mjs';
 import { turnFields } from './topic-state.mjs';
 import { pendingBuffers, flushBuffer } from './logs.mjs';
 import { readTopics } from './records.mjs';
@@ -231,6 +231,15 @@ export function newTopicAsked(ctx) {
   const st = readThreadState(ctx.brainDir, ctx.thread);
   return st.turn_source === 'operator' && NEW_TOPIC_ASK.test(String((st.operator_prompts || [])[0] || ''));
 }
+// Operator 2026-12-06: "čakal som, že vlákno sa premenuje hneď, téma sa ukončí hneď a pokračujem tam v téme, ktorú chcem;
+// nepotrebujem stále zatvárať vlákna a dávať settle". A thread whose one topic is finished (topicFinished) is reused: the
+// new topic is claimed here, the finished one is closed in the same turn and the thread is renamed without a dialog. The
+// reason for a new thread (2026-11-19: a concurrent topic fills the context of this thread) does not hold for a topic
+// that ended. The new topic is created first: done --topic of the only held topic would tell the thread to settle.
+export const replaceLines = (r, inT3 = !!process.env.T3CODE_THREAD_ID) => [
+  `replace: topic ${r.old} is finished (no next step, owes nothing), so this thread goes on with topic ${r.id} (operator 2026-12-06). Close ${r.old} now, before the work: skill workflow:done (done.mjs --topic --topic-id ${r.old} --verified "..." --knowledge "...", triage); the thread stays open, do not settle it`,
+  ...(inT3 ? [`thread title: rename this thread to "${r.title}" now (tool t3_thread_update, action rename, title "${r.title}"), without a dialog: the operator asked for it (2026-12-06)`] : []),
+];
 export const NEW_TOPIC_THREAD = (id) => `topic ${id}: the operator asked for a new topic, and that means a new thread (operator 2026-11-19: the other topic fills the context of this thread): topic.mjs create ${id} --subject "..." --class ... --title "..." --task "<the work discussed here and what belongs to it: decisions, files, open points>" --new-thread --requested-by operator; then give the operator the link and do not work on the topic here; only when the operator said to work on it in this thread: --here`;
 
 function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null }) {
@@ -246,7 +255,10 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   if (kind === 'code' && !explicitProject && isPersonaProject(ctx)) throw new Error(`code topic ${id} would be created in persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir> (or --project ${ctx.projectDir} if the persona repo itself is the code)`);
   guardThread(ctx, 'create', { allowWake: true, codeStart: newThread && !forThread });
   const asked = newTopicAsked(ctx);
-  if (asked && !forNewThread && !here && heldTopics(ctx.brainDir, ctx.thread).length) throw new Error(NEW_TOPIC_THREAD(id));
+  // The finished topic this thread replaces in place (replaceLines); not in a turn a message started (done --topic refuses there).
+  const claimHere = claim && !forNewThread;
+  const replaced = claimHere && ctx.thread && !isWakeTurn(ctx.brainDir, ctx.thread) ? finishedHeld(ctx.brainDir, ctx.thread) : null;
+  if (asked && !forNewThread && !here && !replaced && heldTopics(ctx.brainDir, ctx.thread).length) throw new Error(NEW_TOPIC_THREAD(id));
   if (asked && newThread && !forThread && !(task && String(task).trim())) throw new Error(`topic ${id}: the new thread gets the work discussed here: pass --task "<what was discussed and decided, the files, the open points>" (operator 2026-11-19)`);
   // P-074 (agent-alice/D-0092): during a freeze a code topic in a frozen repo (workflow, mail) runs only when the freeze
   // allows it (the work of the rebuild); the old version is not fixed, so the report or issue is rejected instead.
@@ -332,6 +344,11 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
     const pushFailed = sync.error && sync.error !== 'no remote origin';
     const comms = pushFailed ? { ok: false, reason: 'brain push failed: mail registration not done (repeat topic.mjs claim to register)', topic: id, skipped: false } : registerTopic(ctx, id, { takeover: !sync.error || sync.error === 'no remote origin' });
     out.claim = { ok: true, holder, pushed: !!sync.pushed, sha: res.sha, comms, ...(pushFailed ? { warning: `claim committed but not pushed (${sync.error})` } : {}) };
+    if (replaced) {
+      out.replace = { id, old: replaced.id, title: topicTitle(topic) };
+      // The rename to this title passes without a dialog (renameGate).
+      updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, title_replace: out.replace.title }));
+    }
     if (kind === 'code' && copy) out.copy = ensureCodeCopy(ctx, id);
   }
   return out;
@@ -1109,6 +1126,30 @@ function setTopicReposUnlocked(ctx, id, names, { main }) {
 /** The topic is in mode discussion (spec 10.6): only the field `mode` decides, never class or kind (hooks, save handover). */
 export function isDiscussionMode(topic) {
   return topic?.mode === 'discussion';
+}
+
+// When the work of a topic ended, in one place: the auto close (scripts/auto-close.mjs) and the replace of a finished
+// topic in its thread (createTopic) read the same facts.
+/** No work goes on in the topic: not main, not paused, no next step in its handover. */
+export const workEnded = (t) => !!t && !isMainTopic(t) && t.kind !== 'main' && t.state !== 'paused' && !(handoverNextStep(t.handover) || []).length;
+/** The handover owes nothing: no question, no task for the operator, a line in Hotové. Not a topic in mode discussion: it
+ * owes nothing by its nature and only the operator's word closes it (spec 10.6). */
+export const owesNothing = (t) => !((handoverQuestions(t.handover) || []).length + (handoverTasks(t.handover) || []).length) && (sectionItems(t.handover, '## Hotové') || []).length > 0 && !isDiscussionMode(t);
+/** A schedule of the holder thread that runs once later is work the thread still owes (2026-12-04: an evaluation set 2 weeks ahead). */
+export const laterRun = (state, now = Date.now()) => (state?.wakers || []).some((w) => w.kind === 'scheduler' && !w.recurring && w.id && Date.parse(w.until) > now);
+/**
+ * The topic is finished now (`state`: the state of its holder thread): its work ended, it owes nothing, and nothing of the
+ * thread still runs or rings for it (a timer ahead, a background task, a schedule that runs once; a recurring schedule is
+ * not work of one topic). The status line marks it "owes nothing" (scripts/boot.mjs).
+ */
+export function topicFinished(t, state, now = Date.now()) {
+  if (!workEnded(t) || !owesNothing(t)) return false;
+  return !activeTimer(state, now) && !(state?.wakers || []).some((w) => !w.recurring && Date.parse(w.until) > now);
+}
+/** The one finished work topic this thread holds, or null (more work topics: none of them is "the" topic of the thread). */
+export function finishedHeld(brainDir, thread, held = heldTopics(brainDir, thread), now = Date.now()) {
+  const work = (held || []).filter((t) => !isMainTopic(t));
+  return work.length === 1 && topicFinished(work[0], readThreadState(brainDir, thread), now) ? work[0] : null;
 }
 
 /** Refusal of a next step in a topic in mode discussion (spec 10.6: save handover --next, topic handoff --next). */

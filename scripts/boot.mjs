@@ -7,7 +7,7 @@ import { WORKFLOW_CONFIG, SCRATCH_DIR, readThreadState, updateThreadState } from
 import { assembleRules } from './rules.mjs';
 import { buildIndexes, shownIndexes, topicLine } from './index.mjs';
 import { recordAuthors, foreignAuthor } from './authors.mjs';
-import { heldTopics, mailboxTopics } from './topic.mjs';
+import { heldTopics, mailboxTopics, finishedHeld } from './topic.mjs';
 import { handoverAgeLine } from './compact.mjs';
 import { noMailConfigLine, maintainerMailLine, mailCount, formatMail, mailNoticeLine, registerTopic, commsConfigured, closeArchivedTopics, isMainTopic, noticesCount, discussionMail } from './comms.mjs';
 import { syncBrainSkills } from './skills-sync.mjs';
@@ -31,7 +31,10 @@ export const BOOT_MARKERS = ['## Pravidlá', '## Stav vlákna', '## Index pamät
  * operator, so waiting steer and assist are left out until it ends. `since`: the cursor of recent rows already shown.
  */
 export function statusInfo(ctx, { discussion = false, since = null, held = ctx.brainDir ? heldTopics(ctx.brainDir, ctx.thread) : [], counted = null } = {}) {
-  const topic = held.length ? `${held[0].id} (${held[0].state || 'working'}, mode ${held[0].holder?.mode || 'operator'})` : '- (none)';
+  // "owes nothing": the one work topic of the thread is finished (topicFinished), so a task off its subject replaces it
+  // here without a dialog (rule P-012, operator 2026-12-06).
+  const finished = ctx.brainDir && held.length ? finishedHeld(ctx.brainDir, ctx.thread, held) : null;
+  const topic = held.length ? `${held[0].id} (${held[0].state || 'working'}, mode ${held[0].holder?.mode || 'operator'}${finished?.id === held[0].id ? ', owes nothing' : ''})` : '- (none)';
   // Mailboxes as in comms list/receive: held topics and free-point topics (P-044). `counted`: the mail a hook already
   // asked for (promptMail asks it together with the turn record); `held`: the topics it read for that.
   counted ||= mailCount(ctx, ctx.brainDir ? mailboxTopics(ctx) : [], { since });
@@ -45,6 +48,7 @@ export function statusInfo(ctx, { discussion = false, since = null, held = ctx.b
   return {
     line: `thread ${thread} | topic ${topic} | ${formatMail(mail)}${notices ? ` | notices: ${notices} open (comms notices; decide only on operator instruction, P-046)` : ''}${issues ? ` | issues: ${issues} answer(s) on your reports not delivered by mail: run error.mjs watch now, it prints each one once (read it on GitHub, then error.mjs confirm|reopen <url>)` : ''}`,
     held,
+    finished,
     mail,
     notices,
   };

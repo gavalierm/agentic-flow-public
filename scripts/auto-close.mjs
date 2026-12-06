@@ -23,9 +23,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadContext, sameMachine, readThreadState, updateThreadState } from './config.mjs';
 import { readTopics } from './records.mjs';
-import { handoverNextStep, handoverQuestions, handoverTasks, sectionItems } from './brain-checks.mjs';
-import { dataPath, MAIN } from './layout.mjs';
-import { isDiscussionMode } from './topic.mjs';
+import { dataPath } from './layout.mjs';
+import { workEnded, owesNothing, laterRun } from './topic.mjs';
 import { t3ThreadState } from './thread-title.mjs';
 import { setTimer, clearTimer } from './waker.mjs';
 import { readJson, writeJson, parseArgs } from './util.mjs';
@@ -65,8 +64,7 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), threadStat
   const least = Math.min(s.idleMs || Infinity, s.settledMs || Infinity);
   const out = [];
   const topics = readTopics(brainDir)
-    .filter((t) => t.id !== MAIN && t.kind !== 'main' && t.state !== 'paused' && t.holder?.thread && sameMachine(t.holder.machine))
-    .filter((t) => !(handoverNextStep(t.handover) || []).length)
+    .filter((t) => t.holder?.thread && sameMachine(t.holder.machine) && workEnded(t))
     .map((t) => ({ t, idle: now - lastChange(brainDir, t.id) }))
     .filter((x) => x.idle >= least && x.idle < now)
     .sort((a, b) => b.idle - a.idle);
@@ -76,11 +74,8 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), threadStat
     const state = readThreadState(brainDir, thread);
     const rung = state.auto_close?.[t.id];
     if (rung && now - Date.parse(rung) < s.retryMs) continue;
-    // A schedule that runs once later is work the thread still owes (2026-12-04: an evaluation set 2 weeks ahead).
-    if ((state.wakers || []).some((w) => w.kind === 'scheduler' && !w.recurring && w.id && Date.parse(w.until) > now)) continue;
-    const owes = (handoverQuestions(t.handover) || []).length + (handoverTasks(t.handover) || []).length;
-    const worked = (sectionItems(t.handover, '## Hotové') || []).length > 0;
-    const idleHit = s.idleMs && !owes && worked && !isDiscussionMode(t) && idle >= s.idleMs;
+    if (laterRun(state, now)) continue;
+    const idleHit = s.idleMs && owesNothing(t) && idle >= s.idleMs;
     const st = threadState(thread);
     if (!st?.known || st.gone) continue;
     const settled = s.settledMs && st.settledAt ? now - Date.parse(st.settledAt) : 0;

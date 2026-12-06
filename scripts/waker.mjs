@@ -63,9 +63,12 @@ function taskIds(ti, resp, respText) {
 
 const FINAL_STATUS = /^(completed|failed|killed|stopped|cancell?ed|error|timeout|timed_out)$/i;
 const INTERIM = /waiting on its own background work|background work of its own still running|result below may be interim|will notify again/i;
+// A Monitor ends without a <status>: its stream ended or its time ran out. Its waker stood for 2 h and the turns ended
+// "čakám" with nothing running (a project 2026-12-06: three blocked "hotovo" in one hour after a 2 min watch).
+const MONITOR_END = /<summary>Monitor [^<]*" stream ended<\/summary>|<event>\[Monitor expired after /;
 
 /** Ids of the tasks whose end the harness notified in `text` (a prompt or the session transcript): a <task-notification>
- * with a final <status>. A notification comes as a prompt when the thread is idle, inside the running turn otherwise. */
+ * with a final <status>, or the end of a Monitor. A notification comes as a prompt when the thread is idle, inside the running turn otherwise. */
 export function finishedTasks(text) {
   const s = String(text || '');
   const out = new Set();
@@ -82,7 +85,7 @@ export function finishedTasks(text) {
     // id notifies again (a project 2026-11-18: the waker went, "continue from handover" rang three times in 2 min).
     // The last notification of an id decides.
     if (INTERIM.test(head)) out.delete(m[1]);
-    else if (status && FINAL_STATUS.test(status)) out.add(m[1]);
+    else if ((status && FINAL_STATUS.test(status)) || MONITOR_END.test(head)) out.add(m[1]);
   }
   return out;
 }

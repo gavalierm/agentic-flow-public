@@ -20,6 +20,17 @@ test('finishedTasks: a final status in the head counts also with a long result; 
   assert.deepEqual([...finishedTasks(JSON.stringify({ content: note('a4', 'completed', long) }))], ['a4']);
 });
 
+test('finishedTasks: a Monitor ends without a status (stream ended, time ran out); an event of a running one is no end', () => {
+  const mon = (id, summary, event) => `<task-notification>\n<task-id>${id}</task-id>\n<summary>${summary}</summary>\n<event>${event}</event>\n</task-notification>`;
+  const text = [
+    mon('m1', 'Monitor event: "Wait for Tor"', '[Monitor expired after 2m with no events delivered. Re-arm it if you still need the watch.]'),
+    mon('m2', 'Monitor "tests" stream ended', '# pass 3\nexit 0'),
+    mon('m3', 'Monitor event: "wait until the stream ended"', 'line of a running watch'),
+  ].join('\n');
+  assert.deepEqual([...finishedTasks(text)].sort(), ['m1', 'm2']);
+  assert.deepEqual([...finishedTasks(JSON.stringify({ content: text }))].sort(), ['m1', 'm2']);
+});
+
 test('finishedTasks: "completed" of an agent waiting on its own background work or resumed is interim; the last notification decides', () => {
   const interim = note('b1', 'completed', 'čakám').replace('Agent "x" finished', 'Agent "x" is waiting on its own background work')
     .replace('A task-notification fires each time this agent stops.', 'This agent stopped with background work of its own still running. It may resume on its own; the result below may be interim.');

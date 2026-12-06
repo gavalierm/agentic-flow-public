@@ -90,6 +90,8 @@ function guardThread(ctx) {
 
 // P-036: the closed thread leaves the active list. `settle` applies when the turn ends; `archive` of the own thread
 // ends the provider stream at once and the turn fails (flow-public#6, seen on Windows and Linux).
+// A thread that goes on with another topic (a finished topic replaced in place, operator 2026-12-06) needs no new session.
+const nextSession = (ctx) => (heldTopics(ctx.brainDir, ctx.thread).length ? '' : ' Start a new session for the next topic (P-026).');
 const SETTLE_THREAD = 'thread: as the last step of this turn settle this thread (tool t3_thread_organize, action settle, no threadId); do not archive it, archiving the own thread fails the running turn (P-036)';
 
 function doneUnit(ctx, id) {
@@ -449,7 +451,7 @@ function doneTopic(ctx, id) {
   out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
   out(merge.note);
-  out(`topic ${id} ${inPlace ? `closed (stays in ${archived}/ with state closed)` : 'closed and archived'}. Start a new session for the next topic (P-026).`);
+  out(`topic ${id} ${inPlace ? `closed (stays in ${archived}/ with state closed)` : 'closed and archived'}.${nextSession(ctx)}`);
   const scratch = scratchReminder(ctx.projectDir, unitStart(ctx, id, topic), id, ctx.brainDir);
   if (scratch) out(scratch);
   const cited = citedResults(ctx, id);
@@ -727,7 +729,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
   for (const line of triageDone) out(line);
   out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
-  out(`topic ${id} closed: ${base}/ removed in git (its history keeps it). Start a new session for the next topic (P-026).`);
+  out(`topic ${id} closed: ${base}/ removed in git (its history keeps it).${nextSession(ctx)}`);
   closedTail(ctx, id, holder);
 }
 

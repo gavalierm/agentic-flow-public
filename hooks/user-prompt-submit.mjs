@@ -492,7 +492,10 @@ export async function run(input) {
   const title = !BELLS.includes(kind) ? threadTitleSignal(ctx, info.held, state) : null;
   if (title?.line) extras.push(title.line);
   // Operator 2026-11-19: "založ novú tému" is a new thread that gets the work discussed here (topic.mjs refuses it in place).
-  if (turnSource === 'operator' && typeof input.prompt === 'string' && NEW_TOPIC_ASK.test(input.prompt)) extras.push('topic: the operator asks for a new topic: that is a new thread with the work discussed here handed over (topic.mjs create <id> ... --task "<what was discussed and decided, files, open points>" --new-thread --requested-by operator), not a topic claimed by this thread; give the link, do not work on it here');
+  // Operator 2026-12-06: not when the held topic is finished: the new topic replaces it in this thread (topic.mjs replaceLines).
+  if (turnSource === 'operator' && typeof input.prompt === 'string' && NEW_TOPIC_ASK.test(input.prompt)) extras.push(info.finished
+    ? `topic: the operator asks for a new topic and topic ${info.finished.id} of this thread is finished: create it here (topic.mjs create <id> ..., no --new-thread), the flow replaces ${info.finished.id} and names the close and the rename`
+    : 'topic: the operator asks for a new topic: that is a new thread with the work discussed here handed over (topic.mjs create <id> ... --task "<what was discussed and decided, files, open points>" --new-thread --requested-by operator), not a topic claimed by this thread; give the link, do not work on it here');
   // Timer spent when it fired; an operator prompt keeps it until Stop, which spends it when that turn ends without "čakám"
   // (12 of 59 timers were dropped by an operator prompt, audit 2026-11-11). No timer is bound to a message (P-072): the
   // mail's wait rings a message bell and moves to its next check itself (1e).
@@ -550,6 +553,10 @@ export async function run(input) {
     // flow-public#87: the topic's own task goes to the judge.
     startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
   }
+  // Operator 2026-12-06: the one topic of the thread is finished (status mark "owes nothing"): the next subject replaces it
+  // here. The judge is off (P-079) and the rule alone did not hold: a pilot turn worked on in the finished topic. One line,
+  // only in such a thread; "založ novú tému" has its own line above.
+  if (state && turnSource === 'operator' && kind === null && !foldCmd && info.finished && ownPlain(input.prompt) && !NEW_TOPIC_ASK.test(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
   // P-012 (operator 2026-11-17): an operator task in a thread that holds no topic at all (not the persona main thread): the
   // first step that starts work is refused until the thread holds a topic (PreToolUse, `topic_gate`); the thread takes a free
   // topic or makes one itself, without a dialog (operator 2026-11-30). Work needs a topic (operator 2026-11-17).

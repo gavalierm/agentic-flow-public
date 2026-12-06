@@ -31,7 +31,7 @@ import { loadContext, foreignProjectCwd, resolveDomain } from '../scripts/config
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTopic, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines } from '../scripts/topic.mjs';
+import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines } from '../scripts/topic.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
 import { topicLine } from '../scripts/index.mjs';
@@ -89,6 +89,7 @@ try {
     if (res.claim?.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
     if (res.copy) out(`code copy: ${res.copy.path} (branch ${res.copy.branch})`);
     if (res.write.unpushed) out(`unpushed: ${res.write.unpushed}`);
+    if (res.replace) for (const l of replaceLines(res.replace)) out(l);
     if (res.claim && !res.claim.ok) process.exit(1);
   } else if (cmd === 'thread') {
     if (!id) fail('usage: topic.mjs thread <id> --requested-by operator|supervisor [--task ".."] [--mode operator|auto] [--for-thread <id started by t3_thread_launch>]');

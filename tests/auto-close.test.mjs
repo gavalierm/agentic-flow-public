@@ -11,6 +11,7 @@ import { closeCandidates, ringClose, closeStep } from '../scripts/auto-close.mjs
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { threadTimers, recordWaker } from '../scripts/waker.mjs';
 import { dataPath } from '../scripts/layout.mjs';
+import { renameGate } from '../scripts/thread-title.mjs';
 
 test('auto close: picks an idle topic that owes nothing or a settled thread, never work in progress; one ring per topic', () => {
   const fx = setup({ layout: 2 });
@@ -63,5 +64,30 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     assert.equal(q.topic, 'asks');
     assert.equal(ringClose(ctx, q, { run: () => ({ status: 1, stderr: 'no running T3 Code server' }) }).rung, false);
     assert.ok(!threadTimers(readThreadState(ctx.brainDir, q.thread)).some((t) => t.then === closeStep(q)), 'a ring that failed leaves no timer');
+  } finally { fx.cleanup(); }
+});
+
+// Operator 2026-12-06: a thread whose one topic is finished is reused: the new topic replaces it here, the rename needs no
+// dialog. A wrong pick tells the agent to close a topic with work in it, so a topic with a next step is never replaced.
+test('topic create in a thread with one finished topic replaces it; a topic with a next step is never replaced', () => {
+  const fx = setup({ layout: 2 });
+  try {
+    const create = (id, ...more) => fx.run('topic.mjs', ['create', id, '--subject', `Predmet ${id}`, '--class', 'ops', ...more]);
+    assert.equal(create('old').status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 'old', '--task', 'Úloha', '--files', '', '--done', 'prvá časť', '--next', 'Dokončiť druhú časť']).status, 0);
+    const second = create('side');
+    assert.equal(second.status, 0);
+    assert.doesNotMatch(second.stdout, /replace:/, 'work in progress: the thread holds both, nothing is closed');
+    assert.equal(fx.run('topic.mjs', ['release', 'side']).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 'old', '--task', 'Úloha', '--files', '', '--done', 'hotová práca', '--next', '', '--questions', '']).status, 0);
+    const third = create('fresh', '--title', 'Nový názov');
+    assert.equal(third.status, 0);
+    assert.match(third.stdout, /replace: topic old is finished[^\n]*done\.mjs --topic --topic-id old/);
+    const ctx = loadContext({ project: fx.project });
+    const st = readThreadState(ctx.brainDir, fx.thread);
+    assert.equal(st.title_replace, 'Nový názov');
+    const call = { action: 'rename', title: 'Nový názov' };
+    assert.equal(renameGate('mcp__t3-code__t3_thread_update', call, [], [], st.title_replace), null, 'the rename to the title of the new topic needs no dialog');
+    assert.match(renameGate('mcp__t3-code__t3_thread_update', { ...call, title: 'Iný' }, [], [], st.title_replace), /never silent/);
   } finally { fx.cleanup(); }
 });

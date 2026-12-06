@@ -125,13 +125,16 @@ const RENAME_NO = /^\s*(?:nie|ne|no|nechaj|nechať|ponechaj|ponechať|zachovaj|k
  * dialogs of the turn ({ text: question + "\n" + answer }), `kept` every kept one (bypass.mjs keptLifts). A rename to a
  * title counts a kept yes that names the title: the turn may end between the answer and the call (a notice of a finished
  * worker starts a new one, a web project, 2026-11-23). regenerate_title names no title, so it needs the yes of this turn.
+ * `replaced`: the title of the topic that replaced a finished one in this thread (topic.mjs create, state `title_replace`):
+ * the rename of the own thread to it needs no dialog (operator 2026-12-06: "čakal som, že vlákno sa premenuje hneď").
  * Returns the reason of the refusal, or null.
  */
-export function renameGate(toolName, toolInput, lifts = [], kept = lifts) {
+export function renameGate(toolName, toolInput, lifts = [], kept = lifts, replaced = null) {
   if (!/(?:^|__)t3_thread_update$/.test(String(toolName || ''))) return null;
   const action = String(toolInput?.action || '');
   if (action !== 'rename' && action !== 'regenerate_title') return null;
   const title = String(toolInput?.title || '').trim();
+  if (action === 'rename' && replaced && title === replaced) return null;
   const ok = (action === 'rename' ? kept : lifts).some((l) => {
     const text = String(l?.text || '');
     const answer = text.slice(text.lastIndexOf('\n') + 1);
