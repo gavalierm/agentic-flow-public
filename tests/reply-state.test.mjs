@@ -176,10 +176,9 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Stav:** hotovo').decision, undefined);
     assert.match(stopRaw(fx, 'Hotové.\n\nHandover: alpha – nič\nStav: hotovo').reason, /old form of the protocol/);
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** hotovo').decision, undefined);
-    // a block item the handover does not hold is refused; saved in Otvorené otázky it passes (the operator started the turn)
+    // a block item the handover does not hold is written into Otvorené otázky by the hook (operator 2026-12-06: no save
+    // handover call before the reply), so it passes (the operator started the turn)
     const ask = 'Návrh je hotový.\n\n**Otázky na operátora:**\n1. Nasadiť variant A?\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** otázka';
-    assert.match(stopRaw(fx, ask).reason, /\*\*Otázky na operátora:\*\* has 1 item\(s\) and the section Otvorené otázky of the held topics 0/);
-    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--questions', 'Nasadiť variant A?']).status, 0);
     assert.equal(stopRaw(fx, ask).decision, undefined);
     const st = readState(fx.brain, 'a1');
     assert.ok(!st.timer && !(st.timers || []).length, 'otázka arms no timer (spec 10.2: otázka has no alarm)');

@@ -76,7 +76,7 @@ export function operatorItemsLine(topics) {
   const tasks = (t) => (t.tasks.length ? ` (${t.tasks.map((s) => `"${String(s).slice(0, 160)}"`).join(', ')})` : '');
   // Only with a task: a turn with questions alone keeps the short line (the line stays in the context of every operator turn).
   const own = open.some((t) => t.tasks.length) ? ` so does a task whose result you can read yourself (a device, a file, a service): compare it with what you read in this turn, read that state when your work reaches the system, and drop the task or its done part without the operator's report;` : '';
-  return `${open.map((t) => `the handover of topic ${t.id} holds ${t.questions} open question(s) and ${t.tasks.length} task(s) for the operator${tasks(t)}`).join(', ')}: an item this message answers, reports done, refuses or replaces by another way leaves the handover in this turn (save.mjs handover <topic> --questions "<the rest>" --tasks "<the rest>"; "" empties a section);${own} a task the operator refuses is not given again, do the work the way the message says (P-058)`;
+  return `${open.map((t) => `the handover of topic ${t.id} holds ${t.questions} open question(s) and ${t.tasks.length} task(s) for the operator${tasks(t)}`).join(', ')}: an item this message answers, reports done, refuses or replaces by another way leaves the handover in this turn (the handover block of the reply: questions: <the rest> / tasks: <the rest>; an empty value empties a section);${own} a task the operator refuses is not given again, do the work the way the message says (P-058)`;
 }
 
 /**
@@ -92,7 +92,7 @@ export function operatorItemsLine(topics) {
 export const foldDefault = (policy) => policy?.prompt?.fold_default !== false;
 /** The keys the operator saw in this thread (the fold is on), or null (off: only with `fold_default` false). */
 export const foldShown = (state, policy) => (Array.isArray(state?.items_fold) ? state.items_fold : foldDefault(policy) ? [] : null);
-const itemKey = (id, kind, text) => `${id}\u0000${kind}\u0000${String(text).trim()}`;
+export const itemKey = (id, kind, text) => `${id}\u0000${kind}\u0000${String(text).trim()}`;
 /** Keys of the items for the operator of the topics (questions `q`, tasks `t`). */
 export const itemKeys = (topics) => topics.flatMap((t) => [...(handoverQuestions(t.handover) || []).map((s) => itemKey(t.id, 'q', s)), ...(handoverTasks(t.handover) || []).map((s) => itemKey(t.id, 't', s))]);
 /** The fold of the thread over its topics: null when off, else the counts and the new items ({ questions, tasks, newQuestions, newTasks }). */

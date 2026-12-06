@@ -95,6 +95,48 @@ function handoverSection(before) {
   return { section: sec, start: i };
 }
 
+// The handover of a turn rides in the final reply as an HTML comment (operator 2026-12-06: one model call ends the turn,
+// not `save.mjs handover` and then the reply; T3 does not show the comment). The Stop hook writes it with the code of
+// `save.mjs handover` (scripts/handover-write.mjs) before it checks the reply against the facts:
+//   <!-- handover [<topic>]
+//   done: <a>; <b>
+//   next: <step>        (an empty value empties the section, "next:" alone = no next step)
+//   -->
+// Keys are the options of save.mjs handover. The topic may be left out while the thread holds one topic.
+export const HANDOVER_BLOCK_KEYS = ['task', 'done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
+export const HANDOVER_BLOCK_EXAMPLE = '<!-- handover <topic>\ndone: <a>; <b>\nnext: <step>\n-->';
+const HANDOVER_BLOCK = /<!--[ \t]*handover\b([\s\S]*?)-->/gi;
+const BLOCK_FIELD = /^([a-z][a-z-]*)[ \t]*:[ \t]*(.*)$/i;
+/** The handover blocks of a reply outside code (fences and inline): [{ topic, fields, errors, start, end }]. */
+export function handoverBlocks(text) {
+  if (typeof text !== 'string' || !text.includes('<!--')) return [];
+  // Fences masked with spaces of the same length, so the indexes stay those of the text.
+  const masked = text.replace(/```[\s\S]*?```|`[^`\n]*`/g, (f) => ' '.repeat(f.length));
+  const out = [];
+  for (const m of masked.matchAll(HANDOVER_BLOCK)) {
+    const lines = m[1].split('\n');
+    const head = /^[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t]|$)[ \t]*(.*)$/.exec(lines[0]);
+    const topic = head && !BLOCK_FIELD.test(lines[0].trim()) ? head[1] : null;
+    if (topic) lines[0] = head[2];
+    const fields = {};
+    const errors = [];
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      const f = BLOCK_FIELD.exec(line);
+      const key = f?.[1].toLowerCase();
+      if (!f) errors.push(`line "${line.slice(0, 80)}" is no "<key>: <value>"`);
+      else if (!HANDOVER_BLOCK_KEYS.includes(key)) errors.push(`unknown key "${f[1]}" (keys: ${HANDOVER_BLOCK_KEYS.join(', ')})`);
+      else if (key in fields) errors.push(`key "${key}" given twice`);
+      else fields[key] = f[2].trim();
+    }
+    if ('done' in fields && 'done-replace' in fields) errors.push('done adds to Hotové, done-replace rewrites it: give one of them');
+    if (!errors.length && !Object.keys(fields).length) errors.push('no key (done, next, ...)');
+    out.push({ topic, fields, errors, start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
 /**
  * The declared state of a reply ('hotovo' | 'otázka' | 'čakám') or null; `questions` and `tasks`, the items under
  * **Otázky na operátora:** and **Úlohy pre operátora:** (null without the heading); `operator`, all of them together
@@ -104,11 +146,14 @@ function handoverSection(before) {
  * what it waits for (`waitFor`, null when the line does not say it). Only `čakám` may carry text after the word. `handover`:
  * an old Handover section before the state line, else null (tolerated, never required); `onlyProtocol`: nothing but the
  * state line (and such a section, and the fold line) in the reply; `fold`: the counts of the fold line
- * `Úlohy: (N), Otázky: (N)`, or null.
+ * `Úlohy: (N), Otázky: (N)`, or null; `handoverBlocks`: the hidden handover blocks (handoverBlocks), read out of the text first.
  */
 export function parseReply(text) {
-  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, fold: null };
+  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, fold: null, handoverBlocks: [] };
   if (typeof text !== 'string' || !text.trim()) return out;
+  // The hidden handover blocks are no part of the answer: the skeleton is read without them.
+  out.handoverBlocks = handoverBlocks(text);
+  for (const b of [...out.handoverBlocks].reverse()) text = text.slice(0, b.start) + text.slice(b.end);
   const lines = text.replace(/\s+$/, '').split('\n');
   const last = lines[lines.length - 1].replace(/[*_`>]/g, '').trim();
   const m = /^stav\s*:\s*([^\s.(]+)\s*(.*?)\s*\.?$/i.exec(last);

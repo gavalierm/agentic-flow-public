@@ -5,7 +5,7 @@ Jednotkou paralelnej práce je téma (`workflow:topic`). Kódová téma pracuje 
 Tému drží jedno vlákno (zámok); `claim --force` iba na výslovný pokyn operátora. Pri `lock lost` na téme ďalej NEPRACUJ.
 
 ### P-011: Handover
-Téma má jeden handover so sekciami Zadanie, Hotové, Ďalší krok, Súbory, Otvorené otázky, Úlohy pre operátora (iba to, čo ďalšia session potrebuje), `save handover` po každej zmene stavu a pred `/clear`. Ďalší krok je iba krok vykonateľný bez odpovede; čo na odpoveď čaká, patrí do Otvorených otázok. Zmenu Zadania (operátor vo vlákne, pokyn supervisora) zapíš hneď s pôvodom. Pri prevzatí porovnaj „Hotové“ so súbormi a vetvami; pri rozchode sa spýtaj.
+Téma má jeden handover so sekciami Zadanie, Hotové, Ďalší krok, Súbory, Otvorené otázky, Úlohy pre operátora (iba čo treba ďalšej session), na konci ťahu v odpovedi `<!-- handover`, `next: krok` (voľby save), `-->`, pred `/clear` `save handover`. Ďalší krok je iba krok bez čakania na odpoveď; čo na ňu čaká, patrí do Otvorených otázok. Zmenu Zadania (operátor vo vlákne, pokyn supervisora) zapíš hneď s pôvodom. Pri prevzatí porovnaj Hotové so súbormi a vetvami; pri rozchode sa spýtaj.
 
 ### P-026: Pokračovanie
 Ďalší krok v handoveri NIE JE dôvod ukončiť ťah: urob ho, inak skonči podľa P-061 a workflow vlákno zobudí „continue from handover“. Po kompakcii je podkladom handover; novú session navrhni až po `done --topic`.

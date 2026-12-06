@@ -19,6 +19,10 @@
 // wait for an answer does not hold the continuation back (3.3.3). An interrupted turn has no Stop and writes nothing (10.5).
 // Picked mail without an answer (P-042, P-072) is one queued line, not a block.
 // The work files of the held topics are tidied (P-062, scripts/work-classes.mjs): helpers go, backups keep the first and last 3.
+// Before the checks the hook writes the handover the reply carries (operator 2026-12-06: one model call ends a turn): the
+// hidden block `<!-- handover … -->` (scripts/protocol.mjs) and, for the one held topic, the items of the blocks **Otázky na
+// operátora:** / **Úlohy pre operátora:** whose count differs from the handover (replyHandovers), with the code of save.mjs
+// handover (scripts/handover-write.mjs). The checks below then see the new handover.
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
@@ -30,11 +34,12 @@ import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OW
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine } from '../scripts/results.mjs';
-import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE } from '../scripts/protocol.mjs';
+import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE, HANDOVER_BLOCK_EXAMPLE } from '../scripts/protocol.mjs';
+import { handoverQuestions, handoverTasks } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
-import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, foldFacts, foldShown } from '../scripts/topic-turn.mjs';
+import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, itemKey, foldFacts, foldShown } from '../scripts/topic-turn.mjs';
 import { laterPromise, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScanBytes, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
@@ -57,7 +62,7 @@ export const finalRule = (violation, t3Version = t3ServerVersion()) => (violatio
 // flow-public#37: after a block the reply was only its state line and the result stayed in an earlier, folded message.
 export const STATE_ONLY_REASON = 'the last message of this turn is only its skeleton (the state line): the answer stays in an earlier message the operator does not see; write the complete answer above the skeleton in this last message (spec 10.3 item 1, P-061, flow-public#37)';
 
-const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (the blocks **Otázky na operátora:** and **Úlohy pre operátora:** are their content), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (save.mjs handover --next), a step that waits for the operator\'s answer is a question';
+const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (the blocks **Otázky na operátora:** and **Úlohy pre operátora:** are their content), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (next: in the handover block of the reply, `<!-- handover … -->`), a step that waits for the operator\'s answer is a question';
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold.
 const OLD_FORM_PARTS = {
@@ -69,17 +74,61 @@ export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor
 export const EMPTY_SECTION_REASON = (heading) => `the reply has the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
 export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
-export const COUNT_REASON = (said, saved) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky of the held topics ${saved.questions}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${saved.tasks}. The blocks are the content of these sections, so they survive a takeover and a new session: save the handover with the items (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") or write the blocks as saved; an item that is answered, done, refused or replaced by another way leaves both (spec 10.2, 10.3 item 1)`;
+export const COUNT_REASON = (said, saved) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky of the held topics ${saved.questions}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${saved.tasks}. The blocks are the content of these sections, so they survive a takeover and a new session: name the items in the handover block of the reply ("<!-- handover <topic>\\nquestions: <a>; <b>\\ntasks: <c>\\n-->") or write the blocks as saved; an item that is answered, done, refused or replaced by another way leaves both (spec 10.2, 10.3 item 1)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
 // Operator 2026-11-28: the fold of the items; the reply carries the counts, and in full only what the operator did not see.
-export const FOLD_REASON = (reply, said, fold) => `the items for the operator are folded in this thread (P-061: an item the operator saw is not repeated), and the reply does not match: before the state line it needs the line "${FOLD_LINE(fold.tasks, fold.questions)}" (the handover of the held topics holds ${fold.questions} question(s) and ${fold.tasks} task(s)) and no block of the items the operator already saw; in full, numbered under its heading, goes only an item they did not see yet: ${fold.newQuestions.length} under **Otázky na operátora:**${fold.newQuestions.length ? ` (${quoted(fold.newQuestions)})` : ''}, ${fold.newTasks.length} under **Úlohy pre operátora:**${fold.newTasks.length ? ` (${quoted(fold.newTasks)})` : ''}. The reply has ${reply.fold ? `the line "${FOLD_LINE(reply.fold.tasks, reply.fold.questions)}"` : 'no such line'} and blocks with ${said.questions} question(s) and ${said.tasks} task(s). An item you added or removed goes into the handover first (save.mjs handover <topic> --questions "<a>; <b>" --tasks "<c>") (P-061, spec 10.3 item 1)`;
+export const FOLD_REASON = (reply, said, fold) => `the items for the operator are folded in this thread (P-061: an item the operator saw is not repeated), and the reply does not match: before the state line it needs the line "${FOLD_LINE(fold.tasks, fold.questions)}" (the handover of the held topics holds ${fold.questions} question(s) and ${fold.tasks} task(s)) and no block of the items the operator already saw; in full, numbered under its heading, goes only an item they did not see yet: ${fold.newQuestions.length} under **Otázky na operátora:**${fold.newQuestions.length ? ` (${quoted(fold.newQuestions)})` : ''}, ${fold.newTasks.length} under **Úlohy pre operátora:**${fold.newTasks.length ? ` (${quoted(fold.newTasks)})` : ''}. The reply has ${reply.fold ? `the line "${FOLD_LINE(reply.fold.tasks, reply.fold.questions)}"` : 'no such line'} and blocks with ${said.questions} question(s) and ${said.tasks} task(s). An item you added or removed goes into the handover block of the reply ("<!-- handover <topic>\\nquestions: <a>; <b>\\ntasks: <c>\\n-->", the whole section) (P-061, spec 10.3 item 1)`;
 const factsText = (facts, alarms) => [
   ...facts.map(({ topic, facts: f }) => `topic ${topic.id}: ${f.next.length} next step(s), ${f.questions ?? 0} open question(s), ${f.tasks ?? 0} task(s) for the operator${f.alarms.length ? `, alarm ${f.alarms.map((a) => a.kind).join('+')}` : ''}`),
   ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
 ].join('; ');
-export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts first (save.mjs handover --next / --questions / --tasks, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
+export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts (next: / questions: / tasks: in the handover block of the reply, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
 export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again.`;
 export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
+
+export const HANDOVER_BLOCK_REASON = (lines) => `the handover of the reply was not written: ${lines.join('; ')}. Write the block again, corrected, in the end of the reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys are the options of save.mjs handover, the topic may be left out while the thread holds one) (P-011)`;
+
+const sameCount = (a, b) => a.length === b.length;
+/**
+ * What the final reply writes into the handovers (Map topic -> fields of save.mjs handover), or { error: [lines] }: its
+ * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** when their
+ * count differs from the handover (the blocks are the content of these sections, spec 10.3 item 1). Folded (`shown`, the
+ * item keys the operator saw): the seen items stay and the reply's items are added, only when the fold line counts them so.
+ */
+export function replyHandovers(reply, held, shown = null) {
+  const writes = new Map();
+  const errors = [];
+  const work = held.filter((t) => !isMainTopic(t));
+  const names = held.map((t) => t.id).join(', ');
+  for (const b of reply.handoverBlocks || []) {
+    if (b.errors.length) { errors.push(...b.errors.map((e) => `${b.topic ? `${b.topic}: ` : ''}${e}`)); continue; }
+    const id = b.topic || (held.length === 1 ? held[0].id : work.length === 1 ? work[0].id : null);
+    if (!id) { errors.push(held.length ? `the thread holds ${names}: name the topic ("<!-- handover <topic>")` : 'the thread holds no topic, so it has no handover'); continue; }
+    if (!held.some((t) => t.id === id)) { errors.push(`topic ${id} is not held by this thread (it holds ${names || 'none'})`); continue; }
+    const f = { ...b.fields };
+    if ('done-replace' in f) { f.done = f['done-replace']; f.replaceDone = true; delete f['done-replace']; }
+    writes.set(id, { ...(writes.get(id) || {}), ...f });
+  }
+  if (errors.length) return { error: errors };
+  if (held.length === 1 && reply.state) {
+    const t = held[0];
+    const f = { ...(writes.get(t.id) || {}) };
+    const seen = Array.isArray(shown) ? new Set(shown) : null;
+    for (const [k, read, kind] of [['questions', handoverQuestions, 'q'], ['tasks', handoverTasks, 't']]) {
+      if (f[k] !== undefined) continue;
+      const saved = (read(t.handover) || []).map((s) => String(s).trim());
+      const kept = seen ? saved.filter((s) => seen.has(itemKey(t.id, kind, s))) : [];
+      const said = reply[k] || [];
+      // The fold line counts the whole section; without it the reply holds every item (no seen item may stay).
+      const total = reply.fold ? reply.fold[k] : kept.length ? null : said.length;
+      if (total === null || kept.length + said.length !== total) continue;
+      const list = [...kept, ...said];
+      if (!sameCount(list, saved)) f[k] = list;
+    }
+    if (Object.keys(f).length) writes.set(t.id, f);
+  }
+  return { writes };
+}
 
 // flow-public#85: a reply wrote a <task-notification> block (completed, exit 0) for a job still running and went on as if it
 // had ended. Only the harness writes that block, so the reply that carries one is refused; a mention inside a code fence or
@@ -143,7 +192,7 @@ export async function run(input) {
   const msg = input.last_assistant_message;
   let held = [];
   if (ctx.thread && ctx.brainDir) { try { held = heldTopics(ctx.brainDir, ctx.thread); } catch { held = []; } }
-  const work = held.filter((t) => !isMainTopic(t));
+  let work = held.filter((t) => !isMainTopic(t));
   // `opened_at` of this turn's record (from the prompt hook) keeps a late Stop from closing a newer turn (P-043).
   const openedAt = ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread).turn_opened_at ?? null : null;
   // The prompt hook ends a turn that is only protocol without a model call and closes it again with the step and time this
@@ -207,6 +256,14 @@ export async function run(input) {
   const spent = !!before.timer && before.turn_source === 'operator' && !(before.turn_started_at && before.timer.set_at >= before.turn_started_at) && reply.state !== WAITING;
   const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, before.timer))) } : before;
   const now = Date.now();
+  // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
+  const carried = typeof msg === 'string' ? replyHandovers(reply, held, foldShown(before, ctx.policy)) : { writes: new Map() };
+  const writeErrors = carried.error || await writeReplyHandovers(ctx, carried.writes, signals);
+  if (writeErrors.length) {
+    if (!input.stop_hook_active) { flush(); queue(); return { decision: 'block', reason: `${HANDOVER_BLOCK_REASON(writeErrors)}\n${finalRule(HANDOVER_BLOCK_REASON)}` }; }
+    signals.push(`handover of the reply not written: ${writeErrors.join('; ').slice(0, 300)}`);
+  }
+  if (carried.writes?.size) { held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);
   // Topic main counts with its items for the operator (bob 2026-11-29: a main thread whose handover of main held 3 questions
   // got "this thread holds no topic" at every reply; save handover main takes --questions and --tasks). Its next step gives no
@@ -297,6 +354,23 @@ export async function run(input) {
   const cont = snapshotThisTurn(st) ? null : running.find((t) => t.state !== 'paused' && t.next && !stuckNow(ctx, t, st));
   await close(cont ? { next: cont.next, resumeAt: new Date(Date.now() + CONTINUE_RESUME_MS).toISOString() } : {});
   return {};
+}
+
+/** Writes each handover of `writes` (topic -> fields) as save.mjs handover does; the errors as lines, [] when all are written. */
+export async function writeReplyHandovers(ctx, writes, signals = []) {
+  if (!writes?.size) return [];
+  // Loaded only in a turn that writes: the write pulls in the stores and checks the hook does not need otherwise.
+  const { writeHandover } = await import('../scripts/handover-write.mjs');
+  const errors = [];
+  // Serial: each write commits and pushes the brain (one git index).
+  for (const [topic, fields] of writes) {
+    try {
+      const w = writeHandover(ctx, topic, { fields });
+      if (w.error) errors.push(`${topic}: ${w.error.split('\n').join('; ')}`);
+      else if (w.merged?.added) signals.push(`handover ${topic}: ${w.merged.added} item(s) added to Hotové`);
+    } catch (err) { errors.push(`${topic}: ${err.message.split('\n')[0]}`); }
+  }
+  return errors;
 }
 
 /**

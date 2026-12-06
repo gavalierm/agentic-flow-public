@@ -49,7 +49,7 @@ import { replyEndLine } from '../scripts/topic-turn.mjs';
 import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
-import { brainWrite, formatWriteResult, syncAndCheckHolder, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText } from '../scripts/brain.mjs';
+import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText } from '../scripts/brain.mjs';
 import { parseFrontmatter, serializeFrontmatter, asList } from '../scripts/frontmatter.mjs';
 import { makeKey, normalizeKey, hasDiacritics, isValidId, KEY_TYPES } from '../scripts/keys.mjs';
 import { find, findSimilar } from '../scripts/find.mjs';
@@ -60,10 +60,10 @@ import { recordAuthors, foreignAuthor } from '../scripts/authors.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
-import { mergeHandover, splitNote, checkHandover, handoverNextStep, withReports } from '../scripts/brain-checks.mjs';
-import { openReportLines, baseOf } from '../scripts/issue-watch.mjs';
+import { splitNote } from '../scripts/brain-checks.mjs';
+import { writeHandover, HANDOVER_FIELDS } from '../scripts/handover-write.mjs';
 import { removeNames } from '../scripts/logs.mjs';
-import { setTopicState, readTopic, topicRel, heldTopics, isDiscussionMode, DISCUSSION_NEXT_REFUSAL } from '../scripts/topic.mjs';
+import { readTopic, heldTopics } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, hasData, layoutRefusal, topicHome, topicWorkLabel } from '../scripts/layout.mjs';
 import { hasTypeTriage, targetRepoDir, mainTargetRepo, contentWrite, contentWhere } from '../scripts/target.mjs';
 import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, resultAddOp, recordBigFileOp } from '../scripts/materialy.mjs';
@@ -1335,7 +1335,6 @@ function sourceLines(file, base, abs) {
   return hits.map((s) => `${toPosixPath(file)}:${Math.max(1, lines.findIndex((l) => l.includes(s)) + 1)}`);
 }
 
-const HANDOVER_FIELDS = ['task', 'done', 'next', 'files', 'questions', 'tasks'];
 const HANDOVER_OPTIONS = [...HANDOVER_FIELDS, 'done-replace', 'file', 'project', 'repo'];
 
 function saveHandover(ctx) {
@@ -1353,29 +1352,11 @@ function saveHandover(ctx) {
   if (typeof args['done-replace'] === 'string' && typeof args.done === 'string') fail('save.mjs handover: --done adds to Hotové, --done-replace rewrites it; give one of them; nothing written, the current handover stays');
   if (typeof args['done-replace'] === 'string') { args.done = args['done-replace']; args.replaceDone = true; }
   if (!args.file && !HANDOVER_FIELDS.some((k) => typeof args[k] === 'string')) fail('save.mjs handover: no content (--task, --done, --next, --files, --questions, --tasks or --file); nothing written, the current handover stays');
-  // The structure check and the mode need no remote state: refuse before the first fetch.
   // Without --file only the sections given change; the others keep their current text (P-018, mergeHandover).
   const fields = { ...Object.fromEntries(HANDOVER_FIELDS.map((k) => [k, typeof args[k] === 'string' ? args[k] : undefined])), replaceDone: args.replaceDone === true };
-  const merged = args.file ? null : mergeHandover(readText(path.join(ctx.brainDir, topicRel(ctx.brainDir, topic, 'handover')), ''), fields);
-  const written = args.file ? fs.readFileSync(args.file, 'utf8') : merged.text;
-  const refs = checkDecisionRefs(ctx, targetStore(ctx), [written]);
-  if (refs) fail(refs);
-  // The open issues of this topic (3c.3) come from the local records, also over --file: the agent neither writes nor drops them.
-  const content = withReports(written, openReportLines(baseOf(ctx), topic));
-  // P-011: the six sections; no line limit (agent-alice/D-0094): brevity is led by skill save, not by a refusal.
-  const errors = checkHandover(content);
-  if (errors.length) fail([...errors, 'nothing written, the current handover stays'].join('\n'));
-  // Spec 10.6: in mode discussion the handover has no next step; only the field `mode` decides, never class or kind.
-  const steps = handoverNextStep(content) || [];
-  if (steps.length && isDiscussionMode(readTopic(ctx.brainDir, topic))) fail(DISCUSSION_NEXT_REFUSAL(topic, steps));
-  const handoverRel = topicRel(ctx.brainDir, topic, 'handover');
-  const holderError = ctx.presynced ? checkHolder(ctx.brainDir, handoverRel, ctx.thread) : syncAndCheckHolder(ctx.brainDir, handoverRel, ctx.thread);
-  if (holderError) fail(holderError);
-  const ops = [{ path: handoverRel, content }, setTopicState(ctx, topic, readTopic(ctx.brainDir, topic)?.state === 'paused' ? 'paused' : 'working')];
-  let lastHandover = 0;
-  try { lastHandover = fs.statSync(path.join(ctx.brainDir, handoverRel)).mtimeMs; } catch { /* first handover */ }
-  const oldHandover = readText(path.join(ctx.brainDir, handoverRel), '');
-  const res = brainWrite(ctx, { ops, message: `handover ${topic}`, presynced: true });
+  const w = writeHandover(ctx, topic, args.file ? { file: fs.readFileSync(args.file, 'utf8') } : { fields });
+  if (w.error) fail(w.error);
+  const { res, content, merged, oldHandover, lastHandover, handoverRel } = w;
   out(formatWriteResult(res, [handoverRel]));
   // A result written into Hotové may resolve an item open in the handover of another topic (scripts/item-overlap.mjs).
   itemsHint(ctx, newDoneText(oldHandover, content), topic);
