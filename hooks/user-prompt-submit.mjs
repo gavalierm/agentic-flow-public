@@ -534,8 +534,12 @@ export async function run(input) {
   const workTopics = held;
   const foldShown = fold?.cmd === 'fold' ? (folded ? shownNow : itemKeys(workTopics)) : fold?.cmd === 'unfold' ? (auto ? [] : null) : shownNow;
   if (fold?.cmd === 'fold' && !folded) extras.push(FOLD_ON_LINE);
-  if (fold?.cmd === 'unfold') extras.push(auto ? FOLD_SHOW_LINE : FOLD_OFF_LINE);
-  const foldLine = foldTurnLine(foldFacts(foldShown, workTopics));
+  const foldNow = foldFacts(foldShown, workTopics);
+  // The show command is the task of its turn: its line goes first (before an update notice) and stands for the folded form.
+  const show = fold?.cmd === 'unfold' && auto;
+  if (show) extras[foldCmd ? 'unshift' : 'push'](FOLD_SHOW_LINE(foldNow));
+  else if (fold?.cmd === 'unfold') extras.push(FOLD_OFF_LINE);
+  const foldLine = show ? null : foldTurnLine(foldNow);
   if (foldLine) extras.push(foldLine);
   if (turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && isInstructionPrompt(input.prompt, ctx.policy)) extras.push(INSTRUCTION_READING_LINE);
   // report-e2d5cf30: the question line read as "leave the handover step" let the turn end "hotovo" with that step open.

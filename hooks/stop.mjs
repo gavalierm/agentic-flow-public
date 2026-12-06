@@ -21,7 +21,7 @@
 // The work files of the held topics are tidied (P-062, scripts/work-classes.mjs): helpers go, backups keep the first and last 3.
 // Before the checks the hook writes the handover the reply carries (operator 2026-12-06: one model call ends a turn): the
 // hidden block `<!-- handover … -->` (scripts/protocol.mjs) and, for the one held topic, the items of the blocks **Otázky na
-// operátora:** / **Úlohy pre operátora:** whose count differs from the handover (replyHandovers), with the code of save.mjs
+// operátora:** / **Úlohy pre operátora:** the handover lacks (replyHandovers adds, it never removes), with the code of save.mjs
 // handover (scripts/handover-write.mjs). The checks below then see the new handover.
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
@@ -88,11 +88,10 @@ export const DIALOG_REASON = 'the state is "otázka" and this turn was not start
 
 export const HANDOVER_BLOCK_REASON = (lines) => `the handover of the reply was not written: ${lines.join('; ')}. Write the block again, corrected, in the end of the reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys are the options of save.mjs handover, the topic may be left out while the thread holds one) (P-011)`;
 
-const sameCount = (a, b) => a.length === b.length;
 /**
  * What the final reply writes into the handovers (Map topic -> fields of save.mjs handover), or { error: [lines] }: its
- * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** when their
- * count differs from the handover (the blocks are the content of these sections, spec 10.3 item 1). Folded (`shown`, the
+ * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** when they
+ * are more than the handover holds (the blocks are the content of these sections, spec 10.3 item 1; fewer or none removes nothing). Folded (`shown`, the
  * item keys the operator saw): the seen items stay and the reply's items are added, only when the fold line counts them so.
  */
 export function replyHandovers(reply, held, shown = null) {
@@ -123,7 +122,9 @@ export function replyHandovers(reply, held, shown = null) {
       const total = reply.fold ? reply.fold[k] : kept.length ? null : said.length;
       if (total === null || kept.length + said.length !== total) continue;
       const list = [...kept, ...said];
-      if (!sameCount(list, saved)) f[k] = list;
+      // The reply only adds: a reply without the block, or with fewer items, removes nothing (v2.0.135 emptied the questions
+      // and tasks the operator never saw when a reply had the state line alone). An item leaves by the handover block.
+      if (list.length > saved.length) f[k] = list;
     }
     if (Object.keys(f).length) writes.set(t.id, f);
   }

@@ -45,7 +45,8 @@ test('the fold is the default: an item goes once in full, then the counts line s
     assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);
 
     // "ukáž otázky": every item in full once more, then the fold goes on.
-    assert.match(prompt('ukáž otázky'), /asks to see the items/);
+    // The line is first and names every item: a reply read "unfold" as "more detail of the state" (operator 2026-12-06).
+    assert.match(prompt('ukáž otázky'), /^the operator asks to see the items .*1\. "Prvá\?" 2\. "Druhá\?".*1\. "Zapoj LV1"\), no line with counts/m);
     assert.match(stop('Ďalej.\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').reason, /2 under \*\*Otázky na operátora:\*\*/);
     assert.equal(stop('Tu sú.\n\n**Otázky na operátora:**\n1. Prvá?\n2. Druhá?\n\n**Úlohy pre operátora:**\n1. Zapoj LV1\n\n**Stav:** otázka').decision, undefined);
     assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);

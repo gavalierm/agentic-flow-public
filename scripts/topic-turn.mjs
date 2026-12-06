@@ -109,7 +109,12 @@ export const foldTurnLine = (f) => (f && f.questions + f.tasks > 0
   ? `items for the operator are folded (P-061): only an item the operator did not see yet${f.newQuestions.length + f.newTasks.length ? ` (now ${f.newQuestions.length} question(s), ${f.newTasks.length} task(s))` : ''} goes in full, once, numbered under **Otázky na operátora:** or **Úlohy pre operátora:**; the items they saw are not repeated, the line "${FOLD_LINE(f.tasks, f.questions)}" (handover counts at the end of the turn) before the state line stands for them (no line when every item is in full)`
   : null);
 export const FOLD_ON_LINE = 'the operator folds the items for the operator in this thread (until they ask to show them again): confirm it in one sentence';
-export const FOLD_SHOW_LINE = 'the operator asks to see the items for the operator: this reply carries every item of the handover in full under its heading; after it they are folded again';
+// Operator 2026-12-06: after "unfold" a reply read the word as "more detail of the state" and the items stayed folded. The
+// line is the whole task of the turn and names every item (`f`: foldFacts with nothing seen), so no second line is needed.
+const shownItems = (mark, items) => (items.length ? `${mark} ${items.map((i, n) => `${n + 1}. "${String(i).slice(0, 200)}"`).join(' ')}` : null);
+export const FOLD_SHOW_LINE = (f) => (f && f.questions + f.tasks > 0
+  ? `the operator asks to see the items for the operator (the show command of the fold, P-061: no task, no question about the state, do not explain the word): this reply is every item of the handover in full, numbered under its heading (${[shownItems(QUESTIONS_MARK, f.newQuestions), shownItems(TASKS_MARK, f.newTasks)].filter(Boolean).join('; ')}), no line with counts, then the state line; after it they are folded again`
+  : 'the operator asks to see the items for the operator (the show command of the fold, P-061) and the handover holds none: say so in one sentence');
 export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: from this reply on write the full blocks **Otázky na operátora:** and **Úlohy pre operátora:** again, no line with counts';
 
 /**

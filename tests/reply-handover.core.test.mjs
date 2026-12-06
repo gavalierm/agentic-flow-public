@@ -44,6 +44,12 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     prompt(fx, 'pokračuj');
     assert.match(stop('Ďalej.\n\n**Otázky na operátora:**\n1. Iná?\n\nÚlohy: (0), Otázky: (2)\n\n**Stav:** otázka').reason, /folded in this thread/);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
+    // Nothing seen (the show command, a new thread): a reply without the blocks, or with fewer items, removes nothing.
+    // v2.0.135 emptied the questions the operator never saw when the reply had the state line alone.
+    prompt(fx, 'unfold');
+    assert.equal(stop('Stav je taký.\n\n**Stav:** otázka').decision, 'block');
+    assert.equal(stop('Tu.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, 'block');
+    assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
   } finally { fx.cleanup(); }
 });
 
