@@ -59,7 +59,7 @@ import { recordAuthors, foreignAuthor } from '../scripts/authors.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
-import { mergeHandover, checkHandover, handoverNextStep, withReports } from '../scripts/brain-checks.mjs';
+import { mergeHandover, splitNote, checkHandover, handoverNextStep, withReports } from '../scripts/brain-checks.mjs';
 import { openReportLines, baseOf } from '../scripts/issue-watch.mjs';
 import { removeNames } from '../scripts/logs.mjs';
 import { setTopicState, readTopic, topicRel, heldTopics, isDiscussionMode, DISCUSSION_NEXT_REFUSAL } from '../scripts/topic.mjs';
@@ -1381,6 +1381,7 @@ function saveHandover(ctx) {
   // Skill proposal, Report výsledku: one work is one page; a state change goes into the published page, not only the handover.
   const stale = stalePages(ctx.brainDir, topic, lastHandover);
   if (stale.length) out(`published page${stale.length > 1 ? 's' : ''} ${stale.map((p) => `${p.name} (${p.url})`).join(', ')} not changed since the handover before this one: if the state it describes changed, update its work file and publish it again with its url (skill proposal, Report výsledku)`);
+  for (const k of ['questions', 'tasks']) { const note = !args.file && typeof args[k] === 'string' ? splitNote(k, args[k]) : null; if (note) out(note); }
   if (merged?.kept.length) out(`kept from the current handover: ${merged.kept.join(', ')} (an option not given keeps its section; --<option> "" empties it)`);
   if (merged && merged.added !== null) out(`Hotové: ${merged.added} item(s) added after the current ones (--done adds; --done-replace rewrites Hotové; --done "" empties it)`);
 }

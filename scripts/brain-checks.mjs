@@ -33,10 +33,23 @@ export function freeHandover() {
   ].join('\n') + '\n';
 }
 
+/** The items of a list field of the handover ("a; b", lines or an array). */
+export const handoverItems = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/\s*;\s*|\n/)).map((s) => String(s).trim()).filter((s) => s && !/^-+$/.test(s));
+/**
+ * The line save prints when a list the state is computed from (questions, tasks) got several items: one question with a
+ * ';' in its text was saved as two, and the agent learned it from the Stop block of its reply (operator 2026-12-06).
+ */
+export function splitNote(option, v) {
+  const items = handoverItems(v);
+  if (items.length < 2) return null;
+  const tail = items.findIndex((s, i) => i > 0 && /^\p{Ll}/u.test(s));
+  return `--${option}: ${items.length} items, ';' separates them: ${items.map((s, i) => `${i + 1}. "${s.slice(0, 40)}${s.length > 40 ? '…' : ''}"`).join(' ')}${tail > 0 ? `; item ${tail + 1} starts in lower case: if it is the rest of item ${tail}, save again with ',' or '.' in place of ';'` : ''}`;
+}
+
 /** A handover from its fields (save handover): done, next, files, questions and tasks are lists ("a; b", lines or arrays). */
 export function renderHandover({ task, done, next, files, questions, tasks, reports }) {
   const list = (v) => {
-    const items = (Array.isArray(v) ? v : String(v ?? '').split(/\s*;\s*|\n/)).map((s) => String(s).trim()).filter((s) => s && !/^-+$/.test(s));
+    const items = handoverItems(v);
     return items.length ? items.map((s) => `- ${s}`) : ['-'];
   };
   return [

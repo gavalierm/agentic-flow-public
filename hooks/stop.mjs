@@ -87,6 +87,13 @@ export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
 const count = (items) => (Array.isArray(items) ? items.length : 0);
 
+/** Whether the reply has the folded form: the new items in full, and the line with the counts unless every item is in full. */
+export function foldReplyOk(reply, fold) {
+  const allInFull = fold.newQuestions.length === fold.questions && fold.newTasks.length === fold.tasks;
+  const lineOk = reply.fold ? reply.fold.questions === fold.questions && reply.fold.tasks === fold.tasks : allInFull;
+  return lineOk && count(reply.questions) === fold.newQuestions.length && count(reply.tasks) === fold.newTasks.length;
+}
+
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
 export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, unreadReplies = [], protocolOnly = false, fold = null, promise = null }) {
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
@@ -105,9 +112,7 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   // Folded (and an item exists): the line with the counts of the handover, and blocks only with the items not seen yet.
   if (fold && saved.questions + saved.tasks > 0) {
     // The line stands for the items not repeated: a reply with every item in full needs none (a line it has must be right).
-    const allInFull = fold.newQuestions.length === saved.questions && fold.newTasks.length === saved.tasks;
-    const lineOk = reply.fold ? reply.fold.questions === saved.questions && reply.fold.tasks === saved.tasks : allInFull;
-    if (!lineOk || said.questions !== fold.newQuestions.length || said.tasks !== fold.newTasks.length) return FOLD_REASON(reply, said, fold);
+    if (!foldReplyOk(reply, fold)) return FOLD_REASON(reply, said, fold);
   // A thread that holds no topic has no handover to match (operator 2026-11-30: a question answered by reading got a topic only
   // to carry "Mám to prestaviť?"; the answer was ready after 41 s of a 97 s turn). Its items live in the thread; work needs a
   // topic (PreToolUse, `noTopicWork`), a question to the operator does not.
@@ -223,9 +228,16 @@ export async function run(input) {
     patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [] });
   }
   if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
-  // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too; the reply
-  // of a bell turn is not counted as seen, its new items stay in full until the operator's next turn. Only a checked reply counts.
-  if (fold && turnSource === 'operator' && typeof msg === 'string' && !input.stop_hook_active && (fold.newQuestions.length || fold.newTasks.length || shown.length !== fold.questions + fold.tasks)) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(held) });
+  // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too. Only a
+  // checked reply counts; the reply after a block is not checked above, so its form is checked here. Operator 2026-12-06:
+  // it was not counted at all, the items stayed "not seen", the next reply (the line alone, as the agent knew them shown)
+  // was blocked again, and so on: 46 of 73 fold blocks of a week followed a blocked turn.
+  // The reply of a bell turn is seen when the operator writes next: its items wait in items_fold_bell for that prompt
+  // (UserPromptSubmit); until then they stay in full.
+  if (fold && typeof msg === 'string' && (!input.stop_hook_active || foldReplyOk(reply, fold))) {
+    if (turnSource === 'operator') { if (fold.newQuestions.length || fold.newTasks.length || shown.length !== fold.questions + fold.tasks) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(held) }); }
+    else if (fold.newQuestions.length || fold.newTasks.length) patchThreadState(ctx.brainDir, ctx.thread, { items_fold_bell: itemKeys(held) });
+  }
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.

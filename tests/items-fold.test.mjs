@@ -50,6 +50,23 @@ test('the fold is the default: an item goes once in full, then the counts line s
     assert.equal(stop('Tu sú.\n\n**Otázky na operátora:**\n1. Prvá?\n2. Druhá?\n\n**Úlohy pre operátora:**\n1. Zapoj LV1\n\n**Stav:** otázka').decision, undefined);
     assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);
 
+    // Operator 2026-12-06: the reply after a block counts as seen when it has the form. It did not, so the next reply
+    // (the line alone) was blocked again, turn after turn.
+    save('Prvá?; Druhá?; Tretia?');
+    prompt('pokračuj');
+    assert.match(stop('Audit.\n\nÚlohy: (1), Otázky: (3)\n\n**Stav:** otázka').reason, /"Tretia\?"/);
+    fx.hook('stop.mjs', { stop_hook_active: true, last_assistant_message: 'Audit.\n\n**Otázky na operátora:**\n1. Tretia?\n\nÚlohy: (1), Otázky: (3)\n\n**Stav:** otázka', raw: true });
+    prompt('ďalej');
+    assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (3)\n\n**Stav:** otázka').decision, undefined);
+    // The reply of a bell turn is seen when the operator writes next; until then its items stay in full.
+    save('Prvá?; Druhá?; Tretia?; Štvrtá?');
+    prompt('undelivered m-9');
+    const bell = 'Pošta.\n\n**Otázky na operátora:**\n1. Štvrtá?\n\nÚlohy: (1), Otázky: (4)\n\n**Stav:** otázka';
+    assert.equal(stop(bell).decision, undefined);
+    assert.equal(stop(bell).decision, undefined, 'a second bell turn still carries it in full');
+    prompt('ďalej');
+    assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (4)\n\n**Stav:** otázka').decision, undefined);
+
     // A brain that turns the default off: "rozbaľ" brings the blocks back for good.
     fs.writeFileSync(path.join(fx.brain, 'policy.json'), JSON.stringify({ prompt: { fold_default: false } }));
     assert.match(prompt('rozbaľ'), /unfolds the items/);

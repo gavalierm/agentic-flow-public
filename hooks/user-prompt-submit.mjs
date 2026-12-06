@@ -519,8 +519,11 @@ export async function run(input) {
   // refuses its first reply).
   // Operator 2026-12-03: the fold is the default; an unfold then shows every item once and the fold goes on.
   const auto = foldDefault(ctx.policy);
-  const shownNow = state ? foldShownOf(state, ctx.policy) : null;
-  const folded = Array.isArray(shownNow);
+  const shownBefore = state ? foldShownOf(state, ctx.policy) : null;
+  const folded = Array.isArray(shownBefore);
+  // The operator writes: they saw the last reply, so the items a bell turn showed in full are seen now (hooks/stop.mjs).
+  const bellShown = folded && turnSource === 'operator' && Array.isArray(state.items_fold_bell) ? state.items_fold_bell : null;
+  const shownNow = bellShown ? [...new Set([...shownBefore, ...bellShown])] : shownBefore;
   const foldAsk = state && turnSource === 'operator' && kind === null ? foldCommand(input.prompt, ctx.policy) : null;
   const fold = foldAsk && (foldAsk.cmd === 'fold' || folded) ? foldAsk : null;
   const foldCmd = fold?.bare === true;
@@ -569,7 +572,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), ...(fold ? { items_fold: foldShown } : {}), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), ...(fold || bellShown ? { items_fold: foldShown, items_fold_bell: null } : {}), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).
