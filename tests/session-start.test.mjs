@@ -118,7 +118,9 @@ test('session start fast-forwards the brain to origin; a clone with own changes 
     fs.appendFileSync(path.join(fx.brain, rel), 'local line\n');
     const kept = fx.git(fx.brain, 'rev-parse', 'HEAD');
     r = fx.hook('session-start.mjs', { source: 'startup' });
-    assert.match(r.context, /behind origin, not updated \(uncommitted changes in files the update also changes: [^)]*second/);
+    // Operator 2026-12-07 (report-4777e411): a brain that stays behind stops the session start, no boot with old rules.
+    assert.match(r.context, /STOP, work refused: the brain .* is 1 commit\(s\) behind origin and was not updated \(uncommitted changes in files the update also changes: [^)]*second/);
+    assert.doesNotMatch(r.context, /## Pravidlá|from-b/, 'no boot of the old state');
     assert.equal(fx.git(fx.brain, 'rev-parse', 'HEAD'), kept);
     assert.match(fx.read(rel), /local line/);
   } finally { fx.cleanup(); }

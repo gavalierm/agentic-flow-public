@@ -508,7 +508,10 @@ export function brainPull(brainDir) {
     if (unpushed > 0 && !dirty.length) {
       const sync = brainSyncUnlocked(brainDir);
       if (sync.pushed) { result.pulled = result.behind; result.behind = 0; return result; }
-      result.reason = `${unpushed} unpushed commit(s)${sync.conflict ? ` (conflict: ${[].concat(sync.conflict).join(', ')})` : sync.error ? ` (${sync.error})` : ''}`;
+      // A sync that rebased and only could not push left the clone with all of origin: it is not behind.
+      const left = git(['rev-list', '--count', `HEAD..origin/${branch}`], { cwd: brainDir });
+      if (left.ok) result.behind = Number(left.stdout);
+      if (result.behind) result.reason = `${unpushed} unpushed commit(s)${sync.conflict ? ` (conflict: ${[].concat(sync.conflict).join(', ')})` : sync.error ? ` (${sync.error})` : ''}`;
       return result;
     }
     if (unpushed > 0) { result.reason = `${unpushed} unpushed commit(s)`; return result; }
@@ -533,10 +536,20 @@ export function brainPull(brainDir) {
 /** One status line for the boot (P-040), or null when the clone is up to date. */
 export function brainPullNote(res) {
   if (!res) return null;
-  if (res.error) return `brain: not updated from origin (${res.error}); this machine may not see the latest holders and handovers`;
+  if (res.error && !res.behind) return `brain: not updated from origin (${res.error}); this machine may not see the latest holders and handovers`;
   if (res.pulled) return `brain: updated from origin (${res.pulled} commit(s) from another machine or thread)`;
-  if (res.behind) return `brain: ${res.behind} commit(s) behind origin, not updated (${res.reason}); the rules, skills and holders of this session are of the old state: commit the changes and run node <plugin>/bin/brain.mjs sync before work with a skill and before claiming a topic (P-040)`;
   return null;
+}
+
+/**
+ * The session start stops work in a clone that is known to be behind origin and could not be updated (operator
+ * 2026-12-07, report-4777e411: a line in the boot let the agent work on with old rules and skills). Returns the refusal,
+ * or null: also when origin was not reached, since then nobody knows how far behind the clone is and work without a
+ * network goes on with the note of brainPullNote.
+ */
+export function brainPullRefusal(res, brainDir) {
+  if (!res?.behind) return null;
+  return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (a change that is not yours, or a conflict in content, is a question to the operator), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
 }
 
 function withDiagnosis(msg, stderr) {

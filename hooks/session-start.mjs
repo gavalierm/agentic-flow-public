@@ -10,7 +10,7 @@ import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
-import { brainPull, brainPullNote } from '../scripts/brain.mjs';
+import { brainPull, brainPullNote, brainPullRefusal } from '../scripts/brain.mjs';
 import { pinClone, pinFile, readPins, newerReleases, upgradeNote } from '../scripts/update.mjs';
 import { PLUGIN_ROOT } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
@@ -44,8 +44,10 @@ export function run(input) {
   stampBootPull(ctx.brainDir, input.session_id, Date.now(), { foreign_rules: foreignRecords(authors, dataRel(ctx.brainDir, 'rules', '')) });
   // Spec 11.10, plan O18: after the brain pull, a project repo whose layout does not fit its brain stops the session
   // start (no boot, no topics): the clone of the other machine is pulled first.
-  const refusal = layoutGuard(ctx);
-  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do nothing else in this repo.`);
+  // A brain that stays behind origin stops it the same way, first: the layout check reads the brain (operator 2026-12-07).
+  const stale = brainPullRefusal(pull, ctx.brainDir);
+  const refusal = stale || layoutGuard(ctx);
+  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.`);
   const notes = [brainPullNote(pull), pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });

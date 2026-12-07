@@ -1,0 +1,1 @@
+session start stops work (STOP, no boot) when the brain clone stays behind origin after the pull attempt: uncommitted changes in files the update also changes, unpushed commits that could not be synced, a failed fast-forward; a clone that origin could not be reached for goes on with the note
