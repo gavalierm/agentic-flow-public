@@ -236,7 +236,7 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 .err.info { background: var(--accent-2); border-color: var(--accent); font-family: inherit; }
 
 /* The layouts follow the width of the main pane (an open detail or a narrow preview pane narrows it), not of the window. */
-/* brain: floating areas joined by curved arrows */
+/* brain: areas joined by curved arrows */
 .crumbs { display: flex; align-items: center; gap: 6px; height: 34px; margin-bottom: 12px; min-width: 0; }
 .crumbs > i { font-style: normal; color: var(--text-3); }
 .crumb { padding: 5px 12px; border-radius: 999px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
@@ -252,8 +252,6 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .bh { opacity: .85; }
 @keyframes flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
 .bnode { position: absolute; width: 0; height: 0; }
-.fl { position: absolute; left: 0; top: 0; animation: drift 9s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: translate(calc(var(--dx, 3px) * -1), calc(var(--dy, 3px) * -1)); } to { transform: translate(var(--dx, 3px), var(--dy, 3px)); } }
 .area { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .orb { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; display: grid; place-items: center;
   background: radial-gradient(circle at 34% 28%, #1d3348, #0b151e 70%); border: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent);

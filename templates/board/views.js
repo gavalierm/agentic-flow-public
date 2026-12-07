@@ -73,7 +73,7 @@ function brainAll(W, H) {
     };
   });
   const items = sumOf(queue.map((t) => t.needs));
-  return { height: H, html: brainOrbs({ W, H, now: M.now, nodes, center: { n: queue.length, label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } }) };
+  return { height: H, html: brainOrbs({ W, H, nodes, center: { n: queue.length, label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } }) };
 }
 function brainQueue(W, H) {
   const queue = queueOf(M, null);
@@ -81,7 +81,7 @@ function brainQueue(W, H) {
     id: d.domain, label: d.domain, n: T.length, color: T.some((t) => t.stuck.length) ? 'var(--stuck)' : 'var(--you)', flow: 'in',
     leaves: capped(T.map(topicLeaf), `data-act="domain" data-domain="${esc(d.domain)}"`),
   }));
-  return brainTree({ W, H, now: M.now, branches, center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
+  return brainTree({ W, H, branches, center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
 }
 function brainProject(domain, W, H) {
   const T = openTopics(domain).sort((a, b) => b.at - a.at);
@@ -97,7 +97,7 @@ function brainProject(domain, W, H) {
     const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
     branches.push({ id: 'disk', label: 'Disk', n: bytes(size()), color: 'var(--c-b)', leaves: [{ text: `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`, meta: 'sken →', attrs: 'data-act="view" data-view="scan"' }] });
   }
-  return brainTree({ W, H, now: M.now, branches, center: { title: domain, sub: T.length ? plural(T.length, 'otvorená téma', 'otvorené témy', 'otvorených tém') : 'žiadna otvorená téma', color: 'var(--accent)', attrs: 'data-act="view" data-view="topics"', tip: 'Otvoriť témy projektu ako zoznam' } });
+  return brainTree({ W, H, branches, center: { title: domain, sub: T.length ? plural(T.length, 'otvorená téma', 'otvorené témy', 'otvorených tém') : 'žiadna otvorená téma', color: 'var(--accent)', attrs: 'data-act="view" data-view="topics"', tip: 'Otvoriť témy projektu ako zoznam' } });
 }
 function brainTopic(t, W, H) {
   const cpl = leafChars(W);
@@ -117,7 +117,7 @@ function brainTopic(t, W, H) {
     { id: 'notes', label: 'Zápisky témy', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map(rec), open, 4) },
     { id: 'all', label: 'Záznam témy', n: '', color: 'var(--text-3)', leaves: [{ text: 'Stav, zadanie, hotové kroky a celý handover', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, now: M.now, branches, center: { title: t.label, sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
+  return brainTree({ W, H, branches, center: { title: t.label, sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
 }
 function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);

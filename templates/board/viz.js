@@ -1,4 +1,4 @@
-// Brain board, the drawings: activity strip, the brain of floating areas, bars by week, treemap of the disk, map of the
+// Brain board, the drawings: activity strip, the brain of areas, bars by week, treemap of the disk, map of the
 // knowledge. Each one returns markup (or draws a canvas) from the model; a mark that can be opened carries data-act.
 const tip = (title, ...lines) => esc([title, ...lines.filter(Boolean)].join('\n'));
 
@@ -14,17 +14,8 @@ function spark(arr, { w = 70, h = 14, color = 'var(--accent)' } = {}) {
   return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${bars}</svg>`;
 }
 
-/* ---- brain: floating areas joined by curved arrows (the home view) ---- */
+/* ---- brain: areas joined by curved arrows (the home view) ---- */
 const f1 = (v) => Math.round(v * 10) / 10;
-/**
- * Slow drift of a floating area. The phase comes from the clock, so a new render of the page continues the move and
- * does not restart it (the page renders again with every change of a brain).
- */
-function drift(id, now) {
-  const h = hash32(id), t = 7 + (h % 60) / 10;
-  const dx = ((h >>> 6) % 9) - 4 || 3, dy = ((h >>> 10) % 9) - 4 || -3;
-  return `--dx:${dx}px;--dy:${dy}px;animation-duration:${t}s;animation-delay:-${((now / 1000 + (h % 1000) / 50) % (2 * t)).toFixed(2)}s`;
-}
 /**
  * A curved arrow from the rim of circle `a` to the rim of circle `b` ({ x, y, r }): the path, the place of its head and
  * `at(t)`, the point of the curve at t (0 to 1).
@@ -55,7 +46,7 @@ function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0 } = {
  *   nodes  [{ id, name, sub, subColor, n, size, color, flow, weight, attrs, tip, sats: [{ color, attrs, tip, pulse }] }]
  * An area keeps its place for good (the place comes from its position in the list), so the eye learns where it is.
  */
-function brainOrbs({ W, H, now, center, nodes }) {
+function brainOrbs({ W, H, center, nodes }) {
   const small = W < 620;
   const k = Math.max(.6, Math.min(1.08, Math.min(W, H) / 700));
   const cx = W / 2, cy = H / 2 - 8, rc = 66 * k, maxR = 54 * k;
@@ -86,11 +77,11 @@ function brainOrbs({ W, H, now, center, nodes }) {
       const sa = (270 + (j - (m - 1) / 2) * step) * Math.PI / 180;
       return `<button class="sat${s.pulse ? ' pulse' : ''}" style="left:${f1(Math.cos(sa) * rs)}px;top:${f1(Math.sin(sa) * rs)}px;--c:${s.color}" ${s.attrs} data-tip="${s.tip}" aria-label="${s.tip}"></button>`;
     }).join('');
-    html += `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i + 1}"><div class="fl" style="${drift(nd.id, now)}">
-      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && !small ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${sats}</div></div>`;
+    html += `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i + 1}">
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && !small ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${sats}</div>`;
   });
   return `<svg class="blinks" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${links}</svg>
-    <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><div class="fl" style="${drift('core', now)}"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}"><b>${center.n}</b><span>${esc(center.label)}</span></button></div></div>${html}`;
+    <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}"><b>${center.n}</b><span>${esc(center.label)}</span></button></div>${html}`;
 }
 
 /**
@@ -103,7 +94,7 @@ const TREE = { narrowW: 820, core: 196, hub: 58, twig: 34, leafMax: 420 };
 /** Width of a leaf of the tree on a page `W` wide, and about how many letters one line of it holds. */
 const leafWidth = (W) => (W < TREE.narrowW ? W - 26 - 30 - 8 : Math.min(TREE.leafMax, W / 2 - TREE.core / 2 - TREE.hub - TREE.twig - 10));
 const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - meta) / 6.9));
-function brainTree({ W, H, now, center, branches }) {
+function brainTree({ W, H, center, branches }) {
   const narrow = W < TREE.narrowW;
   const GAP = 8, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
   const leafH = (l) => 16 + 19 * (l.lines || 1);
@@ -142,7 +133,7 @@ function brainTree({ W, H, now, center, branches }) {
       y += GROUP;
     }
   });
-  const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><div class="fl" style="${narrow ? '' : drift(center.title, now)}"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${esc(center.title)}</b>${center.sub ? `<span>${esc(center.sub)}</span>` : ''}</button></div></div>`;
+  const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${esc(center.title)}</b>${center.sub ? `<span>${esc(center.sub)}</span>` : ''}</button></div>`;
   return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${core}${html}` };
 }
 
