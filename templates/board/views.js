@@ -175,9 +175,13 @@ function brainProject(domain, W, H) {
 function brainRepo(p, W, H) {
   const T = [...p.topics].sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at);
   const items = repoItems(p).sort((a, b) => b.b - a.b), lead = leadLane(T);
+  // Most of the knowledge about a project is in the brain of its domain: the repo keeps only what was saved into it.
+  // Both are shown, else "Rozhodnutia projektu 1" reads as "the project has one decision" (operator 2026-12-07).
+  const shared = M.know.filter((r) => r.brain === p.brain && !r.repo);
   const branches = [
     { id: 'topics', label: 'Otvorené témy', n: T.length, color: 'var(--accent)', leaves: capped(T.map(topicLeaf), 'data-act="view" data-view="topics"', 8) },
-    ...KTYPES.map((k) => ({ id: k.id, label: `${k.label} projektu`, n: p.counts[`${k.id === 'memory' ? k.id : `${k.id}s`}`], color: `var(--k-${k.id})`, leaves: capped(p.know.filter((r) => r.type === k.id).sort((a, b) => b.date - a.date).map(recLeaf), `data-act="know" data-type="${k.id}" data-q="${esc(p.name)}"`) })),
+    { id: 'brain', label: `Poznanie v braine ${p.domain}`, n: shared.length, color: 'var(--text-2)', leaves: KTYPES.map((k) => ({ k, n: shared.filter((r) => r.type === k.id).length })).filter((x) => x.n).map(({ k, n }) => ({ text: k.label, meta: String(n), color: `var(--k-${k.id})`, attrs: `data-act="know" data-type="${k.id}" data-q=""`, tip: tip(`${k.label} v braine ${p.domain}`, 'Záznamy uložené v braine domény, spoločné pre jej projekty.', 'Klikni: zoznam') })) },
+    ...KTYPES.map((k) => ({ id: k.id, label: `${k.label} uložené v projekte`, n: p.counts[`${k.id === 'memory' ? k.id : `${k.id}s`}`], color: `var(--k-${k.id})`, leaves: capped(p.know.filter((r) => r.type === k.id).sort((a, b) => b.date - a.date).map(recLeaf), `data-act="know" data-type="${k.id}" data-q="${esc(p.name)}"`) })),
     { id: 'disk', label: 'Dáta na disku', n: bytes(sumOf(items.map((x) => x.b))), color: 'var(--text-2)', leaves: capped(items.map((x) => ({ text: x.g === p.name ? x.l : `${x.g}: ${x.l}`, meta: bytes(x.b), color: `var(--c-${x.c.toLowerCase()})`, attrs: `data-act="scan" data-key="${esc(scanKey(p.domain, x))}"`, tip: tip(`${x.g}: ${x.l}`, `${bytes(x.b)} · ${SCAN_CLASS[x.c].label} (${SCAN_CLASS[x.c].verdict})`, 'Klikni: čo je vnútri') })), 'data-act="scanview" data-c=""', 8) },
   ].filter((b) => b.leaves.length);
   if (!branches.length) branches.push({ id: 'none', label: 'Projekt', n: '', color: 'var(--text-3)', leaves: [{ text: 'Žiadna otvorená téma, žiadne vlastné poznanie. Záznamy projektu sú v braine.', lines: 2 }] });
