@@ -13,7 +13,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { PLUGIN_ROOT, machineConfigDir, machineCacheDir, readJson } from '../util.mjs';
-import { createBoard } from './state.mjs';
+import { createBoard, brainRepos } from './state.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
 
@@ -86,6 +86,19 @@ export function createBoardServer({ root = null, env = process.env, token, port 
 
   const send = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   const held = () => board.state().topics.map((t) => t.holder?.thread).filter(Boolean);
+  /**
+   * The colours of T3 for the page: { project id of T3: name } of the threads, and by place { `b:<brain>`: name,
+   * `p:<brain>/<repo>`: name } of the project of T3 in the folder of the brain or of the repo. The page gets no path.
+   */
+  const colors = () => {
+    const out = { ...(threads.colors?.() || {}) };
+    const roots = threads.roots?.() || {};
+    for (const b of board.brains()) {
+      if (roots[path.resolve(b.dir)]) out[`b:${b.name}`] = roots[path.resolve(b.dir)];
+      for (const r of brainRepos(b)) if (roots[path.resolve(r.dir)]) out[`p:${b.name}/${r.name}`] = roots[path.resolve(r.dir)];
+    }
+    return out;
+  };
   const versions = () => ({ state: board.version(), threads: threads.version(), scan: scan?.at || null });
 
   // The scan walks every file of every brain: its own process at low priority, never in this loop (scan.mjs).
@@ -154,7 +167,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       return;
     }
     if (route === '/api/state') { refresh(); json(req, res, board.state(), { etag: board.version() }); return; }
-    if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all(), colors: threads.colors?.() || {} }, { etag: `t${threads.version()}` }); return; }
+    if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all(), colors: colors() }, { etag: `t${threads.version()}` }); return; }
     if (route === '/api/scan') {
       if (url.searchParams.get('run') === '1' || scanDue()) runScan();
       json(req, res, { scanning, scan });
@@ -196,7 +209,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       board.refresh();
       if (withThreads) await threads.refresh(held());
       if (withScan && scanDue()) { const { scanMachine } = await import('./scan.mjs'); scan = scanMachine({ root: board.root, env }); }
-      return boardPage({ live: false, state: board.state(), threads: threads.all(), colors: threads.colors?.() || {}, scan: withScan ? scan : null });
+      return boardPage({ live: false, state: board.state(), threads: threads.all(), colors: colors(), scan: withScan ? scan : null });
     },
   };
 }

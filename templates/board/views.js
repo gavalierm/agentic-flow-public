@@ -104,7 +104,7 @@ const leadLane = (T) => (['you', 'run', 'wait', 'idle'].find((l) => T.some((t) =
 function repoLeaf(p) {
   const size = sumOf(repoItems(p).map((x) => x.b)), lead = leadLane(p.topics);
   const parts = [p.topics.length ? plural(p.topics.length, 'téma', 'témy', 'tém') : '', p.know.length ? plural(p.know.length, 'záznam', 'záznamy', 'záznamov') : '', size ? `dáta ${bytes(size)}` : ''].filter(Boolean);
-  return { text: p.name, sub: parts.join(' · ') || 'bez otvorenej témy', color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--line-3)', attrs: `data-act="focus" data-key="${esc(p.key)}"`,
+  return { text: p.name, tint: p.tint, sub: parts.join(' · ') || 'bez otvorenej témy', color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--line-3)', attrs: `data-act="focus" data-key="${esc(p.key)}"`,
     tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, p.know.length ? `vlastné poznanie: ${kindCounts(p.know)}` : 'vlastné poznanie nemá, jeho záznamy sú v braine', p.worktrees ? plural(p.worktrees, 'worktree témy', 'worktree tém', 'worktree tém') : '', 'Klikni: témy, poznanie a dáta projektu') };
 }
 
@@ -254,7 +254,7 @@ function viewTopics() {
     return `<tr class="row${selIs('topic', t.key) ? ' sel' : ''}${S.flash.has(t.key) ? ' flash' : ''}" tabindex="0" data-act="topic" data-key="${esc(t.key)}" data-nav>
       <td><i class="dot ${t.stuck.length ? 'stuck' : t.lane}" title="${esc(LANE[t.lane].label)}" style="display:inline-block;margin-top:4px"></i></td>
       ${S.domain ? '' : `<td class="nowrap">${esc(t.domain)}</td>`}
-      <td><div class="id">${esc(t.id)}${t.main ? ' <span class="tag">main</span>' : ''}${t.project && multi.has(t.domain) ? ` <span class="tag" title="projekt (repo) témy">${esc(t.project)}</span>` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
+      <td><div class="id">${esc(t.id)}${t.main ? ' <span class="tag">main</span>' : ''}${t.project && multi.has(t.domain) ? ` <span class="tag" style="color:${repoTint(M, t.brain, t.project)}" title="projekt (repo) témy">${esc(t.project)}</span>` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
       <td class="hide-s"><div class="sub" style="color:var(--${t.needs ? 'text' : 'text-2'})">${esc(what)}</div></td>
       <td class="num">${t.needs ? `<span class="b-you">${t.needs}</span>` : '<span class="dim">–</span>'}</td>
       <td class="num" title="${esc(stamp(t.updated))}">${ago(t.updated, M.now)}</td>
@@ -307,7 +307,7 @@ function knowRows() {
   const shown = list.slice(0, 160);
   return `<h3>${S.kq.trim() ? 'Nájdené' : 'Najnovšie'} <span class="n">${list.length}</span>${list.length > shown.length ? `<span class="right">prvých ${shown.length}</span>` : ''}</h3>`
     + (shown.map((r) => `<div class="line${selIs('rec', r.ref) ? ' sel' : ''}" role="button" tabindex="0" data-act="rec" data-ref="${esc(r.ref)}" data-nav style="${selIs('rec', r.ref) ? 'background:var(--panel-3)' : ''}">
-        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}<span class="m" style="color:var(--text-2)">${esc(r.type === 'note' ? r.channel : r.id.length > 30 ? `${r.id.slice(0, 29)}…` : r.id)}</span><span class="t">${esc(r.title)}</span><span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
+        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}<span class="m" style="color:var(--text-2)">${esc(r.type === 'note' ? r.channel : r.id.length > 30 ? `${r.id.slice(0, 29)}…` : r.id)}</span><span class="t">${esc(r.title)}</span><span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
 }
 function viewKnow() {
   const all = inDomain(M.know, S.domain);
@@ -332,9 +332,9 @@ function mapData(domain) {
   const add = (n) => { if (!have.has(n.id)) { have.add(n.id); nodes.push(n); } return n.id; };
   for (const d of M.domains) {
     if (domain && d.domain !== domain) continue;
-    add({ id: `b:${d.name}`, type: 'brain', label: d.domain, sub: `${d.counts.topics} tém · ${kindCounts(inDomain(M.know, d.domain))}${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, r: 13, color: '--panel-3', pick: { type: 'domain', key: d.domain } });
+    add({ id: `b:${d.name}`, type: 'brain', label: d.domain, sub: `${d.counts.topics} tém · ${kindCounts(inDomain(M.know, d.domain))}${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, r: 13, color: '--panel-3', tint: d.tint, pick: { type: 'domain', key: d.domain } });
     // A project hangs on its brain; its topics and its own records hang on it.
-    for (const p of d.repos) { add({ id: p.key, hub: `b:${d.name}`, type: 'repo', label: p.name, sub: `projekt · ${plural(p.topics.length, 'téma', 'témy', 'tém')} · ${plural(p.know.length, 'záznam', 'záznamy', 'záznamov')}`, r: 8.5, color: '--panel-3', pick: { type: 'focus', key: p.key } }); edges.push({ a: p.key, b: `b:${d.name}`, len: 104 }); }
+    for (const p of d.repos) { add({ id: p.key, hub: `b:${d.name}`, type: 'repo', label: p.name, sub: `projekt · ${plural(p.topics.length, 'téma', 'témy', 'tém')} · ${plural(p.know.length, 'záznam', 'záznamy', 'záznamov')}`, r: 8.5, color: '--panel-3', tint: p.tint, pick: { type: 'focus', key: p.key } }); edges.push({ a: p.key, b: `b:${d.name}`, len: 104 }); }
   }
   /** The node a thing of project `repo` hangs on: the project, else the brain. */
   const home = (brain, repo) => (repo && have.has(`p:${brain}/${repo}`) ? `p:${brain}/${repo}` : `b:${brain}`);

@@ -110,11 +110,14 @@ function render() {
   $('#pick-name').textContent = S.domain || 'Všetky brainy';
   // The chosen brain is the title of the page: every view shows only that brain, and the operator must see it.
   $('#pick').classList.toggle('on', !!S.domain);
-  const tint = (M.domains.find((d) => d.domain === S.domain) || {}).tint || '';
+  const brainTint = (M.domains.find((d) => d.domain === S.domain) || {}).tint || '';
+  // Inside a project of the brain (its node or one of its topics) the page takes the colour of the project.
+  const at = S.view === 'now' && S.focus ? nodeOf(S.focus) : null;
+  const tint = (at && (at.kind === 'repo' ? at.p.tint : at.kind === 'topic' ? repoTint(M, at.t.brain, at.t.project) : '')) || brainTint;
   const root = document.documentElement;
   if (tint) root.style.setProperty('--accent', tint); else root.style.removeProperty('--accent');
-  root.classList.toggle('scoped', !!tint);
-  document.body.dataset.brain = tint ? S.domain : '';
+  root.classList.toggle('scoped', !!brainTint);
+  document.body.dataset.brain = brainTint ? S.domain : '';
   const icon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#060a0f"/><circle cx="32" cy="32" r="17" fill="none" stroke="${tint || TINT_ALL}" stroke-width="6"/><circle cx="32" cy="32" r="5.5" fill="${tint || TINT_ALL}"/></svg>`)}`;
   if ($('#icon').getAttribute('href') !== icon) $('#icon').setAttribute('href', icon);
   document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;

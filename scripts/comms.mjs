@@ -1029,14 +1029,17 @@ export function addressArgs(a) {
 
 /**
  * Lines of a send the mail resolved (mail model 3): `resolved` (a topic of another brain, step 3 of the resolution), or
- * a 409 `ambiguous` (the topic is open in several brains; nothing was written) with the exact addresses to send again.
+ * a 409 `ambiguous` (the topic is open in several brains) or `wrong_brain` (the named brain has no such topic, another
+ * one has it open); nothing was written, the line gives the exact addresses to send again.
  */
 export function resolvedNote(data) {
   return data?.resolved ? ` (resolved: ${data.resolved})` : '';
 }
 export function ambiguousLine(res) {
   const d = res?.data?.details || res?.data || {};
-  const list = Array.isArray(d.ambiguous) ? d.ambiguous : null;
+  // `open_in` with `wrong_brain` (mail 2.0.38): the named brain has no such topic and another brain has it open; the
+  // same list, so the same exact addresses.
+  const list = Array.isArray(d.ambiguous) ? d.ambiguous : Array.isArray(d.open_in) ? d.open_in : null;
   if (!list?.length) return null;
   const forms = list.map((e) => {
     // `<brain_name> (<brain>)@<machine>`: the id is unique, the machine names one record.
@@ -1045,5 +1048,6 @@ export function ambiguousLine(res) {
     if (!m || m[2] === '-') return null;
     return `--to ${m[2]}${m[3] && m[3] !== '?' ? `@${m[3]}` : ''}:${d.project}/${d.topic}`;
   }).filter(Boolean);
-  return `topic ${d.project}/${d.topic} is open in ${list.length} brains (${list.join(', ')}); nothing sent; send again with one of: ${forms.join(', ') || '(none has a brain: ask the operator)'}`;
+  const lead = d.wrong_brain ? `brain ${d.wrong_brain} has no open topic ${d.project}/${d.topic}; the topic is open in ${list.join(', ')}` : `topic ${d.project}/${d.topic} is open in ${list.length} brains (${list.join(', ')})`;
+  return `${lead}; nothing sent; send again with one of: ${forms.join(', ') || '(none has a brain: ask the operator)'}`;
 }

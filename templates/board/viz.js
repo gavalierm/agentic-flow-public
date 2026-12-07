@@ -62,7 +62,7 @@ function orbNode(nd, x, y, r, i, sub = true) {
 function leafMark(l, box, color, i, W) {
   const tagName = l.tag || 'button';
   const text = l.sub ? `<span class="lb"><span class="lt">${esc(l.text)}</span><span class="ls">${esc(l.sub)}</span></span>` : `<span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${esc(l.text)}</span>`;
-  return `<${tagName} class="leaf${l.sub ? ' two' : ''}${box.right ? ' r' : ''}" style="${box.right ? `right:${f1(W - box.x)}` : `left:${f1(box.x)}`}px;top:${f1(box.top)}px;max-width:${f1(box.width)}px;height:${box.height}px;--c:${l.color || color};--i:${i}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''}${l.link === undefined ? '' : ` data-l="${l.link}"`} data-nav><i${l.n > 1 ? ` class="num">${l.n}` : '>'}</i>${text}${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
+  return `<${tagName} class="leaf${l.sub ? ' two' : ''}${box.right ? ' r' : ''}" style="${box.right ? `right:${f1(W - box.x)}` : `left:${f1(box.x)}`}px;top:${f1(box.top)}px;max-width:${f1(box.width)}px;height:${box.height}px;--c:${l.color || color};--i:${i}${l.tint ? `;--t:${l.tint}` : ''}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''}${l.link === undefined ? '' : ` data-l="${l.link}"`} data-nav><i${l.n > 1 ? ` class="num">${l.n}` : '>'}</i>${text}${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
 }
 
 /**
@@ -398,7 +398,7 @@ function createMap(canvas, { nodes, edges, onPick, selected = null }) {
       ctx.globalAlpha = dim ? 0.22 : 1;
       ctx.fillStyle = n.color.startsWith('--') ? col(n.color) : n.color;
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI); ctx.fill();
-      if (n.type === 'brain' || n.type === 'repo' || n.type === 'topic') { ctx.lineWidth = (n.type === 'brain' ? 2 : 1.5) / k; ctx.strokeStyle = n.type === 'topic' ? col('--bg') : col('--accent'); ctx.stroke(); }
+      if (n.type === 'brain' || n.type === 'repo' || n.type === 'topic') { ctx.lineWidth = (n.type === 'brain' ? 2 : 1.5) / k; ctx.strokeStyle = n.type === 'topic' ? col('--bg') : n.tint || col('--accent'); ctx.stroke(); }
       if (n.id === selected) { ctx.lineWidth = 2 / k; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3 / k, 0, 2 * Math.PI); ctx.stroke(); }
     }
     ctx.globalAlpha = 1;

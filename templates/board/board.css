@@ -366,6 +366,7 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .leaf > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 60%, transparent); }
 .leaf > i.num { width: 18px; height: 18px; margin: 0 -4.5px; display: grid; place-items: center; font: 700 10px/1 var(--sans); color: var(--bg); }
 .leaf.two { align-items: flex-start; padding-top: 3px; }
+.leaf[style*="--t:"] .lt { color: var(--t); }
 .leaf.two > i { margin-top: 6.5px; }
 .leaf.two > i.num { margin-top: 2px; }
 .leaf .lb { flex: 1; min-width: 0; display: grid; }

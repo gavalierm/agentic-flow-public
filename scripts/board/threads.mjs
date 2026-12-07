@@ -53,11 +53,25 @@ const info = (t) => ({
   archived: t.archived === true, model: t.model || null, updated: t.updatedAt || null, created: t.createdAt || null, parent: t.parentThreadId || null,
 });
 
+/** The colour names of a project icon in T3, in the order of T3: the default colour of a project is an index into it. */
+const T3_COLORS = ['gray', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
 /**
- * The colour of the icon the operator gave a project in T3 (operator 2026-12-07: a brain of the board takes it as its
- * tint): { project id: colour name of T3 }. The CLI of T3 does not print it, so it is read from the store of T3,
- * read-only and in this process (~2 ms, no CLI start). null when there is no store or its shape changed: the board
- * then keeps what it had, and a brain without a colour keeps the tint of its name.
+ * The colour T3 shows for a project without a chosen icon: the monogram takes it from the title (the client of T3
+ * 0.1.14, read 2026-12-07). The store holds no colour then, so the board counts it the same way.
+ */
+export function t3DefaultColor(title) {
+  const text = String(title || '').normalize('NFKC').trim().toLocaleLowerCase('en-US') || 'project';
+  let n = 0;
+  for (const ch of text) n = (n * 31 + ch.codePointAt(0)) % T3_COLORS.length;
+  return T3_COLORS[n];
+}
+
+/**
+ * The colour a project has in T3 (operator 2026-12-07: the board takes it as the tint of a project and of its brain):
+ * { ids: { project id: colour name }, roots: { folder of the project: colour name } }. The colour is the one of the
+ * icon the operator chose, else the default one of the title. The CLI of T3 does not print it, so it is read from the
+ * store of T3, read-only and in this process (~2 ms, no CLI start). null when there is no store or its shape changed:
+ * the board then keeps what it had, and a brain without a colour keeps the tint of its name.
  */
 export async function projectColors(env = process.env) {
   const warn = process.emitWarning;
@@ -68,8 +82,17 @@ export async function projectColors(env = process.env) {
     try { sqlite = await import('node:sqlite'); } finally { process.emitWarning = warn; }
     const db = new sqlite.DatabaseSync(path.join(t3Home(env), 'statev2.sqlite'), { readOnly: true });
     try {
-      const rows = db.prepare('select project_id, project_icon_json from projection_projects where deleted_at is null and project_icon_json is not null').all();
-      return Object.fromEntries(rows.map((r) => [r.project_id, JSON.parse(r.project_icon_json)?.color]).filter(([, c]) => typeof c === 'string'));
+      const rows = db.prepare('select project_id, title, workspace_root, project_icon_json from projection_projects where deleted_at is null').all();
+      const ids = {}, roots = {};
+      for (const r of rows) {
+        let color = null;
+        try { color = r.project_icon_json ? JSON.parse(r.project_icon_json)?.color : null; } catch { /* an icon the board cannot read: the default colour */ }
+        // An emoji icon has no colour: the board keeps the default one of the title.
+        if (!T3_COLORS.includes(color)) color = t3DefaultColor(r.title);
+        ids[r.project_id] = color;
+        if (r.workspace_root) roots[path.resolve(r.workspace_root)] = color;
+      }
+      return { ids, roots };
     } finally { db.close(); }
   } catch { return null; }
 }
@@ -77,7 +100,8 @@ export async function projectColors(env = process.env) {
 /**
  * Threads of T3 for the board: `refresh(held)` reads the threads that hold topics (`held`: ids as the topic records keep
  * them) and their projects, true when something changed; `all()` is { id: info } with `held` on the ones a topic names,
- * `colors()` is { project id: colour name } of the projects of these threads that have a colour in T3.
+ * `colors()` is { project id: colour name } of the projects of these threads; `roots()` is { folder: colour name } of
+ * every project of T3 (the server gives a repo and a brain the colour of the project in their folder).
  */
 export function createThreads({ env = process.env, run = runJson, policy = null, cacheFile = null, readColors = projectColors } = {}) {
   const show = t3ShowCommand(policy || loadPolicy(null), env);
@@ -93,7 +117,7 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   let version = '';
   let busy = false;
   let holders = new Set();
-  let allColors = {};
+  let allColors = { ids: {}, roots: {} };
   let colors = {};
 
   const refresh = async (held = []) => {
@@ -131,13 +155,13 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
         for (const [id, t] of threads) if (t.project === project && !seen.has(id)) { if (want.has(id)) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status }); else threads.delete(id); }
       });
       allColors = (await readColors(env)) || allColors;
-      colors = Object.fromEntries([...projects].sort().filter((p) => allColors[p]).map((p) => [p, allColors[p]]));
-      const body = JSON.stringify([[...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })), colors]);
+      colors = Object.fromEntries([...projects].sort().filter((p) => allColors.ids[p]).map((p) => [p, allColors.ids[p]]));
+      const body = JSON.stringify([[...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })), colors, Object.entries(allColors.roots).sort()]);
       const next = crypto.createHash('sha1').update(body).digest('hex').slice(0, 12);
       if (next === version) return false;
       version = next;
       return true;
     } finally { busy = false; }
   };
-  return { enabled: !!list, refresh, version: () => version, colors: () => colors, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
+  return { enabled: !!list, refresh, version: () => version, colors: () => colors, roots: () => allColors.roots, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
 }

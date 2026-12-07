@@ -91,13 +91,16 @@ function buildModel(data, threads, now, colors) {
     while (used.has(i) && used.size < TINTS.length) i = (i + 1) % TINTS.length;
     used.add(i); d.tint = TINTS[i];
   }
-  // The colour the operator gave the project in T3 goes before the tint of the name (operator 2026-12-07). A brain with
-  // several coloured projects takes the one whose threads hold most of its topics.
+  // The colour of T3 goes before the tint of the name (operator 2026-12-07). In T3 a colour belongs to a project, and a
+  // project of T3 is a repo: a project of the board takes the colour of its repo. A brain takes the colour of the
+  // project of T3 in its own folder, else of the project whose threads hold most of its topics.
+  const C = colors || {};
   const held = {};
-  for (const t of topics) { const p = t.thread?.project; if (p && T3_TINT[(colors || {})[p]]) (held[t.domain] ||= {})[p] = (held[t.domain][p] || 0) + 1; }
+  for (const t of topics) { const p = t.thread?.project; if (p && T3_TINT[C[p]]) (held[t.domain] ||= {})[p] = (held[t.domain][p] || 0) + 1; }
   for (const d of domains) {
     const [top] = Object.entries(held[d.domain] || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    if (top) d.tint = T3_TINT[colors[top[0]]];
+    d.tint = T3_TINT[C[`b:${d.name}`]] || (top && T3_TINT[C[top[0]]]) || d.tint;
+    for (const p of d.repos) p.tint = T3_TINT[C[p.key]] || d.tint;
   }
   return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains, byRepo };
 }
@@ -107,6 +110,8 @@ function queueOf(M, domain, oldest = false) {
   return M.topics.filter((t) => (!domain || t.domain === domain) && (t.lane === 'you' || t.needs > 0))
     .sort((a, b) => (b.stuck.length > 0) - (a.stuck.length > 0) || (a.lane === 'idle') - (b.lane === 'idle') || (oldest ? a.at - b.at : b.at - a.at));
 }
+/** The tint of a project (a repo) of a brain; '' when the brain has no such project. */
+const repoTint = (M, brain, repo) => (repo && M.byRepo.get(`p:${brain}/${repo}`) || {}).tint || '';
 const inDomain = (list, domain) => (domain ? list.filter((x) => x.domain === domain) : list);
 /** Every word of the query is in the folded text. */
 function matcher(q) { const words = fold(q).split(/\s+/).filter(Boolean); return (text) => words.every((w) => text.includes(w)); }
