@@ -26,8 +26,8 @@ import { DONE, QUESTION, WAITING } from '../topic-state.mjs';
 
 /** Work files of an open topic nobody changed for this long are to sort (the board's own threshold, no rule of the flow). */
 export const COLD_DAYS = 7;
-/** The shape of the scan result: the server scans again when its saved scan has another one (2: place, topic and content of an item). */
-export const SCAN_SHAPE = 2;
+/** The shape of the scan result: the server scans again when its saved scan has another one (2: place, topic and content of an item; 3: the repo of an item). */
+export const SCAN_SHAPE = 3;
 /** A CSV this large in the work files is counted as a full export (operator 2026-11-19: mostly full shop exports). */
 export const EXPORT_BYTES = 5 * 1024 * 1024;
 const KNOWLEDGE = { decisions: 'rozhodnutia', memory: 'pamäť', skills: 'skilly', rules: 'pravidlá', exceptions: 'výnimky' };
@@ -66,8 +66,8 @@ const both = (a, b) => { const mat = { ...a.mat }; for (const [k, v] of Object.e
 
 /**
  * The scan of one domain (its brain `b`): { domain, brain, items, mat, exports, backupDirs, oldExports }. An item is
- * { c, g, l, b, n?, st?, why?, act?, t?, p?, mat? }: class, group, label, bytes, files, state of the topic, reason, step,
- * id of its topic, its place on the disk, its kinds of content.
+ * { c, g, l, b, n?, st?, why?, act?, t?, r?, p?, mat? }: class, group, label, bytes, files, state of the topic, reason, step,
+ * id of its topic, its repo (a project of the domain), its place on the disk, its kinds of content.
  */
 export function scanDomain(b, { now = Date.now() } = {}) {
   const domainRoot = b.domainRoot || path.dirname(b.dir);
@@ -137,17 +137,17 @@ export function scanDomain(b, { now = Date.now() } = {}) {
   // The repos of the domain: sources, outputs and the knowledge of the repo. The code is not measured.
   for (const r of domainRepos(domain, b.dir)) {
     const part = (names) => names.filter((n) => hasData(r.dir, n) && layoutOf(r.dir)[n]).reduce((o, n) => { const s = sum(dataPath(r.dir, n), seen); return { bytes: o.bytes + s.bytes, files: o.files + s.files }; }, { bytes: 0, files: 0 });
-    add('V', r.name, 'zdroje', part(['materialy']), { dir: r.dir });
-    add('V', r.name, 'výstupy', part(['outputs', 'docs']), { dir: r.dir });
-    add('V', r.name, 'vedomosti repa', part(REPO_KNOWLEDGE), { dir: r.dir });
+    add('V', r.name, 'zdroje', part(['materialy']), { r: r.name, dir: r.dir });
+    add('V', r.name, 'výstupy', part(['outputs', 'docs']), { r: r.name, dir: r.dir });
+    add('V', r.name, 'vedomosti repa', part(REPO_KNOWLEDGE), { r: r.name, dir: r.dir });
     const doneTrees = { bytes: 0, files: 0, k: 0 };
     for (const w of repoWorktrees(domain, r.name)) {
       const s = sum(w.dir, seen);
-      if (!states.has(w.topic)) add('B', w.topic, `worktree bez témy (${r.name})`, s, { dir: w.dir, why: 'téma už neexistuje', act: 'zmazať worktree' });
+      if (!states.has(w.topic)) add('B', w.topic, `worktree bez témy (${r.name})`, s, { r: r.name, dir: w.dir, why: 'téma už neexistuje', act: 'zmazať worktree' });
       else if (done.has(w.topic)) { doneTrees.bytes += s.bytes; doneTrees.files += s.files; doneTrees.k += 1; }
-      else add('L', w.topic, `worktree (${r.name})`, s, { t: w.topic, dir: w.dir, st: states.get(w.topic) });
+      else add('L', w.topic, `worktree (${r.name})`, s, { t: w.topic, r: r.name, dir: w.dir, st: states.get(w.topic) });
     }
-    add('S', r.name, `worktree hotových tém (${doneTrees.k})`, doneTrees, { why: 'téma je hotová, vetva čaká na zlúčenie alebo zavretie', act: 'overiť zlúčenie, zavrieť tému' });
+    add('S', r.name, `worktree hotových tém (${doneTrees.k})`, doneTrees, { r: r.name, why: 'téma je hotová, vetva čaká na zlúčenie alebo zavretie', act: 'overiť zlúčenie, zavrieť tému' });
   }
   add('O', 'prevádzka', 'história gitu, logy, zápisky, stav stroja', ops, { dir: b.dir });
   return { domain: path.basename(domainRoot), brain: b.name, items, mat, exports, backupDirs: backupDirs.size, oldExports, backupKeep: BACKUP_KEEP };

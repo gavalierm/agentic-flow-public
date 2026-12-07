@@ -30,7 +30,7 @@ async function loadState() {
   rebuild();
 }
 async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.colors = r.colors || {}; S.tv += 1; rebuild(); } }
-async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || (S.sel && S.sel.type === 'scan')) render(); } }
+async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || S.view === 'now' || (S.sel && S.sel.type === 'scan')) render(); } }
 function loadText(ref) {
   if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
   S.text[ref] = 'loading';
@@ -64,7 +64,7 @@ function renderMain() {
     if (mapKey !== key || !$('#map-canvas')) {
       if (map) map.destroy();
       main.innerHTML = viewMap();
-      map = createMap($('#map-canvas'), { ...mapData(S.domain), selected: selNode(), onPick: (n) => (n.pick.type === 'domain' ? setDomain(n.pick.key) : select(n.pick.type, n.pick.key)) });
+      map = createMap($('#map-canvas'), { ...mapData(S.domain), selected: selNode(), onPick: (n) => (n.pick.type === 'domain' ? setDomain(n.pick.key) : n.pick.type === 'focus' ? dive(n.pick.key) : select(n.pick.type, n.pick.key)) });
       mapKey = key;
     } else map.select(selNode());
     shownView = 'map';
@@ -104,11 +104,11 @@ function put(sel, html) { if (written.get(sel) !== html) { $(sel).innerHTML = ht
 function render() {
   if (!M) return;
   $('#brand').title = `Celý mozog: všetky brainy (stroj ${M.data.machine || ''})`;
-  // The top bar is written only when it changes: a new render would close the open list of projects and move the tabs back.
+  // The top bar is written only when it changes: a new render would close the open list of brains and move the tabs back.
   put('#tabs', renderTabs());
   put('#pick-menu', renderPick());
   $('#pick-name').textContent = S.domain || 'Všetky brainy';
-  // The chosen project is the title of the page: every view shows only that brain, and the operator must see it.
+  // The chosen brain is the title of the page: every view shows only that brain, and the operator must see it.
   $('#pick').classList.toggle('on', !!S.domain);
   const tint = (M.domains.find((d) => d.domain === S.domain) || {}).tint || '';
   const root = document.documentElement;
@@ -250,12 +250,13 @@ const ACTIONS = {
   home: () => brainTop(true),
   proj: () => brainTop(false),
   up: () => goUp(),
-  know: (d) => { S.ktype = d.type || null; setView('know'); },
+  know: (d) => { S.ktype = d.type || null; if (d.q !== undefined) S.kq = d.q; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
   feedkind: (d) => { S.feedKind = d.kind || null; renderMain(); },
   scanproj: (d) => { S.scanProj = d.domain; renderMain(); },
   scanclass: (d) => { S.scanClass = S.scanClass === d.c ? null : d.c; renderMain(); },
+  scanview: (d) => { S.scanClass = d.c || null; setView('scan'); },
   scan: (d) => select('scan', d.key),
   rescan: () => { if (S.scan) S.scan.scanning = true; renderMain(); getJson('api/scan?run=1').catch(() => {}); },
   full: (d) => { S.full[d.ref] = true; loadText(d.ref); renderSide(); },
@@ -313,7 +314,8 @@ function paletteItems(q) {
   const match = matcher(q), out = [];
   const add = (kind, dot, title, sub, run, text) => { if (!q.trim() || match(text)) out.push({ kind, dot, title, sub, run }); };
   for (const v of VIEWS) add('pohľad', '', v.label, `kláves ${v.key}`, () => setView(v.id), fold(`${v.label} pohlad`));
-  for (const d of M.domains) add('projekt', '', d.domain, `${d.counts.topics} tém`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} projekt ${d.name}`));
+  for (const d of M.domains) add('brain', '', d.domain, `${d.counts.topics} tém${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} brain domena ${d.name}`));
+  for (const p of M.byRepo.values()) add('projekt', '', p.name, `${p.domain} · ${plural(p.topics.length, 'téma', 'témy', 'tém')}`, () => dive(p.key), fold(`${p.name} projekt repo ${p.domain}`));
   const topics = q.trim() ? M.topics : queueOf(M, S.domain);
   for (const t of topics) add('téma', `<i class="dot ${t.lane}"></i>`, t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
   if (q.trim()) {

@@ -336,6 +336,7 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .olabel { position: absolute; left: 0; top: calc(var(--r) + 11px); translate: -50% 0; display: grid; justify-items: center; white-space: nowrap; line-height: 1.3; text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
 .olabel b { font-weight: 600; }
 .olabel span { font-size: 12px; }
+.olabel .onote { color: var(--text-3); }
 .area.quiet .olabel b { font-weight: 500; color: var(--text-2); }
 .sat { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 9px color-mix(in srgb, var(--c) 70%, transparent); transition: scale .15s; }
 .sat::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
@@ -377,6 +378,10 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .bhead.r { justify-content: flex-end; }
 .bhead b { font-weight: 600; }
 .bhead span { color: var(--text-3); letter-spacing: 0; text-transform: none; }
+/* the name of the lobes as a whole: it opens them as a list */
+.bcap { border-radius: 11px; transition: background .15s; }
+.bcap:hover, .bcap:focus-visible { background: rgba(20, 34, 49, .75); outline: none; }
+.bcap:hover span { color: var(--text); }
 /* a project: what waits for the operator is a hollow ring outside the lobe, what the topic already put in is a dot inside */
 .bp { fill: none; stroke-width: 1.4; stroke-dasharray: 3 5; stroke-linecap: round; opacity: .6; }
 .bl.hot, .bp.hot { opacity: 1; }

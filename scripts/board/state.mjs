@@ -1,10 +1,13 @@
 // Brain board (operator 2026-12-07: "a brain dashboard, an aggregate of the brains, what is open and in progress"): the
 // state of every brain of this machine as one object for the page of bin/board.mjs: the items that wait for the operator
 // (questions and tasks of the handovers, stuck steps), the open topics with their turn state and alarm, the notes, the
-// knowledge (decisions, memory, skills) and the feed of the brain commits.
+// knowledge (decisions, memory, skills) and the feed of the brain commits. A brain is the brain of a domain: the board
+// also names the projects of the domain (its repos) and reads the knowledge each one keeps in itself (operator 2026-12-07:
+// "the brain aggregates several repos and the board does not say it").
 //   - read only: nothing here writes a brain; every reader is the one the flow already has (records, notes, topic files);
-//   - a brain is read again only when its git log moved (every write of a brain is a commit, config.mjs BRAIN_COMMIT_TAG),
-//     so a poll costs one stat per brain (P-079);
+//   - a brain is read again only when its git log moved (every write of a brain is a commit, config.mjs BRAIN_COMMIT_TAG)
+//     or the git log of one of its repos did, so a poll costs one stat per brain and per repo (P-079; the list of the
+//     repos of 9 domains is 1 ms a poll, measured 2026-12-07);
 //   - the page never names a path: a record it may open has a `ref` and the server maps the ref to the file (refs).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,12 +15,12 @@ import crypto from 'node:crypto';
 import { git } from '../util.mjs';
 import { machineRoot, machineName, BRAIN_COMMIT_TAG } from '../config.mjs';
 import { domainBrains, subdirs } from '../stores.mjs';
-import { readTopics, readDecisions, readMemory, readSkills, readRules } from '../records.mjs';
+import { readTopics, readDecisions, readMemory, readSkills, readRules, repoRecords } from '../records.mjs';
 import { readNotes } from '../notes.mjs';
 import { handoverQuestions, handoverTasks, handoverNextStep, sectionItems } from '../brain-checks.mjs';
 import { dataPath, hasData, dataName, dataLayoutVersion, layoutOf } from '../layout.mjs';
 import { isMainTopic } from '../comms.mjs';
-import { domainRepos } from '../repo-knowledge.mjs';
+import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { asList } from '../frontmatter.mjs';
 
 /** Days of the activity strip of a topic and of a brain (commits a day), and of the feed. */
@@ -78,11 +81,24 @@ export function brainLog(brainDir, { now = Date.now(), days = ACTIVITY_DAYS } = 
   return out;
 }
 
-/** State of one brain: { brain, topics, notes, decisions, memory, skills, feed, refs }. `refs`: ref -> file the server may give out. */
-export function brainState(b, { now = Date.now() } = {}) {
+/** What the page gets of a knowledge record, by its kind: one shape for a record of the brain and of a repo. */
+const SHAPE = {
+  decision: (r) => ({ id: str(r.id || r.key).toUpperCase(), title: str(r.title || r.name), topic: str(r.data.topic), created: str(r.data.created), origin: str(r.origin), relates: r.relates_to, supersedes: asList(r.data.supersedes).map(str) }),
+  memory: (r) => ({ id: r.key, type: str(r.type), title: r.description, created: str(r.data.created), updated: str(r.data.updated), origin: str(r.origin), relates: r.relates_to }),
+  skill: (r) => ({ id: r.skillName || r.key, owner: r.owner, title: r.description, created: str(r.data.created), updated: str(r.data.updated) }),
+};
+/** The repos of the domain of a brain: the projects the brain is the brain of. */
+export const brainRepos = (b) => { try { return b.domainRoot ? domainRepos({ root: b.domainRoot }, b.dir) : []; } catch { return []; } };
+
+/**
+ * State of one brain: { brain, topics, notes, decisions, memory, skills, feed, refs }. `refs`: ref -> file the server may
+ * give out. `brain.repos` are the projects of the domain; a record of a project has `repo` (the brain's own has none).
+ */
+export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) {
   const domain = b.domainRoot ? path.basename(b.domainRoot) : b.name;
   const refs = new Map();
   const ref = (kind, id, abs) => { const r = `${b.name}:${kind}:${id}`; refs.set(r, abs); return r; };
+  const rec = (kind, r, id, repo = null) => ({ brain: b.name, domain, ...(repo ? { repo } : {}), ...SHAPE[kind](r), ref: ref(repo ? `${kind}@${repo}` : kind, id, r.abs) });
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const log = safe(() => brainLog(b.dir, { now }), { feed: [], act: [], topics: {}, last: null });
   const L = layoutOf(b.dir);
@@ -116,19 +132,23 @@ export function brainState(b, { now = Date.now() } = {}) {
     }
   }
 
-  const decisions = safe(() => readDecisions(b.dir), []).map((r) => ({ brain: b.name, domain, id: str(r.id || r.key).toUpperCase(), title: str(r.title || r.name), topic: str(r.data.topic), created: str(r.data.created),
-    origin: str(r.origin), relates: r.relates_to, supersedes: asList(r.data.supersedes).map(str), ref: ref('decision', r.key, r.abs) }));
-  const memory = safe(() => readMemory(b.dir), []).map((r) => ({ brain: b.name, domain, id: r.key, type: str(r.type), title: r.description, created: str(r.data.created), updated: str(r.data.updated),
-    origin: str(r.origin), relates: r.relates_to, ref: ref('memory', r.key, r.abs) }));
-  const skills = safe(() => readSkills(b.dir), []).map((r) => ({ brain: b.name, domain, id: r.skillName, owner: r.owner, title: r.description, created: str(r.data.created), updated: str(r.data.updated),
-    ref: ref('skill', `${r.owner}/${r.skillName}`, r.abs) }));
+  const decisions = safe(() => readDecisions(b.dir), []).map((r) => rec('decision', r, r.key));
+  const memory = safe(() => readMemory(b.dir), []).map((r) => rec('memory', r, r.key));
+  const skills = safe(() => readSkills(b.dir), []).map((r) => rec('skill', r, `${r.owner}/${r.skillName}`));
   const rules = safe(() => readRules(b.dir), []).length;
+  const counts = { topics: topics.filter((t) => !t.main).length, decisions: decisions.length, memory: memory.length, skills: skills.length, rules, notesOpen: notes.filter((n) => n.state === 'open').length };
 
-  const brain = {
-    name: b.name, domain, dir: b.dir, layout: safe(() => dataName(dataLayoutVersion(b.dir)), ''), last: log.last, act: log.act,
-    repos: safe(() => domainRepos({ root: b.domainRoot }, b.dir).map((r) => r.name), []),
-    counts: { topics: topics.filter((t) => !t.main).length, decisions: decisions.length, memory: memory.length, skills: skills.length, rules, notesOpen: notes.filter((n) => n.state === 'open').length },
-  };
+  // The projects: the knowledge of the main checkout of each repo (a record a topic worktree changed is not merged yet:
+  // `topic` of repoRecords), a skill by its SKILL.md (the text files beside it are parts of the skill).
+  const into = { decision: decisions, memory, skill: skills };
+  const projects = repos.map((p) => {
+    const own = safe(() => repoRecords({ root: b.domainRoot }, p.name, b.dir), []).filter((r) => !('topic' in r) && (r.kind !== 'skill' || path.basename(r.abs) === 'SKILL.md'));
+    for (const r of own) if (into[r.kind]) into[r.kind].push(rec(r.kind, r, r.key, p.name));
+    const n = (kind) => own.filter((r) => r.kind === kind).length;
+    return { name: p.name, worktrees: safe(() => repoWorktrees({ root: b.domainRoot }, p.name).length, 0), counts: { decisions: n('decision'), memory: n('memory'), skills: n('skill'), rules: n('rule'), runbooks: n('runbook') } };
+  });
+
+  const brain = { name: b.name, domain, dir: b.dir, layout: safe(() => dataName(dataLayoutVersion(b.dir)), ''), last: log.last, act: log.act, repos: projects, counts };
   return { brain, topics, notes, decisions, memory, skills, feed: log.feed.map((e) => ({ ...e, brain: b.name, domain })), refs };
 }
 
@@ -154,12 +174,13 @@ export function createBoard({ root = null, env = process.env } = {}) {
     let changed = false;
     for (const name of [...parts.keys()]) if (!brains.some((b) => b.name === name)) { parts.delete(name); changed = true; }
     for (const b of brains) {
-      const stamp = brainStamp(b.dir);
+      const repos = brainRepos(b);
+      const stamp = [brainStamp(b.dir), ...repos.map((r) => `${r.name}=${brainStamp(r.dir)}`)].join('|');
       const have = parts.get(b.name);
       // The activity strips are by day: a brain nobody wrote is read again when the day changes.
       const day = new Date(now).toDateString();
       if (have && have.stamp === stamp && have.day === day) continue;
-      parts.set(b.name, { stamp, day, ...brainState(b, { now }) });
+      parts.set(b.name, { stamp, day, ...brainState(b, { now, repos }) });
       changed = true;
     }
     if (!changed && body) return false;

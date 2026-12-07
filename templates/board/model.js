@@ -57,13 +57,17 @@ function buildModel(data, threads, now, colors) {
     ...data.skills.map((r) => ({ ...r, type: 'skill', date: ms(r.updated || r.created) || 0 })),
   ];
   const byRef = new Map(know.map((r) => [r.ref, r]));
-  const byId = new Map(know.map((r) => [`${r.brain}|${fold(r.id)}`, r]));
-  // Links of the knowledge: `relates` names a record of the same brain by its id (a path of a file is no record).
+  // A record of a project (a repo of the domain) has `repo`; the brain's own has ''. An id is one of its store.
+  for (const r of know) r.repo = r.repo || '';
+  const byId = new Map(know.map((r) => [`${r.brain}|${r.repo}|${fold(r.id)}`, r]));
+  // Links of the knowledge: `relates` names a record by its id (a path of a file is no record): one of the same store,
+  // else one of the brain.
   const linksOut = new Map(), linksIn = new Map();
   for (const r of know) {
-    r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.type === 'memory' ? r.type : ''}`);
+    r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.repo} ${r.type === 'memory' ? r.type : ''}`);
     for (const raw of [...(r.relates || []), ...(r.supersedes || [])]) {
-      const to = byId.get(`${r.brain}|${fold(String(raw).replace(/\.md$/, '').split('/').pop())}`);
+      const id = fold(String(raw).replace(/\.md$/, '').split('/').pop());
+      const to = byId.get(`${r.brain}|${r.repo}|${id}`) || byId.get(`${r.brain}||${id}`);
       if (!to || to === r) continue;
       (linksOut.get(r.ref) || linksOut.set(r.ref, []).get(r.ref)).push(to);
       (linksIn.get(to.ref) || linksIn.set(to.ref, []).get(to.ref)).push(r);
@@ -75,8 +79,11 @@ function buildModel(data, threads, now, colors) {
   const domains = data.brains.map((b) => {
     const mine = topics.filter((t) => t.brain === b.name);
     const count = (lane) => mine.filter((t) => t.lane === lane && !t.main).length;
-    return { ...b, you: mine.filter((t) => t.lane === 'you').length, run: count('run'), wait: count('wait'), idle: count('idle'), stuck: mine.filter((t) => t.stuck.length).length, actN: sumOf(b.act) };
+    // A project of the brain: a repo of its domain with its open topics and the knowledge it keeps in itself.
+    const repos = (b.repos || []).map((p) => ({ ...p, key: `p:${b.name}/${p.name}`, brain: b.name, domain: b.domain, topics: mine.filter((t) => t.project === p.name && (!t.main || t.needs)), know: know.filter((r) => r.brain === b.name && r.repo === p.name) }));
+    return { ...b, repos, you: mine.filter((t) => t.lane === 'you').length, run: count('run'), wait: count('wait'), idle: count('idle'), stuck: mine.filter((t) => t.stuck.length).length, actN: sumOf(b.act) };
   });
+  const byRepo = new Map(domains.flatMap((d) => d.repos.map((p) => [p.key, p])));
   // A brain gets the tint of its name; two names of one tint: the second one takes the next free tint.
   const used = new Set();
   for (const d of [...domains].sort((a, b) => hash32(a.domain) - hash32(b.domain) || a.domain.localeCompare(b.domain))) {
@@ -92,7 +99,7 @@ function buildModel(data, threads, now, colors) {
     const [top] = Object.entries(held[d.domain] || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     if (top) d.tint = T3_TINT[colors[top[0]]];
   }
-  return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains };
+  return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains, byRepo };
 }
 
 /** The topics that hold something for the operator, the stuck ones first, then the newest. */
