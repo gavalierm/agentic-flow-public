@@ -186,10 +186,8 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .tm-head b { font-weight: 600; color: var(--text); }
 .tm-head .sq { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .tm-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The answer of the scan: a sentence, one bar of the project, the classes as its key. No boxes. */
-.sc-sum { margin: 4px 2px 22px; }
-.scan-lead { margin: 0 0 16px; font: 400 16px/1.45 var(--sans); color: var(--text-2); }
-.scan-lead b { font-weight: 600; color: var(--text); }
+/* The answer of the scan: one bar of the project and the classes as its key, with air around. No boxes. */
+.sc-sum { margin: 26px 2px 30px; }
 .sc-strip { display: flex; gap: 3px; height: 14px; }
 .sc-strip button { flex: 1 0 8px; border-radius: 999px; transition: opacity .15s, filter .12s; }
 .sc-strip button:hover { filter: brightness(1.15); }
@@ -417,7 +415,6 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 @container main (max-width: 720px) {
   .split, .scan-grid { grid-template-columns: minmax(0, 1fr); }
   .sc-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .scan-lead { font-size: 14px; }
   .hide-s { display: none; }
   /* A narrow page keeps the end of the path, the node of the page: the arrow goes up. */
   .path > :not(.crumb-up):not(:last-child) { display: none; }

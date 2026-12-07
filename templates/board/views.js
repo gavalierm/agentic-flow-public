@@ -373,8 +373,6 @@ function viewScan() {
     const only = SCAN_CLASS[S.scanClass] && cur.by[S.scanClass] ? S.scanClass : null;
     const sorted = [...cur.items].sort((a, b) => b.b - a.b);
     const count = (id) => cur.items.filter((i) => i.c === id).length;
-    // The answer of the scan in words, before any picture: how much can go, how much waits, what the rest is.
-    const lead = `${cur.by.B ? `Z <b>${bytes(cur.total)}</b> je <b>${bytes(cur.by.B)}</b> balast (${Math.round((cur.by.B / cur.total) * 100)} %): uvoľní ho zavretie hotových tém.` : `Z <b>${bytes(cur.total)}</b> nie je nič balast.`}${cur.by.S ? ` <b>${bytes(cur.by.S)}</b> čaká na triáž.` : ''}`;
     // One bar of the whole project and its key below it: a part of the bar and a key show the class alone.
     const share = (id) => Math.round(((cur.by[id] || 0) / cur.total) * 100);
     const strip = SCAN_CLASSES.filter((c) => cur.by[c.id]).map((c) => `<button class="c-${c.id}${only && only !== c.id ? ' off' : ''}" style="flex-grow:${cur.by[c.id]}" data-act="scanclass" data-c="${c.id}" data-tip="${tip(`${c.label}: ${c.verdict}`, `${bytes(cur.by[c.id])} (${share(c.id)} %)`, c.what)}" aria-label="${c.label}"></button>`).join('');
@@ -384,7 +382,7 @@ function viewScan() {
     const mats = Object.entries(cur.mat || {}).sort((a, b) => b[1].b - a[1].b), mmax = Math.max(1, ...mats.map((m) => m[1].b));
     const mat = mats.map(([label, m]) => `<div class="bar" style="grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i style="width:${((m.b / mmax) * 100).toFixed(1)}%;background:var(--line-3)" data-tip="${tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`)}"></i></span><span class="num">${bytes(m.b)}</span></div>`).join('')
       + (cur.exports ? `<div class="panel-body dim">${plural(cur.exports, 'plný export', 'plné exporty', 'plných exportov')}, ${plural(cur.backupDirs, 'priečinok záloh', 'priečinky záloh', 'priečinkov záloh')}, ${cur.oldExports} mimo záloh starších ako ${sc.coldDays} dní. Flow drží prvú a posledné ${cur.backupKeep} zálohy témy.</div>` : '');
-    body = `<div class="sc-sum"><p class="scan-lead">${projects.length > 1 ? `<span class="tag proj-tag">${esc(cur.domain)}</span> ` : ''}${lead}</p>
+    body = `<div class="sc-sum">
       <div class="sc-strip">${strip}</div><div class="sc-keys">${keys}</div></div>
     <div class="scan-grid">
       <section class="panel"><h3>${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} <button class="chip on" data-act="scanclass" data-c="${only}">všetky triedy ×</button>` : ''} <span class="right">plocha = miesto na disku · klik na pole: detail</span></h3><div class="panel-body">${scanTree(cur.domain, cur.items, only)}</div></section>
