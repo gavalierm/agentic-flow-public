@@ -3,7 +3,9 @@
 //   - helper (tmp/_pomocne/): the output of one step that can be made again (an export to read, a download, a log, a
 //     script for one run); the end of every turn that does not wait for a job removes it;
 //   - backup (tmp/_zalohy/, also a folder named zaloha or zalohy in tmp/): a copy taken before a write to production
-//     (D-0021 of a domain); the first one of the folder and the last BACKUP_KEEP stay, the end of a turn removes the rest;
+//     (D-0021 of a domain); the first one of the topic and the last BACKUP_KEEP stay, the end of a turn removes the rest.
+//     The limit counts all backup folders of the topic together (operator 2026-12-07: a limit for each folder left 62
+//     full shop exports, 4.2 GB, in 24 backup folders of one brain);
 //   - temporary (the rest of tmp/): the state of the work; it stays until done --topic (P-062).
 //   - a work copy of a skill (a folder with SKILL.md in tmp/) is temporary while it holds a change. One that holds only
 //     versions the git of the brain has, and that nobody changed for a day, goes at the end of a turn (operator
@@ -70,28 +72,31 @@ export function backupFolders(tmp, depth = 3) {
 }
 
 /**
- * Keep the first backup of a folder and the last `keep` (files directly in it, by time; the names of one hardlinked file
- * are one backup), remove the other files: [{ name, bytes }] removed.
+ * Keep the first backup and the last `keep` of the given backup folders taken together (the folders of one topic; files
+ * directly in a folder, by time; the names of one hardlinked file are one backup), remove the other files:
+ * [{ name, dir, bytes }] removed.
  */
-export function pruneBackups(dir, keep = BACKUP_KEEP) {
+export function pruneBackups(dirs, keep = BACKUP_KEEP) {
   const groups = new Map();
-  let entries = [];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
-  for (const e of entries) {
-    if (!e.isFile()) continue;
-    let st;
-    try { st = fs.statSync(path.join(dir, e.name)); } catch { continue; }
-    const key = `${st.dev}:${st.ino}`;
-    const g = groups.get(key) || { names: [], time: st.mtimeMs, bytes: st.size };
-    g.names.push(e.name);
-    groups.set(key, g);
+  for (const dir of [dirs].flat()) {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (!e.isFile()) continue;
+      let st;
+      try { st = fs.statSync(path.join(dir, e.name)); } catch { continue; }
+      const key = `${st.dev}:${st.ino}`;
+      const g = groups.get(key) || { files: [], time: st.mtimeMs, bytes: st.size };
+      g.files.push({ dir, name: e.name });
+      groups.set(key, g);
+    }
   }
   const list = [...groups.values()].sort((a, b) => a.time - b.time);
   if (list.length <= keep + 1) return [];
   const removed = [];
   for (const g of list.slice(1, list.length - keep)) {
-    for (const name of g.names) {
-      try { fs.unlinkSync(path.join(dir, name)); removed.push({ name, bytes: g.names.at(-1) === name ? g.bytes : 0 }); } catch { /* gone */ }
+    for (const f of g.files) {
+      try { fs.unlinkSync(path.join(f.dir, f.name)); removed.push({ ...f, bytes: g.files.at(-1) === f ? g.bytes : 0 }); } catch { /* gone */ }
     }
   }
   return removed;
@@ -182,5 +187,5 @@ export const repoWorkFinding = (dir, map, opts = {}) => workFinding(dir, map, { 
 export function sizeLine(id, tmp, limit) {
   const w = { bytes: tmpFiles(tmp, { keep: rotatedDirs(id, tmp) }).files.reduce((n, f) => n + f.bytes, 0) };
   if (w.bytes <= limit) return null;
-  return `work files of topic ${id}: ${human(w.bytes)} in tmp/ (limit ${human(limit)}). Put a helper file (an export to read, a download, a log, a one-run script) in tmp/${HELPER_DIR}/ (work-dir.mjs --helper; the end of the turn removes it) and a backup before a write in tmp/${BACKUP_DIR}/ (work-dir.mjs --backup; the first and the last ${BACKUP_KEEP} stay); remove what the topic does not need (P-062)`;
+  return `work files of topic ${id}: ${human(w.bytes)} in tmp/ (limit ${human(limit)}). Put a helper file (an export to read, a download, a log, a one-run script) in tmp/${HELPER_DIR}/ (work-dir.mjs --helper; the end of the turn removes it) and a backup before a write in tmp/${BACKUP_DIR}/ (work-dir.mjs --backup; the first and the last ${BACKUP_KEEP} of the topic stay); remove what the topic does not need (P-062)`;
 }

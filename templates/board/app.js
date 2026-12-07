@@ -1,0 +1,265 @@
+// Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
+// search. The page only reads: every request is a GET with the token of the board.
+const S = {
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, qOld: false,
+  data: null, threads: null, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
+};
+let M = null;
+let map = null, mapKey = '', shownView = '';
+const main = $('#main'), detail = $('#detail');
+
+/* ---- server ---- */
+const api = (path) => `${path}${path.includes('?') ? '&' : '?'}k=${encodeURIComponent(BOARD.k || '')}`;
+async function getJson(path, etag = null) {
+  const res = await fetch(api(path), { headers: etag ? { 'if-none-match': `"${etag}"` } : {}, cache: 'no-store' });
+  if (res.status === 304) return null;
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json();
+}
+async function loadState() {
+  const data = await getJson('api/state', S.data ? S.data.version : null);
+  if (!data || (S.data && data.version === S.data.version)) return;
+  if (S.data) {
+    const before = new Map(S.data.topics.map((t) => [t.key, t.updated]));
+    S.flash = new Set(data.topics.filter((t) => before.get(t.key) !== t.updated).map((t) => t.key));
+    setTimeout(() => { S.flash = new Set(); }, 2600);
+  }
+  S.data = data; S.changed = Date.now();
+  rebuild();
+}
+async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.tv += 1; rebuild(); } }
+async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan') render(); } }
+function loadText(ref) {
+  if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
+  S.text[ref] = 'loading';
+  getJson(`api/text?ref=${encodeURIComponent(ref)}`).then((r) => { S.text[ref] = r; }, () => { S.text[ref] = 'error'; }).then(() => renderSide());
+}
+let es = null, hiddenTimer = 0;
+function connect() {
+  if (!BOARD.live || es) return;
+  es = new EventSource(api('api/events'));
+  const on = (name, fn) => es.addEventListener(name, () => { setLive('on'); fn().catch(() => {}); });
+  on('hello', () => Promise.all([loadState(), loadThreads(), loadScan()]));
+  on('state', loadState); on('threads', loadThreads); on('scan', loadScan);
+  es.onopen = () => setLive('on');
+  es.onerror = () => setLive('off');
+}
+function disconnect() { if (es) { es.close(); es = null; } }
+function setLive(v) { if (S.live !== v) { S.live = v; renderLive(); } }
+function renderLive() {
+  const el = $('#live'), snap = !BOARD.live;
+  el.className = `live ${snap ? 'snap' : S.live}`;
+  $('#live-text').textContent = snap ? `snímka ${S.data ? stamp(S.data.at) : ''}` : S.live === 'on' ? `LIVE${S.changed ? ` · zmena ${ago(S.changed)}` : ''}` : S.live === 'off' ? 'bez spojenia' : 'pripájam…';
+  el.title = snap ? 'Snímka stavu: nemení sa. Živý board spustí `board.mjs start`.' : 'Board číta brainy naživo: zmena brainu príde do 2 sekúnd, vlákna T3 raz za 3 minúty.';
+}
+
+/* ---- render ---- */
+function rebuild() { if (!S.data) return; M = buildModel(S.data, S.threads || {}, Date.now()); render(); }
+function selNode() { return S.sel ? (S.sel.type === 'topic' ? `t:${S.sel.key}` : `r:${S.sel.key}`) : null; }
+function renderMain() {
+  if (S.view === 'map') {
+    const key = `${S.data.version}|${S.domain}|${S.tv}`;
+    if (mapKey !== key || !$('#map-canvas')) {
+      if (map) map.destroy();
+      main.innerHTML = viewMap();
+      map = createMap($('#map-canvas'), { ...mapData(S.domain), selected: selNode(), onPick: (n) => (n.pick.type === 'domain' ? setDomain(n.pick.key) : select(n.pick.type, n.pick.key)) });
+      mapKey = key;
+    } else map.select(selNode());
+    shownView = 'map';
+    return;
+  }
+  if (map) { map.destroy(); map = null; mapKey = ''; }
+  const active = document.activeElement, keep = active && active.id && main.contains(active) ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
+  const top = shownView === S.view ? main.scrollTop : 0;
+  main.innerHTML = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
+  main.scrollTop = top;
+  shownView = S.view;
+  if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.a, keep.b); } catch { /* not a text field */ } } }
+}
+function renderSide() {
+  const html = M ? renderDetail() : '';
+  if (!html && S.sel) S.sel = null;
+  const top = detail.dataset.key === (S.sel ? `${S.sel.type}:${S.sel.key}` : '') ? detail.scrollTop : 0;
+  detail.hidden = !html;
+  detail.innerHTML = html;
+  detail.dataset.key = S.sel ? `${S.sel.type}:${S.sel.key}` : '';
+  detail.scrollTop = top;
+}
+function render() {
+  if (!M) return;
+  $('#machine').textContent = `// ${M.data.machine || ''}`;
+  $('#kpis').innerHTML = renderKpis();
+  $('#rail').innerHTML = renderRail();
+  document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}Brain board`;
+  renderLive();
+  renderMain();
+  renderSide();
+}
+
+/* ---- navigation ---- */
+function writeHash() {
+  const p = new URLSearchParams();
+  p.set('v', S.view);
+  if (S.domain) p.set('d', S.domain);
+  if (S.lane) p.set('l', S.lane);
+  if (S.sel) p.set('s', `${S.sel.type}:${S.sel.key}`);
+  const next = `#${p.toString()}`;
+  if (location.hash !== next) history.replaceState(null, '', next);
+}
+function readHash() {
+  const p = new URLSearchParams((BOARD.hash || location.hash).replace(/^#/, ''));
+  if (VIEWS.some((v) => v.id === p.get('v'))) S.view = p.get('v');
+  S.domain = p.get('d') || null;
+  S.lane = LANE[p.get('l')] ? p.get('l') : null;
+  const s = p.get('s'), i = s ? s.indexOf(':') : -1;
+  S.sel = i > 0 ? { type: s.slice(0, i), key: s.slice(i + 1) } : null;
+  if (S.sel && S.sel.type === 'rec') loadText(S.sel.key);
+}
+function setView(v) { S.view = v; writeHash(); render(); main.focus({ preventScroll: true }); }
+function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; writeHash(); render(); }
+function select(type, key) {
+  S.sel = type ? { type, key } : null;
+  if (type === 'rec') loadText(key);
+  writeHash();
+  renderMain(); renderSide();
+}
+function openThread() {
+  const t = S.sel && S.sel.type === 'topic' ? M.byKey.get(S.sel.key) : null;
+  if (t && t.thread && t.thread.link) window.open(t.thread.link, '_blank', 'noopener');
+}
+function moveCursor(step) {
+  const items = $$('[data-nav]', main);
+  if (!items.length) return;
+  const at = items.findIndex((el) => el.classList.contains('sel'));
+  const next = items[Math.max(0, Math.min(items.length - 1, at === -1 ? (step > 0 ? 0 : items.length - 1) : at + step))];
+  const act = next.dataset.act, key = next.dataset.key || next.dataset.ref;
+  if (act === 'topic' || act === 'rec') { select(act, key); const el = $$('[data-nav]', main).find((x) => (x.dataset.key || x.dataset.ref) === key); if (el) el.scrollIntoView({ block: 'nearest' }); } else next.scrollIntoView({ block: 'nearest' });
+}
+function stepDomain(step) {
+  const names = [null, ...M.domains.map((d) => d.domain)];
+  const next = names[(names.indexOf(S.domain) + step + names.length) % names.length];
+  S.domain = next; S.scanProj = null; writeHash(); render();
+}
+
+/* ---- actions ---- */
+const ACTIONS = {
+  view: (d) => setView(d.view),
+  domain: (d) => setDomain(d.domain),
+  topic: (d) => select('topic', d.key),
+  rec: (d) => select('rec', d.ref),
+  close: () => select(null),
+  lane: (d) => { S.lane = d.lane || null; S.view = 'topics'; writeHash(); render(); },
+  tsort: (d) => { S.tsort = { col: d.col, dir: S.tsort.col === d.col ? -S.tsort.dir : 1 }; renderMain(); },
+  qsort: () => { S.qOld = !S.qOld; renderMain(); },
+  notestate: (d) => { S.noteState = d.state; renderMain(); },
+  ktype: (d) => { S.ktype = d.type || null; renderMain(); },
+  feedkind: (d) => { S.feedKind = d.kind || null; renderMain(); },
+  scanproj: (d) => { S.scanProj = d.domain; renderMain(); },
+  rescan: () => { if (S.scan) S.scan.scanning = true; renderMain(); getJson('api/scan?run=1').catch(() => {}); },
+  full: (d) => { S.full[d.ref] = true; loadText(d.ref); renderSide(); },
+  help: () => toggleHelp(true),
+  palette: () => openPalette(),
+};
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('a[href]')) return;
+  const el = ev.target.closest('[data-act]');
+  if (el && ACTIONS[el.dataset.act]) { ev.preventDefault(); ACTIONS[el.dataset.act](el.dataset); return; }
+  if (ev.target.id === 'palette') closePalette();
+  if (ev.target.id === 'help') toggleHelp(false);
+  if (ev.target.closest('#err')) $('#err').hidden = true;
+});
+$('#open-palette').addEventListener('click', () => openPalette());
+main.addEventListener('input', (ev) => { if (ev.target.id === 'kq') { S.kq = ev.target.value; $('#k-results').innerHTML = knowRows(); } });
+
+/* ---- tooltip ---- */
+const tipEl = $('#tip');
+function showTip(text, ev) {
+  if (!text) { tipEl.hidden = true; return; }
+  const [head, ...rest] = String(text).split('\n');
+  tipEl.innerHTML = `<b>${esc(head)}</b>${rest.map((l) => `<span>${esc(l.length > 170 ? `${l.slice(0, 169)}…` : l)}</span>`).join('<br>')}`;
+  tipEl.hidden = false;
+  const r = tipEl.getBoundingClientRect();
+  tipEl.style.left = `${Math.max(6, Math.min(window.innerWidth - r.width - 6, ev.clientX + 14))}px`;
+  tipEl.style.top = `${ev.clientY + 18 + r.height > window.innerHeight ? Math.max(6, ev.clientY - r.height - 12) : ev.clientY + 18}px`;
+}
+document.addEventListener('mousemove', (ev) => {
+  if (ev.target && ev.target.id === 'map-canvas') return;
+  const el = ev.target.closest ? ev.target.closest('[data-tip]') : null;
+  showTip(el ? el.dataset.tip : null, ev);
+});
+
+/* ---- palette ---- */
+const palette = $('#palette'), pInput = $('#palette-input'), pList = $('#palette-list');
+let pItems = [], pAt = 0;
+function paletteItems(q) {
+  const match = matcher(q), out = [];
+  const add = (kind, dot, title, sub, run, text) => { if (!q.trim() || match(text)) out.push({ kind, dot, title, sub, run }); };
+  for (const v of VIEWS) add('pohľad', '', v.label, `kláves ${v.key}`, () => setView(v.id), fold(`${v.label} pohlad`));
+  for (const d of M.domains) add('projekt', '', d.domain, `${d.counts.topics} tém`, () => { S.domain = d.domain; writeHash(); render(); }, fold(`${d.domain} projekt ${d.name}`));
+  const topics = q.trim() ? M.topics : queueOf(M, S.domain);
+  for (const t of topics) add('téma', `<i class="dot ${t.lane}"></i>`, t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
+  if (q.trim()) {
+    for (const r of M.know) add(KTYPE[r.type].one, `<i class="kdot ${r.type}"></i>`, r.type === 'decision' ? `${r.id} · ${r.title}` : r.id, r.domain, () => select('rec', r.ref), r.text);
+    for (const n of M.notes) add('zápisok', '<i class="kdot note"></i>', n.title, `${n.domain} · ${n.channel}`, () => select('rec', n.ref), n.text);
+  }
+  return out.slice(0, 60);
+}
+function renderPalette() {
+  pItems = paletteItems(pInput.value);
+  pAt = Math.max(0, Math.min(pAt, pItems.length - 1));
+  pList.innerHTML = pItems.map((p, i) => `<button class="pi${i === pAt ? ' on' : ''}" data-i="${i}">${p.dot}<span class="t">${esc(p.title)}</span><span class="k">${esc(p.sub)} · ${esc(p.kind)}</span></button>`).join('') || '<div class="empty">Nič nenájdené.</div>';
+  const on = $('.pi.on', pList);
+  if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function openPalette() { if (!M) return; palette.hidden = false; pInput.value = ''; pAt = 0; renderPalette(); pInput.focus(); }
+function closePalette() { palette.hidden = true; }
+function runPalette(i) { const p = pItems[i]; closePalette(); if (p) p.run(); }
+pInput.addEventListener('input', () => { pAt = 0; renderPalette(); });
+pList.addEventListener('click', (ev) => { const el = ev.target.closest('.pi'); if (el) runPalette(Number(el.dataset.i)); });
+function toggleHelp(on) { const el = $('#help'); el.innerHTML = HELP; el.hidden = !on; }
+
+/* ---- keys ---- */
+document.addEventListener('keydown', (ev) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openPalette(); return; }
+  if (!palette.hidden) {
+    if (ev.key === 'Escape') closePalette();
+    else if (ev.key === 'ArrowDown') { ev.preventDefault(); pAt += 1; renderPalette(); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); pAt -= 1; renderPalette(); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); runPalette(pAt); }
+    return;
+  }
+  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel) select(null); return; }
+  if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !M) return;
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role="button"], tr[data-act]')) { ev.preventDefault(); ev.target.click(); return; }
+  const view = VIEWS.find((v) => v.key === ev.key);
+  if (view) { setView(view.id); return; }
+  if (ev.key === '/') { ev.preventDefault(); openPalette(); }
+  else if (ev.key === '?') toggleHelp($('#help').hidden);
+  else if (ev.key === 'j' || ev.key === 'ArrowDown') { ev.preventDefault(); moveCursor(1); }
+  else if (ev.key === 'k' || ev.key === 'ArrowUp') { ev.preventDefault(); moveCursor(-1); }
+  else if (ev.key === 'o') openThread();
+  else if (ev.key === ']') stepDomain(1);
+  else if (ev.key === '[') stepDomain(-1);
+  else if (ev.key === '0') { S.domain = null; writeHash(); render(); }
+});
+
+/* ---- start ---- */
+window.addEventListener('error', (ev) => { const el = $('#err'); el.textContent = `Chyba stránky: ${ev.message} (${String(ev.filename || '').split('/').pop()}:${ev.lineno})`; el.hidden = false; });
+window.addEventListener('hashchange', () => { readHash(); render(); });
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(hiddenTimer);
+  // A hidden page stops the stream after a minute, so the server reads T3 and the disk only for a page somebody sees.
+  if (document.hidden) hiddenTimer = setTimeout(disconnect, 60e3);
+  else if (BOARD.live && !es) { connect(); loadState().catch(() => {}); }
+});
+// The ages on the page move with the clock; the stream may be cut by a proxy, so the state is also polled.
+setInterval(() => { if (!M || !palette.hidden || document.hidden) return; if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { renderLive(); return; } M = buildModel(S.data, S.threads || {}, Date.now()); render(); }, 30e3);
+setInterval(() => { if (BOARD.live && !document.hidden && (!es || es.readyState !== 1)) loadState().then(() => loadThreads()).catch(() => {}); }, 15e3);
+readHash();
+if (BOARD.live) {
+  loadState().then(() => { connect(); }).catch((err) => { setLive('off'); $('#main').innerHTML = `<div class="empty">Board neodpovedá: ${esc(err.message)}</div>`; connect(); });
+} else {
+  S.data = BOARD.state; S.threads = BOARD.threads || {}; S.scan = { scanning: false, scan: BOARD.scan || null };
+  rebuild();
+}

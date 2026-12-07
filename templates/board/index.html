@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Brain board</title>
+<style>/*BOARD_CSS*/</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="brand-mark"></span><b>BRAIN</b><span class="brand-sub" id="machine"></span></div>
+    <div class="kpis" id="kpis"></div>
+    <button class="search" id="open-palette" type="button" title="Hľadať a skákať (/ alebo Ctrl+K)"><span>Hľadať tému, rozhodnutie, zápisok…</span><kbd>/</kbd></button>
+    <div class="live" id="live" title=""><i></i><span id="live-text">…</span></div>
+  </header>
+  <nav class="rail" id="rail"></nav>
+  <main class="main" id="main" tabindex="-1"></main>
+  <aside class="detail" id="detail" hidden></aside>
+</div>
+<div class="palette" id="palette" hidden>
+  <div class="palette-box">
+    <input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="Téma, rozhodnutie, pamäť, skill, zápisok, projekt, pohľad…">
+    <div class="palette-list" id="palette-list"></div>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> výber</span><span><kbd>Enter</kbd> otvoriť</span><span><kbd>Esc</kbd> zavrieť</span></div>
+  </div>
+</div>
+<div class="help" id="help" hidden></div>
+<div class="tip" id="tip" hidden></div>
+<div class="err" id="err" hidden></div>
+<script>/*BOARD_BOOT*/</script>
+<script>/*BOARD_JS*/</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+// Brain board, the model of the page: what the views read, computed once from the state of the server, the threads of
+// T3 and the clock. A topic gets one lane, the answer to "who moves next":
+//   you   the operator: the turn ended with a question, or the handover holds a question, a task or a stuck step;
+//   run   the agent: the thread of the topic runs in T3 now;
+//   wait  an event: the turn waits for an alarm (timer, mail, a background task);
+//   idle  nobody: the turn is done and the topic is not closed.
+const LANES = [
+  { id: 'you', label: 'Čaká na teba', short: 'na tebe' },
+  { id: 'run', label: 'Beží', short: 'beží' },
+  { id: 'wait', label: 'Čaká na udalosť', short: 'čaká' },
+  { id: 'idle', label: 'Hotovo, neuzavreté', short: 'hotovo' },
+];
+const LANE = Object.fromEntries(LANES.map((l) => [l.id, l]));
+const KTYPES = [
+  { id: 'decision', label: 'Rozhodnutia', one: 'rozhodnutie' },
+  { id: 'memory', label: 'Pamäť', one: 'pamäť' },
+  { id: 'skill', label: 'Skilly', one: 'skill' },
+];
+const KTYPE = Object.fromEntries(KTYPES.map((k) => [k.id, k]));
+const THREAD_STATUS = { running: 'beží', completed: 'ťah skončil', interrupted: 'prerušené', cancelled: 'zrušené', failed: 'zlyhalo' };
+const FEED_KIND = { handover: 'handover', turn: 'ťah', create: 'nová téma', done: 'uzavreté', result: 'výsledok', decision: 'rozhodnutie', memory: 'pamäť', skill: 'skill', note: 'zápisok', source: 'zdroj', rule: 'pravidlo', person: 'osoba', other: 'iné' };
+/** An alarm this late is missed: the turn waits and nothing woke it. */
+const MISSED_MS = 10 * MIN;
+
+function buildModel(data, threads, now) {
+  const th = threads || {};
+  const topics = data.topics.map((t) => {
+    const thread = t.holder ? th[t.holder.thread] || null : null;
+    const running = !!thread && thread.status === 'running' && !thread.archived;
+    const needs = t.questions.length + t.tasks.length + t.stuck.length;
+    const alarm = ms(t.alarmAt);
+    const missed = t.state === 'čakám' && !Number.isNaN(alarm) && alarm < now - MISSED_MS;
+    let lane = 'idle';
+    if (running) lane = 'run';
+    else if (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed) lane = 'you';
+    else if (t.state === 'čakám') lane = 'wait';
+    return { ...t, thread, running, needs, missed, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
+  });
+  const byKey = new Map(topics.map((t) => [t.key, t]));
+  // The domain of a T3 project: the one whose topics its threads hold.
+  const projectDomain = {};
+  for (const t of topics) if (t.thread?.project) projectDomain[t.thread.project] = t.domain;
+  const free = Object.values(th).filter((x) => !x.held && !x.settled && !x.archived).map((x) => ({ ...x, domain: projectDomain[x.project] || '', at: ms(x.updated) || 0 })).sort((a, b) => b.at - a.at);
+  const running = [...topics.filter((t) => t.running).map((t) => ({ kind: 'topic', topic: t, thread: t.thread, domain: t.domain })), ...free.filter((x) => x.status === 'running').map((x) => ({ kind: 'thread', thread: x, domain: x.domain }))];
+
+  const know = [
+    ...data.decisions.map((r) => ({ ...r, type: 'decision', date: ms(r.created) || 0 })),
+    ...data.memory.map((r) => ({ ...r, type: 'memory', date: ms(r.updated || r.created) || 0 })),
+    ...data.skills.map((r) => ({ ...r, type: 'skill', date: ms(r.updated || r.created) || 0 })),
+  ];
+  const byRef = new Map(know.map((r) => [r.ref, r]));
+  const byId = new Map(know.map((r) => [`${r.brain}|${fold(r.id)}`, r]));
+  // Links of the knowledge: `relates` names a record of the same brain by its id (a path of a file is no record).
+  const linksOut = new Map(), linksIn = new Map();
+  for (const r of know) {
+    r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.type === 'memory' ? r.type : ''}`);
+    for (const raw of [...(r.relates || []), ...(r.supersedes || [])]) {
+      const to = byId.get(`${r.brain}|${fold(String(raw).replace(/\.md$/, '').split('/').pop())}`);
+      if (!to || to === r) continue;
+      (linksOut.get(r.ref) || linksOut.set(r.ref, []).get(r.ref)).push(to);
+      (linksIn.get(to.ref) || linksIn.set(to.ref, []).get(to.ref)).push(r);
+    }
+  }
+  const notes = data.notes.map((n) => ({ ...n, type: 'note', at: ms(n.created) || 0, closedAt: ms(n.closed || n.updated) || 0, text: fold(`${n.title} ${n.channel} ${n.topic} ${n.domain} ${n.preview}`) }));
+  for (const n of notes) byRef.set(n.ref, n);
+
+  const domains = data.brains.map((b) => {
+    const mine = topics.filter((t) => t.brain === b.name);
+    const count = (lane) => mine.filter((t) => t.lane === lane && !t.main).length;
+    return { ...b, you: mine.filter((t) => t.lane === 'you').length, run: count('run'), wait: count('wait'), idle: count('idle'), stuck: mine.filter((t) => t.stuck.length).length, actN: sumOf(b.act) };
+  });
+  return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains };
+}
+
+/** The topics that hold something for the operator, the stuck ones first, then the newest. */
+function queueOf(M, domain, oldest = false) {
+  return M.topics.filter((t) => (!domain || t.domain === domain) && (t.lane === 'you' || t.needs > 0))
+    .sort((a, b) => (b.stuck.length > 0) - (a.stuck.length > 0) || (a.lane === 'idle') - (b.lane === 'idle') || (oldest ? a.at - b.at : b.at - a.at));
+}
+const inDomain = (list, domain) => (domain ? list.filter((x) => x.domain === domain) : list);
+/** Every word of the query is in the folded text. */
+function matcher(q) { const words = fold(q).split(/\s+/).filter(Boolean); return (text) => words.every((w) => text.includes(w)); }
+const stateLine = (t, now) => {
+  if (t.running) return 'vlákno beží';
+  if (t.missed) return `zmeškaný alarm pred ${span(now - ms(t.alarmAt))}`;
+  if (t.state === 'čakám') return t.alarmAt ? `alarm ${ago(t.alarmAt, now)}` : 'čaká bez alarmu';
+  return t.state || '–';
+};

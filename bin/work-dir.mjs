@@ -5,7 +5,7 @@
 // scratch/ of the project. --main: the folder of topic main, for a file several topics read (a loop log). Project and
 // brain from --project, WORKFLOW_PROJECT_DIR or cwd; thread from WORKFLOW_THREAD_ID or T3CODE_THREAD_ID. Skill scripts
 // call it instead of a fixed path (operator 2026-11-14: scripts and skills stay maintainable only without fixed paths).
-// --helper: <folder>/_pomocne (the end of the turn removes it), --backup: <folder>/_zalohy (the first and the last 3 stay),
+// --helper: <folder>/_pomocne (the end of the turn removes it), --backup: <folder>/_zalohy (the first and the last 3 of the topic stay),
 // in layout 2 only (P-062, scripts/work-classes.mjs).
 import fs from 'node:fs';
 import { parseArgs, fail } from '../scripts/util.mjs';

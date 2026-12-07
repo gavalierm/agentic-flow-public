@@ -1,0 +1,105 @@
+// Brain board, the threads of T3: for the thread that holds a topic its title, link and state in T3 (runs now, settled,
+// snoozed), and the threads of the same T3 projects that hold no topic and are not settled (work that no topic covers).
+//   - T3 is read through its CLI, the command of policy `thread_title.command` (thread-title.mjs t3ShowCommand): `show` of
+//     a thread gives its project, `list --project <id>` gives every thread of the project in one call;
+//   - a call of the CLI costs ~0.7 s of CPU (P-079), so: the project of a thread is asked once, a cycle is one `list` a
+//     project, at most CONCURRENCY calls run at a time and the server runs a cycle only while a page is open;
+//   - a harness without T3 (no command, the CLI fails): no threads, the board works without them.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { loadPolicy } from '../config.mjs';
+import { t3ShowCommand } from '../thread-title.mjs';
+
+export const THREADS_TIMEOUT_MS = 8000;
+/** Calls of the CLI at a time: each one starts a runtime, more of them would load the machine the threads work on. */
+const CONCURRENCY = 3;
+
+/** `cmd args` -> its JSON, null when it fails. Low priority: the board never competes with a thread's work. */
+function runJson(cmd, args, { env = process.env, timeout = THREADS_TIMEOUT_MS } = {}) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try { child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'ignore'], timeout }); } catch { resolve(null); return; }
+    try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* not allowed or already gone */ }
+    child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => { if (code !== 0) { resolve(null); return; } try { resolve(JSON.parse(out)); } catch { resolve(null); } });
+  });
+}
+
+async function pool(items, n, fn) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => { while (queue.length) await fn(queue.shift()); }));
+}
+
+const info = (t) => ({
+  id: String(t.threadId), project: t.projectId || null, title: typeof t.title === 'string' ? t.title : '', link: typeof t.link === 'string' ? t.link : null,
+  status: t.status || null, settled: t.settled === true, settledAt: t.settledAt || null, snoozed: t.snoozed === true, snoozedUntil: t.snoozedUntil || null,
+  archived: t.archived === true, model: t.model || null, updated: t.updatedAt || null, created: t.createdAt || null, parent: t.parentThreadId || null,
+});
+
+/**
+ * Threads of T3 for the board: `refresh(held)` reads the threads that hold topics (`held`: ids as the topic records keep
+ * them) and their projects, true when something changed; `all()` is { id: info } with `held` on the ones a topic names.
+ */
+export function createThreads({ env = process.env, run = runJson, policy = null, cacheFile = null } = {}) {
+  const show = t3ShowCommand(policy || loadPolicy(null), env);
+  // The list command is the show command with the other subcommand: one policy key names the CLI (DRY).
+  const at = show.indexOf('show');
+  const list = at === -1 ? null : show.map((a, i) => (i === at ? 'list' : a));
+  // The project of a thread does not change: kept in `cacheFile`, so a restart of the board asks T3 for no thread twice.
+  const projectOf = new Map();
+  if (cacheFile) { try { for (const [id, p] of Object.entries(JSON.parse(fs.readFileSync(cacheFile, 'utf8')))) projectOf.set(id, p); } catch { /* no cache yet */ } }
+  const saveProjects = () => { if (!cacheFile) return; try { fs.mkdirSync(path.dirname(cacheFile), { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify(Object.fromEntries(projectOf))); } catch { /* the cache is a convenience */ } };
+  const asked = new Set();
+  const threads = new Map();
+  let version = '';
+  let busy = false;
+  let holders = new Set();
+
+  const refresh = async (held = []) => {
+    if (!list || busy) return false;
+    busy = true;
+    try {
+      const want = new Set(held.filter(Boolean).map(String));
+      holders = want;
+      // A thread asked once and not found (archived long ago, another machine) is not asked again in this run.
+      const unknown = [...want].filter((id) => !projectOf.has(id) && !asked.has(id));
+      await pool(unknown, CONCURRENCY, async (id) => {
+        asked.add(id);
+        const r = await run(show[0], [...show.slice(1), id], { env });
+        const t = r?.thread;
+        if (!t?.threadId) return;
+        projectOf.set(id, t.projectId || null);
+        threads.set(id, info(t));
+      });
+      if (unknown.length) saveProjects();
+      const projects = new Set([...want].map((id) => projectOf.get(id)).filter(Boolean));
+      await pool([...projects], CONCURRENCY, async (project) => {
+        const r = await run(list[0], [...list.slice(1), '--project', project], { env });
+        const rows = Array.isArray(r) ? r : r?.threads;
+        if (!Array.isArray(rows)) return;
+        const seen = new Set();
+        for (const t of rows) {
+          if (!t?.threadId) continue;
+          const id = String(t.threadId);
+          seen.add(id);
+          // A thread without a topic is kept while it is open work: settled ones are the history of T3, not of the board.
+          if (want.has(id) || !t.settled) threads.set(id, { ...info(t), id });
+          else threads.delete(id);
+        }
+        // A thread of this project the list no longer names is archived (the list leaves archived threads out).
+        for (const [id, t] of threads) if (t.project === project && !seen.has(id)) { if (want.has(id)) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status }); else threads.delete(id); }
+      });
+      const body = JSON.stringify([...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })));
+      const next = crypto.createHash('sha1').update(body).digest('hex').slice(0, 12);
+      if (next === version) return false;
+      version = next;
+      return true;
+    } finally { busy = false; }
+  };
+  return { enabled: !!list, refresh, version: () => version, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
+}

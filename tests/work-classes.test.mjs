@@ -1,6 +1,7 @@
 // keep: guarded
 // Classes of work files (operator 2026-11-19, 13 GB in one domain): the end of a turn empties tmp/_pomocne/ and keeps in a
-// backup folder only the first backup and the last three (hardlinked names are one backup); nothing else is deleted.
+// the backup folders of a topic only the first backup and the last three (hardlinked names are one backup; the limit
+// counts the folders together, operator 2026-12-07); nothing else is deleted.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,6 +35,13 @@ test('helpers go, backups keep the first and the last 3, the rest of tmp/ stays'
     assert.deepEqual(pruneBackups(z).map((r) => r.name).sort(), ['b1.csv', 'b2-copy.csv', 'b2.csv']);
     assert.deepEqual(fs.readdirSync(z).sort(), ['b0.csv', 'b3.csv', 'b4.csv', 'b5-copy.csv', 'b5.csv', 'kontrola']);
     assert.deepEqual(pruneBackups(z), []);
+    // A second backup folder of the same topic: the limit is one for the topic, not one for each folder.
+    const z2 = path.join(tmp, '_zalohy');
+    fs.mkdirSync(z2);
+    for (let i = 6; i < 8; i += 1) { const f = path.join(z2, `b${i}.csv`); fs.writeFileSync(f, `state ${i}`); fs.utimesSync(f, 1000 + i, 1000 + i); }
+    assert.deepEqual(pruneBackups(backupFolders(tmp)).map((r) => r.name).sort(), ['b3.csv', 'b4.csv']);
+    assert.deepEqual(fs.readdirSync(z).sort(), ['b0.csv', 'b5-copy.csv', 'b5.csv', 'kontrola']);
+    assert.deepEqual(fs.readdirSync(z2).sort(), ['b6.csv', 'b7.csv']);
     assert.equal(fs.readFileSync(path.join(tmp, 'navrh.md'), 'utf8'), 'keep');
     assert.equal(sizeLine('t', tmp, 1e6), null);
     assert.match(sizeLine('t', tmp, 1), /work files of topic t: .* in tmp\/ .*_pomocne.*_zalohy/);

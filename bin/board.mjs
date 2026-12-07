@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Brain board: one live page over every brain of this machine (what waits for the operator, the open topics, the
+// notes, the knowledge, the disk). Read only. The page is served on 127.0.0.1 and every link carries the token.
+//   board.mjs start [--port <n>] [--root <dir>]     start the server in the background (or find the running one), print the link
+//   board.mjs serve [--port <n>] [--root <dir>]     run the server in this process
+//   board.mjs url                                   print the link of the running board
+//   board.mjs stop                                  stop the server
+//   board.mjs snapshot --out <page.html> [--root <dir>]   the page with the state inside, no server
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, fail } from '../scripts/util.mjs';
+import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
+
+const args = parseArgs(process.argv.slice(2));
+const cmd = args._[0];
+const root = typeof args.root === 'string' ? args.root : null;
+const link = (cfg) => `http://${BOARD_HOST}:${cfg.port}/?k=${cfg.token}`;
+const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+/** The running board answers on its port with its token: a pid alone can be another process after a restart of the machine. */
+async function answers(cfg) {
+  try { const r = await fetch(`http://${BOARD_HOST}:${cfg.port}/api/state?k=${cfg.token}`, { signal: AbortSignal.timeout(1500), headers: { 'if-none-match': '"-"' } }); return r.ok; } catch { return false; }
+}
+
+try {
+  const cfg = boardConfig();
+  if (typeof args.port === 'string' && Number(args.port) > 0) cfg.port = Number(args.port);
+  if (cmd === 'serve') {
+    const server = createBoardServer({ root, token: cfg.token, port: cfg.port });
+    try { await server.listen(); } catch (err) { fail(`board: port ${cfg.port} of ${BOARD_HOST} is not free (${err.code || err.message}); the board may already run (board.mjs url), or give --port <n>`); }
+    writeBoardConfig({ port: cfg.port, token: cfg.token, pid: process.pid });
+    process.stdout.write(`${link(cfg)}\n`);
+    const stop = () => server.close().then(() => process.exit(0));
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+  } else if (cmd === 'start') {
+    if (await answers(cfg)) { process.stdout.write(`${link(cfg)}\n`); process.exit(0); }
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { detached: true, stdio: 'ignore' });
+    child.unref();
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (await answers(boardConfig())) { process.stdout.write(`${link(boardConfig())}\n`); process.exit(0); }
+    }
+    fail(`board: the server did not start on port ${cfg.port}; run \`board.mjs serve\` to see why`);
+  } else if (cmd === 'url') {
+    if (!(await answers(cfg))) fail('board: no board runs; start it with `board.mjs start`');
+    process.stdout.write(`${link(cfg)}\n`);
+  } else if (cmd === 'stop') {
+    if (!(await answers(cfg)) || !alive(cfg.pid)) { process.stdout.write('board: no board runs\n'); process.exit(0); }
+    process.kill(cfg.pid, 'SIGTERM');
+    process.stdout.write(`board: stopped (pid ${cfg.pid})\n`);
+  } else if (cmd === 'snapshot') {
+    if (typeof args.out !== 'string') fail('usage: board.mjs snapshot --out <page.html> [--root <dir>]');
+    const page = await createBoardServer({ root, token: cfg.token }).snapshot();
+    fs.writeFileSync(args.out, page);
+    process.stdout.write(`${path.resolve(args.out)}\n`);
+    process.exit(0);
+  } else fail(`usage: board.mjs start|serve|url|stop|snapshot (board.mjs --help); state file ${boardFile()}`);
+} catch (err) {
+  fail(`board: ${err.message}`);
+}
