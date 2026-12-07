@@ -1,11 +1,11 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, qOld: false,
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, focus: null, enter: false,
   data: null, threads: null, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
-let map = null, mapKey = '', shownView = '';
+let map = null, mapKey = '', shownView = '', brainKey = '', stageSize = '';
 const main = $('#main'), detail = $('#detail');
 
 /* ---- server ---- */
@@ -71,6 +71,15 @@ function renderMain() {
   if (map) { map.destroy(); map = null; mapKey = ''; }
   const active = document.activeElement, keep = active && active.id && main.contains(active) ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   const top = shownView === S.view ? main.scrollTop : 0;
+  $('#tip').hidden = true;
+  if (S.view === 'now') {
+    // The areas of the brain come in with a move only when the depth changed, not with every new state of the server.
+    if (S.focus && S.focus !== QUEUE && !M.byKey.has(S.focus)) S.focus = null;
+    const key = `${S.domain}|${S.focus}`;
+    S.enter = shownView !== 'now' || key !== brainKey;
+    brainKey = key;
+    stageSize = `${main.clientWidth}x${main.clientHeight}`;
+  }
   main.innerHTML = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
   main.scrollTop = top;
   shownView = S.view;
@@ -102,6 +111,7 @@ function writeHash() {
   p.set('v', S.view);
   if (S.domain) p.set('d', S.domain);
   if (S.lane) p.set('l', S.lane);
+  if (S.focus) p.set('f', S.focus);
   if (S.sel) p.set('s', `${S.sel.type}:${S.sel.key}`);
   const next = `#${p.toString()}`;
   if (location.hash !== next) history.replaceState(null, '', next);
@@ -111,12 +121,28 @@ function readHash() {
   if (VIEWS.some((v) => v.id === p.get('v'))) S.view = p.get('v');
   S.domain = p.get('d') || null;
   S.lane = LANE[p.get('l')] ? p.get('l') : null;
+  S.focus = p.get('f') || null;
   const s = p.get('s'), i = s ? s.indexOf(':') : -1;
   S.sel = i > 0 ? { type: s.slice(0, i), key: s.slice(i + 1) } : null;
   if (S.sel && S.sel.type === 'rec') loadText(S.sel.key);
 }
 function setView(v) { S.view = v; writeHash(); render(); main.focus({ preventScroll: true }); }
-function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; writeHash(); render(); }
+function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; S.focus = null; writeHash(); render(); }
+/** Open a depth of the brain: a topic (its project comes with it), the queue of the operator, or back up with null. */
+function setFocus(key) {
+  const t = key && key !== QUEUE ? M.byKey.get(key) : null;
+  S.focus = key === QUEUE || t ? key : null;
+  if (t) S.domain = t.domain;
+  if (key === QUEUE) S.domain = null;
+  S.view = 'now'; S.sel = null;
+  writeHash(); render();
+}
+/** One depth up in the brain; false at the top. */
+function brainUp() {
+  if (S.view !== 'now' || (!S.focus && !S.domain)) return false;
+  if (S.focus) setFocus(null); else setDomain(null);
+  return true;
+}
 function select(type, key) {
   S.sel = type ? { type, key } : null;
   if (type === 'rec') loadText(key);
@@ -153,15 +179,15 @@ function openThread(onWeb) {
 function moveCursor(step) {
   const items = $$('[data-nav]', main);
   if (!items.length) return;
-  const at = items.findIndex((el) => el.classList.contains('sel'));
+  const at = items.findIndex((el) => el.classList.contains('sel') || el === document.activeElement);
   const next = items[Math.max(0, Math.min(items.length - 1, at === -1 ? (step > 0 ? 0 : items.length - 1) : at + step))];
   const act = next.dataset.act, key = next.dataset.key || next.dataset.ref;
-  if (act === 'topic' || act === 'rec') { select(act, key); const el = $$('[data-nav]', main).find((x) => (x.dataset.key || x.dataset.ref) === key); if (el) el.scrollIntoView({ block: 'nearest' }); } else next.scrollIntoView({ block: 'nearest' });
+  if (act === 'topic' || act === 'rec') { select(act, key); const el = $$('[data-nav]', main).find((x) => (x.dataset.key || x.dataset.ref) === key); if (el) el.scrollIntoView({ block: 'nearest' }); } else { next.focus(); next.scrollIntoView({ block: 'nearest' }); }
 }
 function stepDomain(step) {
   const names = [null, ...M.domains.map((d) => d.domain)];
   const next = names[(names.indexOf(S.domain) + step + names.length) % names.length];
-  S.domain = next; S.scanProj = null; writeHash(); render();
+  S.domain = next; S.scanProj = null; S.focus = null; writeHash(); render();
 }
 
 /* ---- actions ---- */
@@ -173,7 +199,10 @@ const ACTIONS = {
   close: () => select(null),
   lane: (d) => { S.lane = d.lane || null; S.view = 'topics'; writeHash(); render(); },
   tsort: (d) => { S.tsort = { col: d.col, dir: S.tsort.col === d.col ? -S.tsort.dir : 1 }; renderMain(); },
-  qsort: () => { S.qOld = !S.qOld; renderMain(); },
+  focus: (d) => setFocus(d.key),
+  home: () => { S.domain = null; setFocus(null); },
+  up: () => setFocus(null),
+  know: (d) => { S.ktype = d.type || null; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
   feedkind: (d) => { S.feedKind = d.kind || null; renderMain(); },
@@ -184,7 +213,7 @@ const ACTIONS = {
   palette: () => openPalette(),
 };
 document.addEventListener('click', (ev) => {
-  const go = ev.target.closest('a.go[data-web]');
+  const go = ev.target.closest('a[data-web]');
   if (go) { ev.preventDefault(); goThread(go.getAttribute('href'), go.dataset.web, ev.shiftKey); return; }
   if (ev.target.closest('a[href]')) return;
   const el = ev.target.closest('[data-act]');
@@ -254,7 +283,7 @@ document.addEventListener('keydown', (ev) => {
     else if (ev.key === 'Enter') { ev.preventDefault(); runPalette(pAt); }
     return;
   }
-  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel) select(null); return; }
+  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel) select(null); else brainUp(); return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !M) return;
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role="button"], tr[data-act]')) { ev.preventDefault(); ev.target.click(); return; }
   const view = VIEWS.find((v) => v.key === ev.key);
@@ -266,12 +295,14 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'o' || ev.key === 'O') openThread(ev.key === 'O');
   else if (ev.key === ']') stepDomain(1);
   else if (ev.key === '[') stepDomain(-1);
-  else if (ev.key === '0') { S.domain = null; writeHash(); render(); }
+  else if (ev.key === '0') { S.domain = null; S.focus = null; writeHash(); render(); }
 });
 
 /* ---- start ---- */
 window.addEventListener('error', (ev) => { const el = $('#err'); el.className = 'err'; el.textContent = `Chyba stránky: ${ev.message} (${String(ev.filename || '').split('/').pop()}:${ev.lineno})`; el.hidden = false; });
 window.addEventListener('hashchange', () => { readHash(); render(); });
+// The brain is drawn for the size of its stage: draw it again when the stage changes (the window, the detail panel).
+new ResizeObserver(() => { if (M && S.view === 'now' && stageSize !== `${main.clientWidth}x${main.clientHeight}`) renderMain(); }).observe(main);
 document.addEventListener('visibilitychange', () => {
   clearTimeout(hiddenTimer);
   // A hidden page stops the stream after a minute, so the server reads T3 and the disk only for a page somebody sees.

@@ -1,7 +1,7 @@
 // Brain board, the views: each one is a function of the model M and the page state S that returns markup. An element
 // that does something carries data-act (app.js acts on it), an element of a list the keys walk carries data-nav.
 const VIEWS = [
-  { id: 'now', label: 'Teraz', key: '1' },
+  { id: 'now', label: 'Mozog', key: '1' },
   { id: 'topics', label: 'Témy', key: '2' },
   { id: 'notes', label: 'Zápisky', key: '3' },
   { id: 'know', label: 'Poznanie', key: '4' },
@@ -39,53 +39,103 @@ function renderRail() {
   const counts = { now: queueOf(M, S.domain).length, topics: inDomain(M.topics, S.domain).filter((t) => !t.main).length, notes: inDomain(M.notes, S.domain).filter((n) => n.state === 'open').length, know: inDomain(M.know, S.domain).length };
   const nav = VIEWS.map((v) => `<button class="nav${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}"><span>${v.label}</span>${counts[v.id] !== undefined ? `<span class="n${v.id === 'now' && counts.now ? ' hot' : ''}">${counts[v.id]}</span>` : ''}<kbd class="hide-s">${v.key}</kbd></button>`).join('');
   const projects = M.domains.map((d) => `<button class="proj${S.domain === d.domain ? ' on' : ''}" data-act="domain" data-domain="${esc(d.domain)}" title="${esc(`${d.domain}: brain ${d.name}, ${d.counts.topics} tém, ${d.counts.decisions} rozhodnutí, ${d.counts.memory} pamäť, ${d.counts.skills} skillov`)}">
-      <span class="name">${esc(d.domain)}</span><span class="badges">${d.stuck ? `<span class="b-stuck">!${d.stuck}</span>` : ''}${d.you ? `<span class="b-you">${d.you}</span>` : ''}${d.run ? `<span class="b-run">${d.run}</span>` : ''}${d.wait ? `<span class="b-wait">${d.wait}</span>` : ''}${d.idle ? `<span class="b-idle">${d.idle}</span>` : ''}${d.you + d.run + d.wait + d.idle ? '' : '<span class="dim">–</span>'}</span>
-      ${spark(d.act, { w: 168, h: 10, color: 'var(--line-3)' })}</button>`).join('');
+      <span class="name">${esc(d.domain)}</span><span class="badges">${d.you ? `<span class="b-you">${d.you}</span>` : d.run ? '<i class="dot run"></i>' : ''}</span></button>`).join('');
   return `<h4>Pohľady</h4>${nav}<h4>Projekty${S.domain ? ' · <button data-act="domain" data-domain="" style="color:var(--accent)">všetky</button>' : ''}</h4>${projects}
     <h4>Skratky</h4><button class="nav" data-act="help"><span>Klávesy</span><kbd>?</kbd></button>`;
 }
 
-/* ---- Teraz ---- */
-function topicCard(t) {
-  const items = [...t.stuck.map((x) => ['s', '!', x]), ...t.questions.map((x) => ['q', '?', x]), ...t.tasks.map((x) => ['t', '»', x])];
-  if (!items.length) items.push(['n', '→', t.next[0] || t.subject || stateLine(t, M.now)]);
+/* ---- Mozog ---- */
+// The home view in three depths: the whole brain (an orb a project), a project (its topics by lane, its notes and
+// knowledge) and a topic (what it holds for the operator). `S.focus` is the opened topic, or QUEUE for the queue.
+const QUEUE = '@you';
+const LEAF_CAP = 6;
+const laneVar = (t) => `var(--${t.stuck.length ? 'stuck' : t.lane})`;
+const laneRank = { you: 0, run: 1, wait: 2, idle: 3 };
+const openTopics = (domain) => inDomain(M.topics, domain).filter((t) => !t.main || t.needs);
+const plain = (x) => String(x).replace(/[`*]/g, '');
+const needsText = (t) => plain(t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${t.questions[0]}` : t.tasks[0] ? `» ${t.tasks[0]}` : t.next[0] ? `→ ${t.next[0]}` : stateLine(t, M.now));
+const topicLeaf = (t) => ({ text: t.label, meta: t.needs ? plural(t.needs, 'položka', 'položky', 'položiek') : ago(t.updated, M.now), color: laneVar(t), attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, `${t.domain} · ${LANE[t.lane].label}`, needsText(t)) });
+/** At most LEAF_CAP leaves and one leaf that opens the rest as a list. */
+const capped = (leaves, moreAttrs, cap = LEAF_CAP) => (leaves.length > cap + 1 ? [...leaves.slice(0, cap), { text: `a ďalších ${leaves.length - cap} →`, color: 'var(--text-3)', attrs: moreAttrs }] : leaves);
+
+function brainAll(W, H) {
+  const queue = queueOf(M, null);
+  const nodes = M.domains.map((d) => {
+    const T = openTopics(d.domain).sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at);
+    const n = (lane) => T.filter((t) => t.lane === lane).length;
+    const you = n('you'), run = n('run'), wait = n('wait'), idle = n('idle');
+    const lead = you ? ['you', plural(you, 'čaká na teba', 'čakajú na teba', 'čaká na teba')] : run ? ['run', `${run} beží`] : wait ? ['wait', `${wait} čaká na udalosť`] : idle ? ['idle', `${idle} neuzavreté`] : ['', ''];
+    return {
+      id: d.domain, name: d.domain, n: T.length || '', size: T.length, sub: lead[1], subColor: lead[0] ? `var(--${lead[0]})` : 'var(--text-3)', color: lead[0] ? `var(--${lead[0]})` : 'var(--line-3)',
+      flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: `data-act="domain" data-domain="${esc(d.domain)}"`,
+      tip: tip(d.domain, T.length ? LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ') : 'žiadna otvorená téma', `${d.counts.decisions} rozhodnutí · ${d.counts.memory} pamäť · ${d.counts.skills} skillov`),
+      sats: T.map((t) => ({ color: laneVar(t), pulse: t.running, attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, LANE[t.lane].label, needsText(t)) })),
+    };
+  });
+  const items = sumOf(queue.map((t) => t.needs));
+  return { height: H, html: brainOrbs({ W, H, now: M.now, nodes, center: { n: queue.length, label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } }) };
+}
+function brainQueue(W, H) {
+  const queue = queueOf(M, null);
+  const branches = M.domains.map((d) => ({ d, T: queue.filter((t) => t.domain === d.domain) })).filter((x) => x.T.length).map(({ d, T }) => ({
+    id: d.domain, label: d.domain, n: T.length, color: T.some((t) => t.stuck.length) ? 'var(--stuck)' : 'var(--you)', flow: 'in',
+    leaves: capped(T.map(topicLeaf), `data-act="domain" data-domain="${esc(d.domain)}"`),
+  }));
+  return brainTree({ W, H, now: M.now, branches, center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
+}
+function brainProject(domain, W, H) {
+  const T = openTopics(domain).sort((a, b) => b.at - a.at);
+  const branches = LANES.map((l) => ({ id: l.id, label: l.label, color: `var(--${l.id})`, flow: l.id === 'you' ? 'in' : l.id === 'run' ? 'out' : null, all: T.filter((t) => t.lane === l.id) }))
+    .filter((b) => b.all.length).map((b) => ({ ...b, n: b.all.length, leaves: capped(b.all.map(topicLeaf), `data-act="lane" data-lane="${b.id}"`) }));
+  const notes = inDomain(M.notes, domain).filter((n) => n.state === 'open').sort((a, b) => b.at - a.at);
+  if (notes.length) branches.push({ id: 'notes', label: 'Zápisky', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map((n) => ({ text: n.title || n.preview || n.channel, meta: ago(n.at, M.now), attrs: `data-act="rec" data-ref="${esc(n.ref)}"`, tip: tip(n.title, n.channel, n.preview) })), 'data-act="view" data-view="notes"', 4) });
+  const know = inDomain(M.know, domain);
+  const kinds = KTYPES.map((k) => ({ k, n: know.filter((r) => r.type === k.id).length })).filter((x) => x.n);
+  if (kinds.length) branches.push({ id: 'know', label: 'Poznanie', n: know.length, color: 'var(--k-decision)', leaves: kinds.map(({ k, n }) => ({ text: k.label, meta: String(n), color: `var(--k-${k.id})`, attrs: `data-act="know" data-type="${k.id}"` })) });
+  const disk = S.scan && S.scan.scan ? S.scan.scan.projects.find((p) => p.domain === domain) : null;
+  if (disk) {
+    const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
+    branches.push({ id: 'disk', label: 'Disk', n: bytes(size()), color: 'var(--c-b)', leaves: [{ text: `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`, meta: 'sken →', attrs: 'data-act="view" data-view="scan"' }] });
+  }
+  return brainTree({ W, H, now: M.now, branches, center: { title: domain, sub: T.length ? plural(T.length, 'otvorená téma', 'otvorené témy', 'otvorených tém') : 'žiadna otvorená téma', color: 'var(--accent)', attrs: 'data-act="view" data-view="topics"', tip: 'Otvoriť témy projektu ako zoznam' } });
+}
+function brainTopic(t, W, H) {
+  const cpl = leafChars(W);
+  const open = `data-act="topic" data-key="${esc(t.key)}"`;
+  const texts = (list, max = 3) => list.map((x) => { const text = plain(x); return { text, lines: Math.max(1, Math.min(max, Math.ceil(text.length / cpl))), attrs: open, tip: tip(text) }; });
   const th = t.thread;
-  return `<div class="card${selIs('topic', t.key) ? ' sel' : ''}${S.flash.has(t.key) ? ' flash' : ''}" role="button" tabindex="0" data-act="topic" data-key="${esc(t.key)}" data-nav>
-    <div class="card-top"><i class="dot ${t.stuck.length ? 'stuck' : t.lane}" title="${esc(LANE[t.lane].label)}"></i>${projTag(t.domain)}<span class="title">${esc(t.label)}</span><span class="age" title="${esc(stamp(t.updated))}">${ago(t.updated, M.now)}</span></div>
-    <ul class="items">${items.map(([c, i, x]) => `<li class="${c}"><i>${i}</i><span>${esc(x)}</span></li>`).join('')}</ul>
-    <div class="card-foot"><span class="th">${esc([t.lane === 'idle' ? 'ťah hotový' : t.state === 'otázka' && !t.running ? '' : stateLine(t, M.now), th && th.title && fold(th.title) !== fold(t.label) ? th.title : '', th && th.settled ? 'vlákno vybavené' : ''].filter(Boolean).join(' · '))}</span>${threadGo(th)}</div></div>`;
+  const know = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
+  const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
+  const rec = (r) => ({ text: r.title || r.id, meta: r.type === 'note' ? ago(r.at, M.now) : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: `data-act="rec" data-ref="${esc(r.ref)}"`, tip: tip(r.title, r.id) });
+  const branches = [
+    { id: 'stuck', label: 'Zaseknuté', color: 'var(--stuck)', flow: 'in', leaves: texts(t.stuck) },
+    { id: 'q', label: 'Otázky na teba', color: 'var(--you)', flow: 'in', leaves: texts(t.questions) },
+    { id: 't', label: 'Úlohy pre teba', color: 'var(--you)', flow: 'in', leaves: texts(t.tasks) },
+    { id: 'next', label: 'Ďalší krok', color: 'var(--accent)', flow: t.running ? 'out' : null, leaves: texts(t.next, 2) },
+    { id: 'thread', label: 'Vlákno', n: th ? THREAD_STATUS[th.status] || '' : '', color: 'var(--run)', flow: t.running ? 'out' : null, leaves: th && th.link ? [{ tag: 'a', text: th.title || th.id, meta: 'otvoriť →', attrs: `href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer"`, tip: tip('Otvoriť vlákno v aplikácii T3 Code', threadLine(th), 'So Shiftom v prehliadači') }] : [] },
+    { id: 'know', label: 'Poznanie z témy', n: know.length, color: 'var(--k-decision)', leaves: capped(know.map(rec), open, 5) },
+    { id: 'notes', label: 'Zápisky témy', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map(rec), open, 4) },
+    { id: 'all', label: 'Záznam témy', n: '', color: 'var(--text-3)', leaves: [{ text: 'Stav, zadanie, hotové kroky a celý handover', meta: 'detail →', attrs: open }] },
+  ].filter((b) => b.leaves.length);
+  return brainTree({ W, H, now: M.now, branches, center: { title: t.label, sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
 }
 function viewNow() {
-  const queue = queueOf(M, S.domain, S.qOld);
-  const T = inDomain(M.topics, S.domain).filter((t) => !t.main || t.needs);
-  const running = inDomain(M.running, S.domain);
-  const alarms = T.filter((t) => t.state === 'čakám' && t.alarmAt && !t.running).sort((a, b) => ms(a.alarmAt) - ms(b.alarmAt));
-  const free = inDomain(M.free, S.domain).filter((x) => x.status !== 'running');
-  const feed = inDomain(M.data.feed, S.domain).slice(0, 9);
-  const threadsNote = S.threads === null ? '<div class="empty">Čítam vlákna T3…</div>' : '';
-  return `<div class="now">
-    <section class="panel queue"><h3>Čaká na teba <span class="n">${queue.length}</span><span class="right"><button data-act="qsort" title="Zmeniť poradie">${S.qOld ? 'najstaršie hore' : 'najnovšie hore'} ↕</button></span></h3>
-      ${queue.length ? queue.map(topicCard).join('') : '<div class="empty">Nič nečaká. Žiadna otázka, úloha ani zaseknutý krok.</div>'}</section>
-    <section class="panel radar"><h3>Otvorená práca <span class="n">${T.length}</span><span class="right">${S.domain ? `${esc(S.domain)} podľa repa` : 'podľa projektu'}</span></h3>
-      ${radar(M, { domain: S.domain, sel: S.sel && S.sel.type === 'topic' ? S.sel.key : null })}
-      <div class="legend">${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>${esc(l.label)} ${T.filter((t) => t.lane === l.id).length}</span>`).join('')}<span><i style="background:transparent;border:2px solid var(--stuck)"></i>zaseknuté</span></div></section>
-    <div class="side">
-      <section class="panel"><h3>Beží teraz <span class="n">${running.length}</span></h3>${threadsNote || (running.length ? running.map((r) => (r.kind === 'topic'
-        ? `<div class="line" role="button" tabindex="0" data-act="topic" data-key="${esc(r.topic.key)}"><i class="dot run"></i>${projTag(r.domain)}<span class="t">${esc(r.topic.label)}</span>${threadGo(r.thread, '→')}</div>`
-        : `<div class="line"><i class="dot run"></i>${projTag(r.domain)}<span class="t" title="vlákno bez témy">${esc(r.thread.title || r.thread.id)}</span>${threadGo(r.thread, '→')}</div>`)).join('') : '<div class="empty">Žiadne vlákno teraz nepracuje.</div>')}</section>
-      <section class="panel"><h3>Alarmy <span class="n">${alarms.length}</span></h3>${alarms.length ? alarms.map((t) => `<div class="line" role="button" tabindex="0" data-act="topic" data-key="${esc(t.key)}"><i class="dot ${t.missed ? 'stuck' : 'wait'}"></i>${projTag(t.domain)}<span class="t">${esc(t.label)}</span><span class="m${t.missed ? ' late' : ''}" title="${esc(stamp(t.alarmAt))}">${t.missed ? `zmeškaný ${span(M.now - ms(t.alarmAt))}` : ago(t.alarmAt, M.now)}</span></div>`).join('') : '<div class="empty">Žiadna téma nečaká na alarm.</div>'}</section>
-      ${free.length ? `<section class="panel"><h3>Vlákna bez témy <span class="n">${free.length}</span><span class="right">nevybavené v T3</span></h3>${free.slice(0, 8).map((x) => `<div class="line"><i class="dot"></i>${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 8 ? `<div class="empty">a ďalších ${free.length - 8}</div>` : ''}</section>` : ''}
-      <section class="panel"><h3>Posledné udalosti<span class="right"><button data-act="view" data-view="feed">všetky →</button></span></h3>${feed.map((e) => feedRow(e, true)).join('') || '<div class="empty">Žiadna udalosť.</div>'}</section>
-    </div>
-    <section class="panel pulse"><h3>Zápisy do brainov <span class="right">14 dní, dnes vpravo</span></h3><div class="panel-body chart">${punchcard(M, { domain: S.domain })}</div></section>
-  </div>`;
+  const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
+  const t = S.focus && S.focus !== QUEUE ? M.byKey.get(S.focus) : null;
+  const stage = S.focus === QUEUE ? brainQueue(W, H) : t ? brainTopic(t, W, H) : S.domain ? brainProject(S.domain, W, H) : brainAll(W, H);
+  const deep = S.focus === QUEUE || t || S.domain;
+  const crumbs = `<button class="crumb" data-act="home"${deep ? '' : ' disabled'}>Mozog</button>${S.focus === QUEUE ? '<i>›</i><span class="crumb on">Čaká na teba</span>' : ''}
+    ${S.focus !== QUEUE && S.domain ? `<i>›</i><button class="crumb${t ? '' : ' on'}" data-act="up"${t ? '' : ' disabled'}>${esc(S.domain)}</button>` : ''}${t ? `<i>›</i><span class="crumb on">${esc(t.label)}</span>` : ''}`;
+  return `<div class="crumbs">${crumbs}${deep ? '<span class="hint"><kbd>Esc</kbd> o úroveň vyššie</span>' : '<span class="hint">Klikni na oblasť, ktorá ťa zaujíma</span>'}
+      <span class="spacer"></span><span class="legend">${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>${esc(l.short)}</span>`).join('')}</span></div>
+    <div class="brain${S.enter ? ' enter' : ''}" style="height:${stage.height}px">${stage.html}</div>`;
 }
 
 /* ---- Témy ---- */
 function viewTopics() {
   const all = inDomain(M.topics, S.domain).filter((t) => !t.main || t.needs);
   const rows = all.filter((t) => !S.lane || t.lane === S.lane);
-  const laneRank = { you: 0, run: 1, wait: 2, idle: 3 };
+  const free = inDomain(M.free, S.domain);
   const col = S.tsort.col, dir = S.tsort.dir;
   const val = { lane: (t) => laneRank[t.lane] * 1e15 - t.at, topic: (t) => fold(t.label), at: (t) => -t.at, needs: (t) => -t.needs, act: (t) => -t.actN, domain: (t) => fold(t.domain) }[col] || ((t) => -t.at);
   rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || b.at - a.at; });
@@ -108,7 +158,8 @@ function viewTopics() {
   return `<div class="view-head"><h2>Témy</h2>
       <button class="chip${S.lane ? '' : ' on'}" data-act="lane" data-lane="">všetky otvorené<b>${all.length}</b></button>
       ${LANES.map((l) => `<button class="chip${S.lane === l.id ? ' on' : ''}" data-act="lane" data-lane="${l.id}"><span style="color:var(--${l.id})">●</span> ${esc(l.label)}<b>${all.filter((t) => t.lane === l.id).length}</b></button>`).join('')}</div>
-    <section class="panel">${rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Projekt')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Žiadna téma v tomto výbere.</div>'}</section>`;
+    <section class="panel">${rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Projekt')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Žiadna téma v tomto výbere.</div>'}</section>
+    ${free.length && !S.lane ? `<section class="panel" style="margin-top:16px"><h3>Vlákna bez témy <span class="n">${free.length}</span><span class="right">nevybavené v T3</span></h3>${free.slice(0, 12).map((x) => `<div class="line"><i class="dot${x.status === 'running' ? ' run' : ''}"></i>${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 12 ? `<div class="empty">a ďalších ${free.length - 12}</div>` : ''}</section>` : ''}`;
 }
 
 /* ---- Zápisky ---- */
@@ -259,6 +310,7 @@ function viewFeed() {
   let day = '', body = '';
   for (const e of list) { const d = dayName(e.t * 1000, M.now); if (d !== day) { day = d; body += `<div class="feed-day">${d}</div>`; } body += feedRow(e); }
   return `<div class="view-head"><h2>Udalosti</h2>${FEED_GROUPS.map(([id, label]) => `<button class="chip${(S.feedKind || '') === id ? ' on' : ''}" data-act="feedkind" data-kind="${id}">${label}</button>`).join('')}<span class="dim" style="font:11px var(--mono)">zápisy do brainov za 14 dní</span></div>
+    <section class="panel" style="margin-bottom:16px"><h3>Zápisy do brainov <span class="right">14 dní, dnes vpravo</span></h3><div class="panel-body chart">${punchcard(M, { domain: S.domain })}</div></section>
     <section class="panel">${body || '<div class="empty">Žiadna udalosť.</div>'}</section>`;
 }
 
@@ -314,12 +366,13 @@ function renderDetail() {
   return r ? detailRec(r) : '';
 }
 const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
-  <dt><kbd>1</kbd> až <kbd>7</kbd></dt><dd>pohľad: Teraz, Témy, Zápisky, Poznanie, Mapa, Sken disku, Udalosti</dd>
+  <dt><kbd>1</kbd> až <kbd>7</kbd></dt><dd>pohľad: Mozog, Témy, Zápisky, Poznanie, Mapa, Sken disku, Udalosti</dd>
+  <dt>klik v mozgu</dt><dd>oblasť (projekt) otvorí jeho témy, bodka alebo list otvorí tému, stred otvorí, čo čaká na teba</dd>
   <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>hľadať a skočiť na tému, záznam, projekt alebo pohľad</dd>
   <dt><kbd>j</kbd> <kbd>k</kbd> <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>ďalšia a predošlá položka zoznamu</dd>
   <dt><kbd>Enter</kbd></dt><dd>otvoriť detail položky</dd>
   <dt><kbd>o</kbd></dt><dd>otvoriť vlákno vybranej témy v aplikácii T3 Code</dd>
   <dt><kbd>O</kbd></dt><dd>otvoriť vlákno v prehliadači (aj Shift a klik)</dd>
   <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>predošlý a ďalší projekt; <kbd>0</kbd> všetky projekty</dd>
-  <dt><kbd>Esc</kbd></dt><dd>zavrieť detail alebo okno</dd>
+  <dt><kbd>Esc</kbd></dt><dd>zavrieť detail alebo okno; v mozgu o úroveň vyššie</dd>
   <dt><kbd>?</kbd></dt><dd>tento prehľad</dd></dl></div>`;

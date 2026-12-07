@@ -1,4 +1,4 @@
-// Brain board, the drawings: activity strip, radar of the open work, bars by week, treemap of the disk, map of the
+// Brain board, the drawings: activity strip, the brain of floating areas, bars by week, treemap of the disk, map of the
 // knowledge. Each one returns markup (or draws a canvas) from the model; a mark that can be opened carries data-act.
 const tip = (title, ...lines) => esc([title, ...lines.filter(Boolean)].join('\n'));
 
@@ -14,74 +14,136 @@ function spark(arr, { w = 70, h = 14, color = 'var(--accent)' } = {}) {
   return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${bars}</svg>`;
 }
 
+/* ---- brain: floating areas joined by curved arrows (the home view) ---- */
+const f1 = (v) => Math.round(v * 10) / 10;
 /**
- * Radar of the open work: a ring a lane (the closer to the centre, the more the topic needs the operator), a sector a
- * project (a repo when one project is chosen), a dot a topic (its size: commits of the last 14 days).
+ * Slow drift of a floating area. The phase comes from the clock, so a new render of the page continues the move and
+ * does not restart it (the page renders again with every change of a brain).
  */
-function radar(M, { domain = null, sel = null } = {}) {
-  const S = 600, C = S / 2, RIM = 264;
-  const rings = [{ id: 'you', r0: 60, r1: 150 }, { id: 'run', r0: 150, r1: 188 }, { id: 'wait', r0: 188, r1: 226 }, { id: 'idle', r0: 226, r1: RIM }];
-  const topics = M.topics.filter((t) => (!domain || t.domain === domain) && (!t.main || t.needs));
-  const sectorOf = (t) => (domain ? t.project || 'bez repa' : t.domain);
-  const names = [...new Set(topics.map(sectorOf))].sort((a, b) => a.localeCompare(b));
-  const total = topics.length || 1;
-  // A sector is as wide as its share of the topics, never narrower than MIN_A (a project with one topic stays readable).
-  const MIN_A = names.length > 1 ? Math.min(0.5, (2 * Math.PI) / names.length) : 2 * Math.PI;
-  const raw = names.map((n) => Math.max(MIN_A, (topics.filter((t) => sectorOf(t) === n).length / total) * 2 * Math.PI));
-  const scale = (2 * Math.PI) / (sumOf(raw) || 1);
-  let a0 = -Math.PI / 2;
-  const sectors = names.map((name, i) => { const s = { name, a0, a1: a0 + raw[i] * scale }; a0 = s.a1; return s; });
-  const pt = (r, a) => [C + r * Math.cos(a), C + r * Math.sin(a)];
-  const xy = (r, a) => pt(r, a).map((v) => v.toFixed(1)).join(' ');
-  const out = [];
-  out.push(`<defs><radialGradient id="rg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="rgba(53,208,255,.16)"/><stop offset="1" stop-color="rgba(53,208,255,0)"/></radialGradient>
-    <linearGradient id="sw" gradientUnits="userSpaceOnUse" x1="${C}" y1="${C}" x2="${C + RIM}" y2="${C}"><stop offset="0" stop-color="rgba(53,208,255,0)"/><stop offset="1" stop-color="rgba(53,208,255,.55)"/></linearGradient></defs>`);
-  out.push(`<circle cx="${C}" cy="${C}" r="${RIM}" fill="url(#rg)"/>`);
-  for (const r of rings) out.push(`<circle cx="${C}" cy="${C}" r="${r.r1}" fill="none" stroke="var(--line-2)" stroke-width="1"/>`);
-  out.push(`<g class="sweep" style="transform-origin:${C}px ${C}px"><path d="M${C} ${C} L${C + RIM} ${C}" stroke="url(#sw)" stroke-width="1.5"/></g>`);
-  if (sectors.length > 1) for (const s of sectors) out.push(`<path d="M${xy(60, s.a0)} L${xy(RIM + 4, s.a0)}" stroke="var(--line-2)" stroke-width="1"/>`);
-  out.push(`<circle cx="${C}" cy="${C}" r="60" fill="var(--panel)" stroke="var(--${topics.some((t) => t.lane === 'you') ? 'you' : 'line-3'})" stroke-width="1.5"/>`);
-  // The name of a sector follows the rim; in the lower half the arc runs the other way, so the text is never upside down.
-  sectors.forEach((s, i) => {
-    const one = sectors.length === 1, b0 = one ? -Math.PI * 0.8 : s.a0, b1 = one ? -Math.PI * 0.2 : s.a1, mid = (b0 + b1) / 2;
-    const low = Math.sin(mid) > 0.02, r = low ? RIM + 21 : RIM + 9, big = b1 - b0 > Math.PI ? 1 : 0;
-    const n = topics.filter((t) => sectorOf(t) === s.name).length, max = Math.max(3, Math.floor(((b1 - b0) * r) / 8.6) - 3);
-    const label = s.name.length > max ? `${s.name.slice(0, max - 1)}…` : s.name;
-    out.push(`<path id="rs${i}" fill="none" d="${low ? `M${xy(r, b1)} A${r} ${r} 0 ${big} 0 ${xy(r, b0)}` : `M${xy(r, b0)} A${r} ${r} 0 ${big} 1 ${xy(r, b1)}`}"/>`);
-    out.push(`<text class="rlabel"${domain ? '' : ` data-act="domain" data-domain="${esc(s.name)}"`}><textPath href="#rs${i}" startOffset="50%" text-anchor="middle">${esc(label)} <tspan class="rcount">${n}</tspan></textPath></text>`);
+function drift(id, now) {
+  const h = hash32(id), t = 7 + (h % 60) / 10;
+  const dx = ((h >>> 6) % 9) - 4 || 3, dy = ((h >>> 10) % 9) - 4 || -3;
+  return `--dx:${dx}px;--dy:${dy}px;animation-duration:${t}s;animation-delay:-${((now / 1000 + (h % 1000) / 50) % (2 * t)).toFixed(2)}s`;
+}
+/**
+ * A curved arrow from the rim of circle `a` to the rim of circle `b` ({ x, y, r }): the path, the place of its head and
+ * `at(t)`, the point of the curve at t (0 to 1).
+ */
+function curve(a, b, bend) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const mx = (a.x + b.x) / 2 - dy * bend, my = (a.y + b.y) / 2 + dx * bend;
+  const rim = (p) => { const vx = mx - p.x, vy = my - p.y, l = Math.hypot(vx, vy) || 1; return { x: p.x + (vx / l) * p.r, y: p.y + (vy / l) * p.r }; };
+  const s = rim(a), e = rim(b);
+  return {
+    d: `M${f1(s.x)} ${f1(s.y)}Q${f1(mx)} ${f1(my)} ${f1(e.x)} ${f1(e.y)}`, head: `translate(${f1(e.x)} ${f1(e.y)}) rotate(${f1(Math.atan2(e.y - my, e.x - mx) * 180 / Math.PI)})`,
+    at: (t) => ({ x: (1 - t) * (1 - t) * s.x + 2 * (1 - t) * t * mx + t * t * e.x, y: (1 - t) * (1 - t) * s.y + 2 * (1 - t) * t * my + t * t * e.y }),
+  };
+}
+/** The bends an arrow of the brain may take; the one that stays the farthest from the other areas wins. */
+const BENDS = [.14, -.14, .06, -.06, .24, -.24];
+const HEAD = 'M1 0L-9 -5L-6.5 0L-9 5Z';
+/** One link of the brain: the line, the dots that flow along it (`flow`: 'fwd' to its end, 'rev' to its start) and the head. */
+function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0 } = {}) {
+  return `<path class="bl" pathLength="1" d="${d}" style="stroke:${color};stroke-width:${width};--i:${i}"/>`
+    + (flow ? `<path class="bf${flow === 'rev' ? ' rev' : ''}" d="${d}" style="stroke:${color};stroke-width:${Math.max(2, width + .5)}"/>` : '')
+    + (head ? `<path class="bh" d="${HEAD}" transform="${head}" style="fill:${color}"/>` : '');
+}
+
+/**
+ * The whole brain: the core in the middle, an area (a project) an orb around it, a small dot a topic of the area.
+ *   center { n, label, color, attrs, tip }
+ *   nodes  [{ id, name, sub, subColor, n, size, color, flow, weight, attrs, tip, sats: [{ color, attrs, tip, pulse }] }]
+ * An area keeps its place for good (the place comes from its position in the list), so the eye learns where it is.
+ */
+function brainOrbs({ W, H, now, center, nodes }) {
+  const small = W < 620;
+  const k = Math.max(.6, Math.min(1.08, Math.min(W, H) / 700));
+  const cx = W / 2, cy = H / 2 - 8, rc = 66 * k, maxR = 54 * k;
+  const rx = Math.max(rc + 60, W / 2 - maxR - (small ? 12 : 50)), ry = Math.max(rc + 70, H / 2 - maxR - 56);
+  const n = nodes.length, two = n > 6 && !small;
+  const placed = nodes.map((nd, i) => {
+    const h = hash32(nd.id);
+    // A narrow page puts the first area on the top: two areas beside each other there have no room for their names.
+    const a = -Math.PI / 2 + ((i + (small ? 0 : .5)) / n) * 2 * Math.PI + ((h % 100) / 100 - .5) * (Math.PI / n) * .5;
+    const f = two ? (i % 2 ? .64 : 1) : small ? (n > 5 && i % 2 ? .72 : 1) : .88;
+    const r = nd.size ? Math.min(maxR, (25 + 8 * Math.sqrt(nd.size)) * k) : 21 * k;
+    return { ...nd, r, x: cx + Math.cos(a) * rx * f, y: cy + Math.sin(a) * ry * f };
   });
-  for (const r of rings) out.push(`<text x="${C + 5}" y="${C - r.r1 + 12}" class="rring" fill="var(--${r.id})">${esc(LANE[r.id].short)}</text>`);
-  const GAP = 23;
-  for (const s of sectors) {
-    for (const r of rings) {
-      const cell = topics.filter((t) => sectorOf(t) === s.name && t.lane === r.id).sort((a, b) => b.at - a.at);
-      if (!cell.length) continue;
-      // Rows of dots from the outer edge of the ring, where an arc has the most room; a row holds what its arc fits.
-      const padA = sectors.length > 1 ? Math.min(0.1, (s.a1 - s.a0) * 0.14) : 0;
-      const rowsMax = Math.max(1, Math.floor((r.r1 - r.r0 - 26) / GAP) + 1);
-      const rowR = (row) => (rowsMax === 1 ? (r.r0 + r.r1) / 2 : r.r1 - 14 - row * ((r.r1 - r.r0 - 28) / (rowsMax - 1)));
-      const cap = (row) => Math.max(1, Math.floor(((s.a1 - s.a0 - 2 * padA) * rowR(row)) / GAP));
-      let i = 0;
-      for (let row = 0; row < rowsMax && i < cell.length; row++) {
-        const take = row === rowsMax - 1 ? cell.length - i : Math.min(cap(row), cell.length - i);
-        for (let k = 0; k < take; k++, i++) {
-          const t = cell[i];
-          const [x, y] = pt(rowR(row), s.a0 + padA + ((k + 0.5) / take) * (s.a1 - s.a0 - 2 * padA)).map((v) => v.toFixed(1));
-          const rad = Math.min(9.5, 5.5 + Math.sqrt(t.actN) * 0.5);
-          const lines = [`${t.domain} · ${t.id}`, `${LANE[t.lane].label} · ${stateLine(t, M.now)}`, t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${t.questions[0]}` : t.next[0] ? `→ ${t.next[0]}` : '', `zmena pred ${ago(t.updated, M.now)}`];
-          out.push(`<g class="rd" data-act="topic" data-key="${esc(t.key)}" data-tip="${tip(t.label, ...lines)}">`
-            + (t.running ? `<circle cx="${x}" cy="${y}" r="${(rad + 4.5).toFixed(1)}" fill="none" stroke="var(--run)" class="rpulse"/>` : '')
-            + (sel === t.key ? `<circle cx="${x}" cy="${y}" r="${(rad + 5).toFixed(1)}" fill="none" stroke="#fff" stroke-width="1.5"/>` : '')
-            + `<circle cx="${x}" cy="${y}" r="${rad.toFixed(1)}" fill="var(--${t.lane})" stroke="${t.stuck.length ? 'var(--stuck)' : 'var(--bg)'}" stroke-width="${t.stuck.length ? 3 : 2}"/></g>`);
-        }
+  let links = '', html = '';
+  placed.forEach((nd, i) => {
+    const { x, y, r } = nd;
+    // The name is under the orb: an arrow that goes down starts under the name, not across it.
+    const down = cy - y > Math.abs(cx - x);
+    const core = { x: cx, y: cy, r: rc + 6 }, orb = down ? { x, y: y + r + (small ? 30 : 48), r: 3 } : { x, y, r: r + (nd.sats.length ? 20 : 8) };
+    // An arrow goes around the other areas: of the bends it may take, the one the farthest from their orbs and names.
+    const others = placed.filter((o) => o !== nd).flatMap((o) => [{ x: o.x, y: o.y, r: o.r + 16 }, { x: o.x, y: o.y + o.r + 26, r: 46 }]);
+    const free = (c) => Math.min(...[.2, .35, .5, .65, .8].map((t) => { const p = c.at(t); return Math.min(...others.map((o) => Math.hypot(p.x - o.x, p.y - o.y) - o.r)); }));
+    const c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(30, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
+    links += linkPath(c.d, { color: nd.color, width: Math.min(4, 1.2 + (nd.weight || 0) * .35), flow: nd.flow ? 'fwd' : null, head: nd.flow ? c.head : null, i });
+    // The dots of the topics sit on the upper arc of the orb: the name of the area is under it.
+    const m = nd.sats.length, step = Math.min(240 / Math.max(1, m), 24), rs = r + 11;
+    const sats = nd.sats.map((s, j) => {
+      const sa = (270 + (j - (m - 1) / 2) * step) * Math.PI / 180;
+      return `<button class="sat${s.pulse ? ' pulse' : ''}" style="left:${f1(Math.cos(sa) * rs)}px;top:${f1(Math.sin(sa) * rs)}px;--c:${s.color}" ${s.attrs} data-tip="${s.tip}" aria-label="${s.tip}"></button>`;
+    }).join('');
+    html += `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i + 1}"><div class="fl" style="${drift(nd.id, now)}">
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && !small ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${sats}</div></div>`;
+  });
+  return `<svg class="blinks" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${links}</svg>
+    <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><div class="fl" style="${drift('core', now)}"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}"><b>${center.n}</b><span>${esc(center.label)}</span></button></div></div>${html}`;
+}
+
+/**
+ * One area of the brain opened as a tree: the area in the middle, its branches to both sides, a leaf a thing to open.
+ *   center   { title, sub, color, attrs, tip }
+ *   branches [{ id, label, color, flow, leaves: [{ text, meta, color, lines, attrs, tip, tag }] }]
+ * A narrow page gets one column: the area on top, the branches under it. Returns { html, height }.
+ */
+const TREE = { narrowW: 820, core: 196, hub: 58, twig: 34, leafMax: 420 };
+/** Width of a leaf of the tree on a page `W` wide, and about how many letters one line of it holds. */
+const leafWidth = (W) => (W < TREE.narrowW ? W - 26 - 30 - 8 : Math.min(TREE.leafMax, W / 2 - TREE.core / 2 - TREE.hub - TREE.twig - 10));
+const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - meta) / 6.9));
+function brainTree({ W, H, now, center, branches }) {
+  const narrow = W < TREE.narrowW;
+  const GAP = 8, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
+  const leafH = (l) => 16 + 19 * (l.lines || 1);
+  const groupH = (b) => HEAD_H + b.leaves.reduce((s, l) => s + leafH(l) + GAP, 0);
+  // The branches go to the two sides in their order, each to the shorter side: the first one (the most urgent) is top right.
+  const sides = narrow ? [branches, []] : [[], []];
+  const high = [0, 0];
+  if (!narrow) for (const b of branches) { const s = high[0] <= high[1] ? 0 : 1; sides[s].push(b); high[s] += groupH(b) + GROUP; }
+  else high[0] = branches.reduce((s, b) => s + groupH(b) + GROUP, 0);
+  const height = Math.max(H, (narrow ? CH + 40 : 0) + Math.max(high[0], high[1]) + 30);
+  const cx = narrow ? 4 + CW / 2 : W / 2, cy = narrow ? 8 + CH / 2 : height / 2;
+  const HUB = narrow ? 0 : TREE.hub, TWIG = narrow ? 30 : TREE.twig;
+  const lw = leafWidth(W);
+  let links = '', html = '', i = 0;
+  sides.forEach((list, side) => {
+    const dir = side === 0 ? 1 : -1;
+    const hx = narrow ? 26 : cx + dir * (CW / 2 + HUB);
+    const lx = narrow ? hx + TWIG : hx + dir * TWIG;
+    let y = narrow ? CH + 36 : Math.max(14, cy - (high[side] - GROUP) / 2);
+    for (const b of list) {
+      const top = y;
+      y += HEAD_H;
+      const rows = b.leaves.map((l) => { const at = y; y += leafH(l) + GAP; return { l, y: at, h: leafH(l) }; });
+      const hy = narrow ? top + HEAD_H / 2 : rows.length ? (rows[0].y + rows[rows.length - 1].y + rows[rows.length - 1].h) / 2 : top + HEAD_H / 2;
+      const sx = narrow ? hx : cx + dir * (CW / 2 - 2), sy = narrow ? 8 + CH : cy;
+      const trunk = narrow ? `M${hx} ${sy}L${hx} ${f1(hy)}` : `M${f1(sx)} ${f1(sy)}C${f1(sx + dir * HUB * .55)} ${f1(sy)} ${f1(hx - dir * HUB * .55)} ${f1(hy)} ${f1(hx)} ${f1(hy)}`;
+      links += linkPath(trunk, { color: b.color, width: 2, flow: b.flow === 'in' ? 'rev' : b.flow === 'out' ? 'fwd' : null, i: i++ });
+      for (const r of rows) {
+        const ly = r.y + r.h / 2;
+        links += linkPath(narrow ? `M${hx} ${f1(hy)}C${hx} ${f1(ly)} ${hx + 6} ${f1(ly)} ${lx} ${f1(ly)}` : `M${f1(hx)} ${f1(hy)}C${f1(hx + dir * TWIG * .6)} ${f1(hy)} ${f1(lx - dir * TWIG * .6)} ${f1(ly)} ${f1(lx)} ${f1(ly)}`, { color: b.color, width: 1.2, i: i++ });
+        const l = r.l, left = dir > 0 ? lx : lx - lw, tagName = l.tag || 'button';
+        html += `<${tagName} class="leaf" style="left:${f1(left)}px;top:${f1(r.y)}px;width:${f1(lw)}px;height:${r.h}px;--c:${l.color || b.color};--i:${i}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''} data-nav><i></i><span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${esc(l.text)}</span>${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
       }
+      html += `<div class="bhub" style="left:${f1(hx)}px;top:${f1(hy)}px;--c:${b.color}"></div>
+        <div class="bhead${dir < 0 ? ' r' : ''}" style="left:${f1(dir > 0 ? lx : lx - lw)}px;top:${f1(top)}px;width:${f1(lw)}px;--c:${b.color}"><b>${esc(b.label)}</b><span>${b.n ?? b.leaves.length}</span></div>`;
+      y += GROUP;
     }
-  }
-  const you = topics.filter((t) => t.lane === 'you'), items = sumOf(you.map((t) => t.needs));
-  out.push(`<text x="${C}" y="${C + 10}" text-anchor="middle" class="rnum" fill="var(--${you.length ? 'you' : 'text-3'})">${you.length}</text>`);
-  out.push(`<text x="${C}" y="${C + 29}" text-anchor="middle" class="rsub">${you.length === 1 ? 'téma čaká' : you.length >= 2 && you.length <= 4 ? 'témy čakajú' : 'tém čaká'}</text>`);
-  out.push(`<text x="${C}" y="${C - 30}" text-anchor="middle" class="rsub">${items ? plural(items, 'položka', 'položky', 'položiek') : 'na teba'}</text>`);
-  return `<svg viewBox="-2 -2 ${S + 4} ${S + 4}" role="img" aria-label="Radar otvorenej práce">${out.join('')}</svg>`;
+  });
+  const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><div class="fl" style="${narrow ? '' : drift(center.title, now)}"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${esc(center.title)}</b>${center.sub ? `<span>${esc(center.sub)}</span>` : ''}</button></div></div>`;
+  return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${core}${html}` };
 }
 
 /** Commits of the brains by day: a row a project, a cell a day, the darker the more commits (one hue). */
