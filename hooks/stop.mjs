@@ -101,8 +101,10 @@ export function replyHandovers(reply, held, shown = null) {
   const names = held.map((t) => t.id).join(', ');
   for (const b of reply.handoverBlocks || []) {
     if (b.errors.length) { errors.push(...b.errors.map((e) => `${b.topic ? `${b.topic}: ` : ''}${e}`)); continue; }
-    const id = b.topic || (held.length === 1 ? held[0].id : work.length === 1 ? work[0].id : null);
-    if (!id) { errors.push(held.length ? `the thread holds ${names}: name the topic ("<!-- handover <topic>")` : 'the thread holds no topic, so it has no handover'); continue; }
+    // A thread with several topics: a block without a name belongs to the topic the first line of the reply names
+    // (`<projekt> / <téma>`); the refusal cost one more turn (report-f9d14bac, 2026-12-07).
+    const id = b.topic || (held.length === 1 ? held[0].id : work.length === 1 ? work[0].id : held.find((t) => t.id === reply.headTopic)?.id || null);
+    if (!id) { errors.push(held.length ? `the thread holds ${names}: name the topic ("<!-- handover <topic>"), or start the reply with the line "<projekt> / <téma>"` : 'the thread holds no topic, so it has no handover'); continue; }
     if (!held.some((t) => t.id === id)) { errors.push(`topic ${id} is not held by this thread (it holds ${names || 'none'})`); continue; }
     const f = { ...b.fields };
     if ('done-replace' in f) { f.done = f['done-replace']; f.replaceDone = true; delete f['done-replace']; }

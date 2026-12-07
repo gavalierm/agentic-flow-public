@@ -1,7 +1,7 @@
 // Single writer for the brain repository (P-040, P-037, P-025, P-013).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe } from './util.mjs';
+import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, readThreadState } from './config.mjs';
 import { rightsChanges, rightsRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
@@ -45,6 +45,14 @@ let lockDepth = 0;
 const journalPath = (brainDir) => path.join(brainDir, '.git', 'workflow-write.journal');
 const cleanupPath = (brainDir) => path.join(brainDir, '.git', 'workflow-write.cleanup');
 const syncNotePath = (brainDir) => path.join(brainDir, '.git', 'workflow-sync.note');
+// The last fetch or push of this process that passed, per brain. A sync of a write path (`recent`) that has nothing to push
+// takes origin as read for SYNC_RECENT_MS: one save verifies the held locks, syncs before the write and after it, and the
+// Stop hook writes several handovers in one run. Only inside one process, as ctx.presynced: a mark on the disk let the old
+// holder of a topic write over a takeover made on another machine seconds before (tests/topic.test.mjs, takeover).
+const exchanges = new Map();
+const SYNC_RECENT_MS = 10000;
+const exchanged = (brainDir) => { exchanges.set(path.resolve(brainDir), Date.now()); };
+const exchangedLately = (brainDir) => Date.now() - (exchanges.get(path.resolve(brainDir)) ?? -Infinity) < SYNC_RECENT_MS;
 // A git lock file younger than this may belong to a git child that outlived its killed parent: the recovery waits for it.
 const GIT_LOCK_MS = 10000;
 
@@ -374,7 +382,7 @@ function finishTopicRemovals(brainDir, dirty) {
   return notices;
 }
 
-function syncSteps(brainDir, { attempts = 3, resolutions = {} } = {}) {
+function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } = {}) {
   const branch = currentBranch(brainDir);
   const result = { pushed: false, unpushed: 0, conflict: null, error: null, remoteAhead: false, notices: [] };
   // Notices of this function's own repairs: they stay when a later step of the sync clears the others.
@@ -384,6 +392,23 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {} } = {}) {
     result.error = 'no remote origin';
     return done();
   }
+  // One exchange with origin, not three (report-f9d14bac, 2026-12-07: a save cost 2 fetches and 1 push, 1.5 s each, and a
+  // chain of 25 saves 110 s). Origin refuses a push when it moved on, so a push that passes proves the state a fetch would
+  // have shown; a refused one goes on to the fetch and the rebase below.
+  if (git(['rev-parse', '--verify', '--quiet', `origin/${branch}`], { cwd: brainDir }).ok) {
+    if (unpushedCount(brainDir) > 0) {
+      const push = gitRemote(['push', '--quiet', '-u', 'origin', `HEAD:${branch}`], { cwd: brainDir });
+      if (push.ok) { exchanged(brainDir); result.pushed = true; return done(); }
+      if (!PUSH_REFUSED.test(push.stderr)) {
+        result.error = withDiagnosis(`push failed: ${firstLine(push.stderr)}`, push.stderr);
+        result.unpushed = unpushedCount(brainDir);
+        return done();
+      }
+    } else if (recent && exchangedLately(brainDir)) {
+      result.pushed = true;
+      return done();
+    }
+  }
   for (let attempt = 0; attempt < attempts; attempt++) {
     const fetch = gitRemote(['fetch', '--quiet', 'origin'], { cwd: brainDir });
     if (!fetch.ok) {
@@ -391,6 +416,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {} } = {}) {
       result.unpushed = unpushedCount(brainDir);
       return done();
     }
+    exchanged(brainDir);
     const remoteRef = git(['rev-parse', '--verify', '--quiet', `origin/${branch}`], { cwd: brainDir });
     if (remoteRef.ok) {
       const base = git(['merge-base', 'HEAD', `origin/${branch}`], { cwd: brainDir }).stdout;
@@ -459,11 +485,12 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {} } = {}) {
     }
     const push = gitRemote(['push', '--quiet', '-u', 'origin', `HEAD:${branch}`], { cwd: brainDir });
     if (push.ok) {
+      exchanged(brainDir);
       result.pushed = true;
       result.unpushed = 0;
       return done();
     }
-    if (!/rejected|fetch first|non-fast-forward|failed to push/.test(push.stderr)) {
+    if (!PUSH_REFUSED.test(push.stderr)) {
       result.error = withDiagnosis(`push failed: ${firstLine(push.stderr)}`, push.stderr);
       result.unpushed = unpushedCount(brainDir);
       return done();
@@ -592,7 +619,7 @@ export function isHolderOf(holder, thread) {
 
 /** Holder decisions need the latest remote state (P-037): fetch first, then read holder.json. */
 export function syncAndCheckHolder(brainDir, rel, thread) {
-  if (topicOfPath(rel, brainDir) && hasRemote(brainDir)) brainSync(brainDir);
+  if (topicOfPath(rel, brainDir) && hasRemote(brainDir)) brainSync(brainDir, { recent: true });
   return checkHolder(brainDir, rel, thread);
 }
 
@@ -611,7 +638,7 @@ export function topicsHeldBy(brainDir, thread) {
 export function verifyHeldLocks(brainDir, thread) {
   const checked = topicsHeldBy(brainDir, thread);
   if (!checked.length) return { lost: [], checked, sync: null };
-  const sync = hasRemote(brainDir) ? brainSync(brainDir) : null;
+  const sync = hasRemote(brainDir) ? brainSync(brainDir, { recent: true }) : null;
   const lost = checked.map((id) => ({ id, holder: readHolder(brainDir, id) })).filter((x) => !isHolderOf(x.holder, thread));
   return { lost, checked, sync };
 }
@@ -705,7 +732,7 @@ function brainWriteUnlocked(ctx, { ops, message, internal = false, sync = true, 
   const touched = [];
   const rels = ops.flatMap((op) => (op.from ? [op.from, op.to] : [op.path])).map((t) => toPosix(t).replace(/^\.\//, ''));
   // ctx.presynced: save pulled at its start to verify the held locks (verifyHeldLocks, spec 4.2.4).
-  if (!internal && !presynced && !ctx.presynced && rels.some((r) => topicOfPath(r, brainDir)) && hasRemote(brainDir)) brainSync(brainDir);
+  if (!internal && !presynced && !ctx.presynced && rels.some((r) => topicOfPath(r, brainDir)) && hasRemote(brainDir)) brainSync(brainDir, { recent: true });
   // Layout 2: a topic op and a holder op of one .tema.json become one write, merged with the file as it is now (after the sync).
   ops = mergeTopicOps(brainDir, ops);
   for (const op of ops) {
@@ -832,7 +859,7 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
   fs.rmSync(journal, { force: true });
   if (held.length) result.warnings.push(`removed in git, but a program holds file(s) of ${held.join(', ')} open on this machine: they go at a later brain write, nothing to do`);
   if (sync) {
-    result.sync = brainSync(brainDir);
+    result.sync = brainSync(brainDir, { recent: true });
     result.unpushed = result.sync.unpushed ?? unpushedCount(brainDir);
     result.warnings.push(...(result.sync.notices || []));
     if (result.sync.conflict) result.warnings.push(conflictText(result.sync.conflict));

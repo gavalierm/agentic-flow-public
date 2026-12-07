@@ -1586,7 +1586,7 @@ function saveNote(ctx) {
     if (!idArg || !NOTE_STATES.includes(state)) fail(NOTE_USAGE);
     if (state !== 'open' && !reason) fail('save.mjs note --state needs --reason "<what was done with the note>"');
     if (isWakeTurn(ctx.brainDir, ctx.thread)) fail('save.mjs note --state refused: this turn was started by a message, not by the operator; the state of a note changes only in a turn of the operator (P-047)');
-    if (hasRemote(ctx.brainDir)) brainSync(ctx.brainDir);
+    if (hasRemote(ctx.brainDir)) brainSync(ctx.brainDir, { recent: true });
     const ops = idArg.split(',').map((id) => pick(id.trim())).filter((n) => n.state !== state).map((n) => ({ path: n.rel, content: statedNote(n, state, reason) }));
     if (!ops.length) return out(`unchanged: ${idArg} (already ${state})`);
     return out(formatWriteResult(brainWrite(ctx, { ops, message: `save note ${channel} ${state}: ${idArg}` }), ops.map((o) => o.path)));

@@ -102,7 +102,7 @@ function handoverSection(before) {
 //   done: <a>; <b>
 //   next: <step>        (an empty value empties the section, "next:" alone = no next step)
 //   -->
-// Keys are the options of save.mjs handover. The topic may be left out while the thread holds one topic.
+// Keys are the options of save.mjs handover. The topic may be left out while the thread holds one topic, or when the first line of the reply names it (`<projekt> / <téma>`).
 export const HANDOVER_BLOCK_KEYS = ['task', 'done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
 export const HANDOVER_BLOCK_EXAMPLE = '<!-- handover <topic>\ndone: <a>; <b>\nnext: <step>\n-->';
 const HANDOVER_BLOCK = /<!--[ \t]*handover\b([\s\S]*?)-->/gi;
@@ -147,14 +147,17 @@ export function handoverBlocks(text) {
  * an old Handover section before the state line, else null (tolerated, never required); `onlyProtocol`: nothing but the
  * state line (and such a section, and the fold line) in the reply; `fold`: the counts of the fold line
  * `Úlohy: (N), Otázky: (N)`, or null; `handoverBlocks`: the hidden handover blocks (handoverBlocks), read out of the text first.
+ * `headTopic`: the topic of a first line `<projekt> / <téma>`, or null.
  */
 export function parseReply(text) {
-  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, fold: null, handoverBlocks: [] };
+  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, fold: null, handoverBlocks: [], headTopic: null };
   if (typeof text !== 'string' || !text.trim()) return out;
   // The hidden handover blocks are no part of the answer: the skeleton is read without them.
   out.handoverBlocks = handoverBlocks(text);
   for (const b of [...out.handoverBlocks].reverse()) text = text.slice(0, b.start) + text.slice(b.end);
   const lines = text.replace(/\s+$/, '').split('\n');
+  // rules/08-reply.md: a reply may start with the line `<projekt> / <téma>`; it names the topic the reply speaks for.
+  out.headTopic = /^\S+ \/ (\S+)$/.exec((lines.find((l) => l.trim()) || '').replace(/[*_`>]/g, '').trim())?.[1] || null;
   const last = lines[lines.length - 1].replace(/[*_`>]/g, '').trim();
   const m = /^stav\s*:\s*([^\s.(]+)\s*(.*?)\s*\.?$/i.exec(last);
   if (m) {

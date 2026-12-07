@@ -302,9 +302,36 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** git fetch/push: retries transient remote failures (ssh auth, network) after short waits. */
+/**
+ * One ssh connection for the fetches and pushes of the workflow (report-f9d14bac, 2026-12-07: of the 1.5 s of every fetch
+ * and push 1.4 s was the new ssh connection; over an open one they take 0.6 s). OpenSSH keeps the first connection open
+ * SSH_SHARE_S after its last use and the next git command of this user goes over it. Returns the env for git, or null
+ * where the connection is not the workflow's to share: Windows (no shared connection in its OpenSSH), an ssh command the
+ * machine or the repo chose itself (GIT_SSH, GIT_SSH_COMMAND, core.sshCommand: it may carry another key), no private
+ * folder for the socket. The socket name holds the host as the remote names it (%n): two names of one server with two
+ * keys in the ssh config never share a connection.
+ */
+const SSH_SHARE_S = 30;
+export function sshShareEnv({ cwd, env } = {}) {
+  const set = { ...process.env, ...env };
+  if (process.platform === 'win32' || set.GIT_SSH || set.GIT_SSH_COMMAND || set.WORKFLOW_SSH_SHARE === 'off') return null;
+  if (git(['config', '--get', 'core.sshCommand'], { cwd }).stdout) return null;
+  const dir = [set.XDG_RUNTIME_DIR, path.join(os.homedir(), '.ssh')].find((d) => { try { return !!d && fs.statSync(d).isDirectory() && (fs.statSync(d).mode & 0o077) === 0; } catch { return false; } });
+  if (!dir) return null;
+  // A dead network ends the open connection in 10 s (2 x 5 s), so a later command does not wait on it.
+  return { GIT_SSH_COMMAND: `ssh -o ControlMaster=auto -o ControlPath='${path.join(dir, 'wf-%C-%n').replace(/'/g, `'\\''`)}' -o ControlPersist=${SSH_SHARE_S} -o ServerAliveInterval=5 -o ServerAliveCountMax=2` };
+}
+
+/** Origin refused the push because it holds commits this clone lacks: no failure of the connection. */
+export const PUSH_REFUSED = /rejected|fetch first|non-fast-forward|failed to push/;
+
+/** git fetch/push over the shared ssh connection: retries transient remote failures (ssh auth, network) after short waits. */
 export function gitRemote(args, opts = {}, waits = [500, 1500, 3000]) {
-  let res = gitRetry(args, opts);
+  const share = sshShareEnv(opts);
+  let res = gitRetry(args, share ? { ...opts, env: { ...opts.env, ...share } } : opts);
+  // A failure over the shared connection (a socket path too long, an old ssh, a connection that died) is tried at once on a
+  // connection of its own; the waits below are for the remote.
+  if (share && !res.ok && !PUSH_REFUSED.test(res.stderr)) res = gitRetry(args, opts);
   for (const wait of waits) {
     if (res.ok || !TRANSIENT_REMOTE.test(res.stderr)) return res;
     sleepSync(wait);

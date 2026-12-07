@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
 import { topicRel } from '../scripts/topic.mjs';
 import { handoverQuestions, handoverNextStep } from '../scripts/brain-checks.mjs';
+import { parseReply } from '../scripts/protocol.mjs';
+import { replyHandovers } from '../hooks/stop.mjs';
 
 test('the Stop hook writes the hidden handover block and the reply items, refuses a bad block with nothing written', () => {
   const fx = setup();
@@ -51,6 +53,15 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     assert.equal(stop('Tu.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, 'block');
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
   } finally { fx.cleanup(); }
+});
+
+// report-f9d14bac: a thread with several topics; the block without a name goes to the topic of the first line, never to a guess.
+test('a block without a name takes the topic the first line of the reply names, only when the thread holds it', () => {
+  const held = [{ id: 'alpha' }, { id: 'beta' }];
+  const block = '\n\n<!-- handover\nnext: žiadne\n-->\n**Stav:** hotovo';
+  assert.deepEqual([...replyHandovers(parseReply(`projekt / beta\n\nHotovo.${block}`), held).writes.keys()], ['beta']);
+  assert.match(replyHandovers(parseReply(`Hotovo.${block}`), held).error[0], /holds alpha, beta: name the topic/);
+  assert.match(replyHandovers(parseReply(`projekt / gama\n\nHotovo.${block}`), held).error[0], /name the topic/);
 });
 
 function prompt(fx, text) { return fx.hook('user-prompt-submit.mjs', { prompt: text }).context; }
