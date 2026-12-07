@@ -46,6 +46,7 @@ import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
 import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
+import { consolidationOrder } from '../scripts/index.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
@@ -289,6 +290,12 @@ export async function run(input) {
     flush();
     queue();
     return { decision: 'block', reason: `${violation}\n${finalRule(violation)}` };
+  }
+  // A unit of work ended and an index is over twice its limit: the consolidation is ordered here (scripts/index.mjs).
+  // Only in a turn of the operator: a turn a bell or a message started ends without new work.
+  if (typeof msg === 'string' && !input.stop_hook_active && reply.state === DONE && turnSource === 'operator') {
+    const order = consolidationOrder(ctx.brainDir, ctx.policy, now);
+    if (order) { flush(); queue(); return { decision: 'block', reason: order }; }
   }
   // report-23589fde: the turn ends, so the secret files it got from request_secret go (T3 keeps them 24 h in clear text).
   // A background command or agent of the thread may still read them: they stay until a Stop with none running.

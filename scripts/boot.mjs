@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PLUGIN_ROOT, shortSha, git, toPosix } from './util.mjs';
 import { WORKFLOW_CONFIG, SCRATCH_DIR, readThreadState, updateThreadState } from './config.mjs';
 import { assembleRules } from './rules.mjs';
-import { buildIndexes, shownIndexes, topicLine } from './index.mjs';
+import { buildIndexes, shownIndexes, indexLimit, topicLine } from './index.mjs';
 import { recordAuthors, foreignAuthor } from './authors.mjs';
 import { heldTopics, mailboxTopics, finishedHeld } from './topic.mjs';
 import { handoverAgeLine } from './compact.mjs';
@@ -284,7 +284,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   let topics = [];
   if (ctx.brainDir) {
     indexes = buildIndexes(ctx.brainDir, ctx.policy);
-    shown = shownIndexes(indexes.records, who);
+    shown = shownIndexes(indexes.records, who, { held: info.held.map((t) => t.id), limit: indexLimit(ctx.policy, 'decisions'), indexRel: toPosix(path.relative(ctx.brainDir, indexes.files.decisions)) });
     topics = heldTopicsAll(ctx);
     notices.push(...indexes.warnings.map((w) => `limit: ${w}`));
     notices.push(...fixedWorkarounds(ctx));

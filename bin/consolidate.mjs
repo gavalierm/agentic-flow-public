@@ -12,7 +12,7 @@ import { readMemory, readSkills, projectRecords } from '../scripts/records.mjs';
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import { dataPath, dataRel, layoutOf, topicWorkLabel } from '../scripts/layout.mjs';
 import { untrackedKnowledge, topicResultsLabel } from '../scripts/materialy.mjs';
-import { buildIndexes } from '../scripts/index.mjs';
+import { buildIndexes, indexLimit } from '../scripts/index.mjs';
 import { tokens } from '../scripts/keys.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { checkProject } from '../scripts/skill-check.mjs';
@@ -179,7 +179,11 @@ export function report(ctx) {
   // P-076 (agent-alice/D-0094): the hook refusals of the last week by kind, a refusal that keeps coming back is a skill or a
   // rule to fix (the hook is only the safety net).
   const denials = topDenials(readDenials(ctx.brainDir, { days: DENIAL_DAYS }), { top: 5 });
-  return { limits: [...idx.warnings, ...assembled.overLimit, ...repos.limits], counts: idx.counts, stale: [...stale, ...repos.stale], duplicates, mergeable, byOrigin, rules, health, repos, identity: identityReport(ctx), untracked: untrackedReport(ctx), denials, people: peopleReport() };
+  // Decisions over the limit: where they stand, by topic (no valid decision is deleted; those of one thing are merged).
+  const byTopic = new Map();
+  if (idx.counts.decisions > indexLimit(ctx.policy, 'decisions')) for (const d of idx.records.decisions) byTopic.set(d.data?.topic || '(no topic)', [...(byTopic.get(d.data?.topic || '(no topic)') || []), d.id || d.key]);
+  const decisionGroups = [...byTopic].sort((x, y) => y[1].length - x[1].length).map(([topic, ids]) => ({ topic, ids }));
+  return { decisionGroups, limits: [...idx.warnings, ...assembled.overLimit, ...repos.limits], counts: idx.counts, stale: [...stale, ...repos.stale], duplicates, mergeable, byOrigin, rules, health, repos, identity: identityReport(ctx), untracked: untrackedReport(ctx), denials, people: peopleReport() };
 }
 
 /** Untracked docs/ and materialy/ in the project and the domain repos (D-0032 C1): content there is not in git. */
@@ -203,6 +207,7 @@ try {
   } else {
     out(`counts: memory ${r.counts.memory}, decisions ${r.counts.decisions}, skills ${r.counts.skills}`);
     out(r.limits.length ? `over limit: ${r.limits.join('; ')}` : 'within limits');
+    if (r.decisionGroups.length) out(`decisions by topic (merge the decisions of one thing into one new decision that keeps every rule still valid: save.mjs decision "<title>" --what ... --supersedes D-a,D-b; the replaced ones leave the index, git keeps them): ${r.decisionGroups.map((g) => `${g.topic} ${g.ids.length}${g.ids.length > 1 ? ` (${g.ids.join(' ')})` : ''}`).join('; ')}`);
     if (r.repos.repos.length) out(`repo knowledge: ${r.repos.repos.map((x) => `${x.repo} memory ${x.memory}, decisions ${x.decisions}, runbooks ${x.runbooks}, skills ${x.skills}${x.handover ? ', HANDOVER' : ''}`).join('; ')}`);
     out(`in brain and in a repo (keep one home: save.mjs move <path> --repo <repo>, or remove the repo copy with save --repo): ${r.repos.both.length ? r.repos.both.join('; ') : 'none'}`);
     out(`rules: ${r.rules.chars} chars, ${r.rules.lines} lines; project rules ${r.rules.projectChars} of ${r.rules.projectLimit} chars (condense, merge, remove those a core principle covers): ${r.rules.project.length ? r.rules.project.map((p) => `${p.name} ${p.chars}`).join(', ') : 'none'}`);
