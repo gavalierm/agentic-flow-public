@@ -275,7 +275,7 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .orb { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; display: grid; place-items: center;
   background: radial-gradient(circle at 34% 28%, #1d3348, #0b151e 70%); border: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent);
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 7%, transparent), 0 0 36px color-mix(in srgb, var(--c) 26%, transparent), inset 0 0 20px rgba(0, 0, 0, .5); transition: scale .18s, box-shadow .18s; }
-.orb b { font: 600 calc(var(--r) * .62) var(--sans); color: var(--text); }
+.orb b { font: 600 min(calc(var(--r) * .62), 58px) var(--sans); color: var(--text); }
 .area:hover .orb, .area:focus-visible .orb { scale: 1.07; box-shadow: 0 0 0 9px color-mix(in srgb, var(--c) 13%, transparent), 0 0 50px color-mix(in srgb, var(--c) 46%, transparent), inset 0 0 20px rgba(0, 0, 0, .5); }
 .area:focus-visible, .core:focus-visible, .tcore:focus-visible, .sat:focus-visible { outline: none; }
 .area.quiet .orb { border-color: var(--line-2); box-shadow: none; opacity: .8; }
@@ -303,9 +303,19 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .tcore.flat span { -webkit-line-clamp: 1; }
 .tcore b { font: 600 16px/1.25 var(--sans); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .tcore span { font-size: 12px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.leaf { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 15px; text-align: left; color: var(--text); background: rgba(16, 26, 38, .8); border: 1px solid rgba(255, 255, 255, .06); transition: translate .15s, border-color .15s, background .15s; }
-.leaf:hover, .leaf:focus-visible { background: var(--panel-3); border-color: color-mix(in srgb, var(--c) 70%, transparent); translate: 3px 0; text-decoration: none; outline: none; }
+/* A leaf has no box: a dot at the end of its line and a text. One on the left side has the dot last, at the line. */
+.leaf { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 4px; border-radius: 12px; text-align: left; color: var(--text); transition: translate .15s, background .15s; }
+.leaf.r { flex-direction: row-reverse; padding: 0 4px 0 12px; }
+.leaf:hover, .leaf:focus-visible, .leaf.hot { background: rgba(20, 34, 49, .75); translate: 3px 0; text-decoration: none; outline: none; }
+.leaf.r:hover, .leaf.r:focus-visible { translate: -3px 0; }
 .leaf > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 60%, transparent); }
+.leaf > i.num { width: 18px; height: 18px; margin: 0 -4.5px; display: grid; place-items: center; font: 700 10px/1 var(--sans); color: var(--bg); }
+.leaf.two { align-items: flex-start; padding-top: 3px; }
+.leaf.two > i { margin-top: 6.5px; }
+.leaf.two > i.num { margin-top: 2px; }
+.leaf .lb { flex: 1; min-width: 0; display: grid; }
+.leaf.two .lt { display: block; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; font-weight: 600; }
+.leaf .ls { font-size: 12px; line-height: 18px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leaf .lt { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; overflow-wrap: anywhere; }
 .leaf .lm { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .bhub { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--bg); border: 2px solid var(--c); }
@@ -313,7 +323,21 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .bhead.r { justify-content: flex-end; }
 .bhead b { font-weight: 600; }
 .bhead span { color: var(--text-3); letter-spacing: 0; text-transform: none; }
-.brain.enter .area, .brain.enter .core, .brain.enter .tcore, .brain.enter .leaf, .brain.enter .sat, .brain.enter .bhead, .brain.enter .bhub { animation: pop .5s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(min(var(--i, 0), 14) * 24ms); }
+/* a project: what waits for the operator is a hollow ring outside the lobe, what the topic already put in is a dot inside */
+.bp { fill: none; stroke-width: 1.4; stroke-dasharray: 3 5; stroke-linecap: round; opacity: .6; }
+.bl.hot, .bp.hot { opacity: 1; }
+.borbit { fill: none; stroke: var(--you); stroke-width: 1; stroke-dasharray: 1 6; stroke-linecap: round; opacity: .5; }
+.pend { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 1.5px dashed var(--you); background: var(--bg); display: grid; place-items: center; font: 700 9px/1 var(--sans); color: var(--you); transition: scale .15s; }
+.kin { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 70%, transparent); transition: scale .15s; }
+.pend:hover, .pend.hot, .kin:hover, .kin.hot { scale: 1.5; }
+.hint .lg-pend, .hint .lg-kin { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; }
+.hint .lg-pend { border: 1.5px dashed var(--you); }
+.hint .lg-kin { background: var(--you); }
+.bquiet { position: absolute; display: flex; gap: 18px; padding-left: 4px; font-size: 12px; }
+.bquiet button { color: var(--text-3); }
+.bquiet button:hover { color: var(--text); }
+.bcalm { position: absolute; padding-left: 4px; color: var(--text-3); }
+.brain.enter .area, .brain.enter .core, .brain.enter .tcore, .brain.enter .leaf, .brain.enter .sat, .brain.enter .bhead, .brain.enter .bhub, .brain.enter .pend, .brain.enter .kin { animation: pop .5s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(min(var(--i, 0), 14) * 24ms); }
 @keyframes pop { from { opacity: 0; scale: .6; } }
 /* A dive comes in from the small (the page goes into the node), a rise from the large (the page goes back out). */
 .brain.enter { animation: dive .42s cubic-bezier(.2, .8, .3, 1); }
@@ -323,7 +347,7 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .brain.enter .bl { stroke-dasharray: 1; animation: draw .7s ease-out backwards; animation-delay: calc(min(var(--i, 0), 14) * 18ms); }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .brain.enter .bh, .brain.enter .bf { animation-delay: .5s; }
-.brain.enter .bh { animation: fade .4s .55s backwards; }
+.brain.enter .bh, .brain.enter .bp, .brain.enter .borbit { animation: fade .4s .55s backwards; }
 @keyframes fade { from { opacity: 0; } }
 
 @container main (max-width: 1000px) { .crumbs .hint, .crumbs .kpi span { display: none; } }

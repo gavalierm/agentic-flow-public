@@ -107,21 +107,36 @@ function brainQueue(W, H) {
   }));
   return brainTree({ W, H, branches, center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
 }
+/**
+ * A project: its knowledge as lobes and beside them the topics in motion. A question of a topic is a decision that is
+ * not made yet: it waits outside the lobe of the decisions, the decisions the topic already made are inside.
+ */
 function brainProject(domain, W, H) {
   const T = openTopics(domain).sort((a, b) => b.at - a.at);
-  const branches = LANES.map((l) => ({ id: l.id, label: l.label, color: `var(--${l.id})`, flow: l.id === 'you' ? 'in' : l.id === 'run' ? 'out' : null, all: T.filter((t) => t.lane === l.id) }))
-    .filter((b) => b.all.length).map((b) => ({ ...b, n: b.all.length, leaves: capped(b.all.map(topicLeaf), `data-act="lane" data-lane="${b.id}"`) }));
+  const know = inDomain(M.know, domain), week = M.now - 7 * DAY;
+  const lobes = KTYPES.map((k) => {
+    const all = know.filter((r) => r.type === k.id), fresh = all.filter((r) => r.date > week).length;
+    return { id: k.id, n: all.length, size: all.length, name: k.label, sub: fresh ? `+${fresh} za týždeň` : '', subColor: `var(--k-${k.id})`, color: `var(--k-${k.id})`, attrs: `data-act="focus" data-key="k:${k.id}"`, tip: tip(k.label, `${all.length} v projekte${fresh ? ` · ${fresh} nových za týždeň` : ''}`, 'Klikni: najnovšie a najviac prepojené') };
+  }).filter((l, i) => !i || l.size);
   const notes = inDomain(M.notes, domain).filter((n) => n.state === 'open').sort((a, b) => b.at - a.at);
-  if (notes.length) branches.push({ id: 'notes', label: 'Zápisky', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map((n) => ({ text: n.title || n.preview || n.channel, meta: ago(n.at, M.now), attrs: `data-act="rec" data-ref="${esc(n.ref)}"`, tip: tip(n.title, n.channel, n.preview) })), 'data-act="view" data-view="notes"', 4) });
-  const know = inDomain(M.know, domain);
-  const kinds = KTYPES.map((k) => ({ k, n: know.filter((r) => r.type === k.id).length })).filter((x) => x.n);
-  if (kinds.length) branches.push({ id: 'know', label: 'Poznanie', n: know.length, color: 'var(--k-decision)', leaves: kinds.map(({ k, n }) => ({ text: k.label, meta: String(n), color: `var(--k-${k.id})`, attrs: `data-act="focus" data-key="k:${k.id}"`, tip: tip(k.label, `${n} v projekte`, 'Klikni: najnovšie a najviac prepojené') })) });
+  if (notes.length) lobes.push({ id: 'notes', n: notes.length, size: notes.length, name: 'Zápisky', sub: `posledný ${ago(notes[0].at, M.now)}`, subColor: 'var(--text-2)', color: 'var(--k-note)', attrs: 'data-act="view" data-view="notes"', tip: tip('Zápisky', plural(notes.length, 'otvorený zápisok', 'otvorené zápisky', 'otvorených zápiskov'), 'Klikni: zoznam · bodka: jeden zápisok'), sats: notes.slice(0, 10).map((n) => ({ attrs: `data-act="rec" data-ref="${esc(n.ref)}"`, tip: tip(n.title, n.channel, n.preview) })) });
+  const made = (t) => M.know.filter((r) => r.type === 'decision' && r.brain === t.brain && r.topic === t.id).length;
+  const leaf = (t) => {
+    const have = made(t), pend = t.questions.length, you = t.lane === 'you';
+    return { ...topicLeaf(t), meta: you ? '' : stateLine(t, M.now), sub: you ? needsText(t) : '', n: you ? t.needs : 0, have, pend,
+      haveTip: tip(`${plural(have, 'rozhodnutie', 'rozhodnutia', 'rozhodnutí')} z tejto témy`, t.label, 'Klikni: téma a jej poznanie'),
+      pendTip: tip(`${plural(pend, 'rozhodnutie čaká', 'rozhodnutia čakajú', 'rozhodnutí čaká')} na teba`, t.label, ...t.questions.slice(0, 2).map((q) => `? ${plain(q)}`)) };
+  };
+  const groups = LANES.filter((l) => l.id !== 'idle').map((l) => ({ id: l.id, label: l.label, color: `var(--${l.id})`, all: T.filter((t) => t.lane === l.id) })).filter((g) => g.all.length)
+    .map((g) => ({ ...g, n: g.all.length, leaves: capped(g.all.map(leaf), `data-act="lane" data-lane="${g.id}"`, g.id === 'you' ? 7 : 5) }));
+  const idle = T.filter((t) => t.lane === 'idle').length;
+  const quiet = idle ? [{ text: `${plural(idle, 'hotová', 'hotové', 'hotových')} →`, attrs: 'data-act="lane" data-lane="idle"', tip: tip('Hotové témy, ktoré ešte nie sú uzavreté') }] : [];
   const disk = S.scan && S.scan.scan ? S.scan.scan.projects.find((p) => p.domain === domain) : null;
   if (disk) {
     const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
-    branches.push({ id: 'disk', label: 'Disk', n: bytes(size()), color: 'var(--c-b)', leaves: [{ text: `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`, meta: 'sken →', attrs: 'data-act="view" data-view="scan"' }] });
+    quiet.push({ text: `disk ${bytes(size())} →`, attrs: 'data-act="view" data-view="scan"', tip: tip('Sken disku projektu', `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`) });
   }
-  return brainTree({ W, H, branches, center: { title: domain, sub: T.length ? plural(T.length, 'otvorená téma', 'otvorené témy', 'otvorených tém') : 'žiadna otvorená téma', color: 'var(--accent)', attrs: 'data-act="view" data-view="topics"', tip: 'Otvoriť témy projektu ako zoznam' } });
+  return brainLobes({ W, H, lobes, groups, quiet, calm: 'Nič nie je v pohybe.' });
 }
 function brainTopic(t, W, H) {
   const cpl = leafChars(W);
@@ -173,7 +188,7 @@ function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
   const n = S.focus ? nodeOf(S.focus) : null;
   const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'queue' ? brainQueue(W, H) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
-  return `<div class="crumbs">${pathBar()}<span class="hint">${n || S.domain ? 'Klik na list: hlbšie · <kbd>Esc</kbd> vyššie' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
+  return `<div class="crumbs">${pathBar()}<span class="hint">${n ? 'Klik na list: hlbšie · <kbd>Esc</kbd> vyššie' : S.domain ? '<i class="lg-pend"></i>rozhodnutie čaká na teba · <i class="lg-kin"></i>téma už rozhodla' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
       <span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${S.enter ? ` enter${S.rise ? ' rise' : ''}` : ''}" style="height:${stage.height}px">${stage.html}</div>`;
 }
@@ -417,6 +432,7 @@ function renderDetail() {
 const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
   <dt><kbd>1</kbd> až <kbd>7</kbd></dt><dd>pohľad: Mozog, Témy, Zápisky, Poznanie, Mapa, Sken disku, Udalosti</dd>
   <dt>klik v mozgu</dt><dd>ponor o úroveň hlbšie: projekt, téma, druh poznania, záznam a jeho väzby; stred otvorí detail alebo zoznam</dd>
+  <dt>projekt</dt><dd>gule sú poznanie projektu, vpravo sú témy v pohybe; krúžok mimo gule Rozhodnutia je otázka, ktorá čaká na tvoje rozhodnutie, bodka v guli sú rozhodnutia, ktoré téma už urobila</dd>
   <dt>cesta hore</dt><dd>ukazuje, kde si; klik na krok cesty alebo <kbd>←</kbd> ťa vynorí</dd>
   <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>hľadať a skočiť na tému, záznam, projekt alebo pohľad</dd>
   <dt><kbd>j</kbd> <kbd>k</kbd> <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>ďalšia a predošlá položka zoznamu</dd>

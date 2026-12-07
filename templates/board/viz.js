@@ -33,11 +33,36 @@ function curve(a, b, bend) {
 /** The bends an arrow of the brain may take; the one that stays the farthest from the other areas wins. */
 const BENDS = [.14, -.14, .06, -.06, .24, -.24];
 const HEAD = 'M1 0L-9 -5L-6.5 0L-9 5Z';
-/** One link of the brain: the line, the dots that flow along it (`flow`: 'fwd' to its end, 'rev' to its start) and the head. */
-function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0 } = {}) {
-  return `<path class="bl" pathLength="1" d="${d}" style="stroke:${color};stroke-width:${width};--i:${i}"/>`
+/**
+ * One link of the brain: the line, the dots that flow along it (`flow`: 'fwd' to its end, 'rev' to its start) and the head.
+ * `link` names the leaf the line belongs to (they light up together), `pend` draws a line of what is not joined yet.
+ */
+function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0, link = null, pend = false } = {}) {
+  const of = link === null ? '' : ` data-l="${link}"`;
+  if (pend) return `<path class="bp"${of} d="${d}" style="stroke:${color}"/>`;
+  return `<path class="bl" pathLength="1"${of} d="${d}" style="stroke:${color};stroke-width:${width};--i:${i}"/>`
     + (flow ? `<path class="bf${flow === 'rev' ? ' rev' : ''}" d="${d}" style="stroke:${color};stroke-width:${Math.max(2, width + .5)}"/>` : '')
     + (head ? `<path class="bh" d="${HEAD}" transform="${head}" style="fill:${color}"/>` : '');
+}
+
+/** An area as an orb: its number inside, its name under it, the dots of its things on the upper arc (the name is under). */
+function orbNode(nd, x, y, r, i, sub = true) {
+  const sats = nd.sats || [], m = sats.length, step = Math.min(240 / Math.max(1, m), 24), rs = r + 11;
+  const dots = sats.map((s, j) => {
+    const sa = (270 + (j - (m - 1) / 2) * step) * Math.PI / 180;
+    return `<button class="sat${s.pulse ? ' pulse' : ''}" style="left:${f1(Math.cos(sa) * rs)}px;top:${f1(Math.sin(sa) * rs)}px;--c:${s.color || nd.color}" ${s.attrs} data-tip="${s.tip}" aria-label="${s.tip}"></button>`;
+  }).join('');
+  return `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i}">
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${dots}</div>`;
+}
+/**
+ * A leaf of the brain: a dot and a text, no box (`sub` a line under the text, `n` a number in the dot, `link` the
+ * line it lights up with). `box` { x, top, width, height, right }: a leaf on the left side ends at `x`, its dot last.
+ */
+function leafMark(l, box, color, i, W) {
+  const tagName = l.tag || 'button';
+  const text = l.sub ? `<span class="lb"><span class="lt">${esc(l.text)}</span><span class="ls">${esc(l.sub)}</span></span>` : `<span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${esc(l.text)}</span>`;
+  return `<${tagName} class="leaf${l.sub ? ' two' : ''}${box.right ? ' r' : ''}" style="${box.right ? `right:${f1(W - box.x)}` : `left:${f1(box.x)}`}px;top:${f1(box.top)}px;max-width:${f1(box.width)}px;height:${box.height}px;--c:${l.color || color};--i:${i}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''}${l.link === undefined ? '' : ` data-l="${l.link}"`} data-nav><i${l.n > 1 ? ` class="num">${l.n}` : '>'}</i>${text}${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
 }
 
 /**
@@ -71,14 +96,7 @@ function brainOrbs({ W, H, center, nodes }) {
     const free = (c) => Math.min(...[.2, .35, .5, .65, .8].map((t) => { const p = c.at(t); return Math.min(...others.map((o) => Math.hypot(p.x - o.x, p.y - o.y) - o.r)); }));
     const c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(30, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
     links += linkPath(c.d, { color: nd.color, width: Math.min(4, 1.2 + (nd.weight || 0) * .35), flow: nd.flow ? 'fwd' : null, head: nd.flow ? c.head : null, i });
-    // The dots of the topics sit on the upper arc of the orb: the name of the area is under it.
-    const m = nd.sats.length, step = Math.min(240 / Math.max(1, m), 24), rs = r + 11;
-    const sats = nd.sats.map((s, j) => {
-      const sa = (270 + (j - (m - 1) / 2) * step) * Math.PI / 180;
-      return `<button class="sat${s.pulse ? ' pulse' : ''}" style="left:${f1(Math.cos(sa) * rs)}px;top:${f1(Math.sin(sa) * rs)}px;--c:${s.color}" ${s.attrs} data-tip="${s.tip}" aria-label="${s.tip}"></button>`;
-    }).join('');
-    html += `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i + 1}">
-      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && !small ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${sats}</div>`;
+    html += orbNode(nd, x, y, r, i + 1, !small);
   });
   return `<svg class="blinks" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${links}</svg>
     <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}"><b>${center.n}</b><span>${esc(center.label)}</span></button></div>${html}`;
@@ -96,8 +114,8 @@ const leafWidth = (W) => (W < TREE.narrowW ? W - 26 - 30 - 8 : Math.min(TREE.lea
 const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - meta) / 6.9));
 function brainTree({ W, H, center, branches }) {
   const narrow = W < TREE.narrowW;
-  const GAP = 8, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
-  const leafH = (l) => 16 + 19 * (l.lines || 1);
+  const GAP = 4, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
+  const leafH = (l) => 12 + 19 * (l.lines || 1);
   const groupH = (b) => HEAD_H + b.leaves.reduce((s, l) => s + leafH(l) + GAP, 0);
   // The branches go to the two sides in their order, each to the shorter side: the first one (the most urgent) is top right.
   const sides = narrow ? [branches, []] : [[], []];
@@ -125,8 +143,7 @@ function brainTree({ W, H, center, branches }) {
       for (const r of rows) {
         const ly = r.y + r.h / 2;
         links += linkPath(narrow ? `M${hx} ${f1(hy)}C${hx} ${f1(ly)} ${hx + 6} ${f1(ly)} ${lx} ${f1(ly)}` : `M${f1(hx)} ${f1(hy)}C${f1(hx + dir * TWIG * .6)} ${f1(hy)} ${f1(lx - dir * TWIG * .6)} ${f1(ly)} ${f1(lx)} ${f1(ly)}`, { color: b.color, width: 1.2, i: i++ });
-        const l = r.l, left = dir > 0 ? lx : lx - lw, tagName = l.tag || 'button';
-        html += `<${tagName} class="leaf" style="left:${f1(left)}px;top:${f1(r.y)}px;width:${f1(lw)}px;height:${r.h}px;--c:${l.color || b.color};--i:${i}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''} data-nav><i></i><span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${esc(l.text)}</span>${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
+        html += leafMark(r.l, { x: lx, top: r.y, width: lw, height: r.h, right: dir < 0 }, b.color, i, W);
       }
       html += `<div class="bhub" style="left:${f1(hx)}px;top:${f1(hy)}px;--c:${b.color}"></div>
         <div class="bhead${dir < 0 ? ' r' : ''}" style="left:${f1(dir > 0 ? lx : lx - lw)}px;top:${f1(top)}px;width:${f1(lw)}px;--c:${b.color}"><b>${esc(b.label)}</b><span>${b.n ?? b.leaves.length}</span></div>`;
@@ -135,6 +152,85 @@ function brainTree({ W, H, center, branches }) {
   });
   const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${esc(center.title)}</b>${center.sub ? `<span>${esc(center.sub)}</span>` : ''}</button></div>`;
   return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${core}${html}` };
+}
+
+/**
+ * A project: the lobes of its knowledge (an orb a kind, as large as it holds) and beside them the work in motion, a leaf
+ * a topic. A leaf is joined to the lobe it feeds (the first lobe): a full dot inside the rim is what the topic already
+ * put there, a hollow ring outside the rim is what waits for the operator before it gets in.
+ *   lobes  [{ id, n, size, name, sub, subColor, color, attrs, tip, sats }]
+ *   groups [{ id, label, n, color, leaves: [{ ...leaf, have, pend, haveTip, pendTip }] }]
+ *   quiet  [{ text, attrs, tip }]  what the page only names; `calm` the text of a project with nothing in motion
+ * A narrow page gets the lobes in a row and the leaves under them, without the lines. Returns { html, height }.
+ */
+const LOBE = { pad: 30, at: [0, -140, 130, 180, 90, -90], ring: 15, name: 26, nameR: 50, sats: 16 };
+function brainLobes({ W, H, lobes, groups, quiet = [], calm = '' }) {
+  const narrow = W < TREE.narrowW;
+  const GAP = 4, HEAD_H = 28, GROUP = 20;
+  const leafH = (l) => (l.sub ? 46 : 31);
+  const lw = narrow ? W - 8 : Math.max(250, Math.min(460, W * .32));
+  const colH = groups.reduce((s, g) => s + HEAD_H + g.leaves.reduce((a, l) => a + leafH(l) + GAP, 0) + GROUP, 0) + (groups.length ? 0 : 44) + (quiet.length ? 30 : 0);
+  const nmax = Math.max(1, ...lobes.map((l) => l.size));
+  const part = (l) => (l.size ? Math.max(.36, Math.sqrt(l.size / nmax)) : .28);
+  let placed, x0 = 4, top, height;
+  if (narrow) {
+    const R = Math.min(50, W / (lobes.length * 2.5));
+    placed = lobes.map((l, j) => ({ ...l, r: R * part(l), x: (W / lobes.length) * (j + .5), y: 20 + R }));
+    top = 2 * R + 20 + 64; height = top + colH + 20;
+  } else {
+    height = Math.max(H, colH + 30); top = Math.max(14, (height - colH) / 2); x0 = W - lw - 8;
+    const xr = x0 - Math.max(80, Math.min(140, W * .08)), zw = xr - 12;
+    // The first lobe faces the leaves; the others go around it to fixed sides and move out until they are free.
+    const lay = (R) => {
+      const out = [];
+      lobes.forEach((l, j) => {
+        const r = R * part(l), a = LOBE.at[j % LOBE.at.length] * Math.PI / 180;
+        let d = j ? out[0].r + r + LOBE.pad : 0, p;
+        // A lobe is free when it is off the other orbs and off their names (a name is under its orb).
+        const full = (o) => o.r + (o.sats && o.sats.length ? LOBE.sats : 0), rr = r + (l.sats && l.sats.length ? LOBE.sats : 0);
+        const hit = (o) => Math.hypot(p.x - o.x, p.y - o.y) < full(o) + rr + LOBE.pad || Math.hypot(p.x - o.x, p.y - (o.y + o.r + LOBE.name)) < rr + LOBE.nameR || Math.hypot(p.x - o.x, p.y + r + LOBE.name - o.y) < full(o) + LOBE.nameR;
+        do { p = { ...l, r, x: Math.cos(a) * d, y: Math.sin(a) * d }; d += 12; } while (out.some(hit));
+        out.push(p);
+      });
+      const box = { x1: Math.min(...out.map((p) => p.x - p.r)) - 8, x2: Math.max(...out.map((p) => p.x + p.r)) + LOBE.ring + 12, y1: Math.min(...out.map((p) => p.y - p.r)) - 16, y2: Math.max(...out.map((p) => p.y + p.r)) + 50 };
+      return { out, box, w: box.x2 - box.x1, h: box.y2 - box.y1 };
+    };
+    let R = 128, L = lay(R);
+    for (let k = 0; k < 3 && (L.w > zw || L.h > height - 8); k++) { R = Math.max(30, R * Math.min(zw / L.w, (height - 8) / L.h) * .97); L = lay(R); }
+    // The lobes sit in the middle of their zone, yet not far from the leaves they are joined to.
+    const dx = Math.max(12 + (zw - L.w) / 2, xr - 170 - L.w) - L.box.x1, dy = (height - L.h) / 2 - L.box.y1;
+    placed = L.out.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
+  }
+  let links = '', html = '', marks = '', i = 0, y = top;
+  const joined = [];
+  for (const g of groups) {
+    html += `<div class="bhead" style="left:${f1(x0)}px;top:${f1(y)}px;width:${f1(lw)}px;--c:${g.color}"><b>${esc(g.label)}</b><span>${g.n ?? g.leaves.length}</span></div>`;
+    y += HEAD_H;
+    for (const l of g.leaves) {
+      const h = leafH(l), link = l.have || l.pend ? joined.length : undefined;
+      if (link !== undefined) joined.push({ l, x: x0 + 1, y: y + (l.sub ? 14 : h / 2), color: l.color || g.color });
+      html += leafMark({ ...l, link: narrow ? undefined : link }, { x: x0, top: y, width: lw, height: h }, g.color, ++i, W);
+      y += h + GAP;
+    }
+    y += GROUP;
+  }
+  if (!groups.length) { html += `<div class="bcalm" style="left:${f1(x0)}px;top:${f1(y)}px;width:${f1(lw)}px">${esc(calm)}</div>`; y += 44; }
+  if (quiet.length) html += `<div class="bquiet" style="left:${f1(x0)}px;top:${f1(y)}px;width:${f1(lw)}px">${quiet.map((q) => `<button ${q.attrs}${q.tip ? ` data-tip="${q.tip}"` : ''}>${esc(q.text)}</button>`).join('')}</div>`;
+  if (!narrow && joined.length) {
+    // The leaves keep their order around the rim, so their lines do not cross.
+    const lobe = placed[0], m = joined.length, step = Math.min(.3, 2.1 / m);
+    const a0 = Math.max(-.5, Math.min(.5, Math.atan2(joined.reduce((s, j) => s + j.y, 0) / m - lobe.y, x0 - lobe.x)));
+    if (joined.some((j) => j.l.pend)) links += `<circle class="borbit" cx="${f1(lobe.x)}" cy="${f1(lobe.y)}" r="${f1(lobe.r + LOBE.ring)}"/>`;
+    joined.forEach((j, k) => {
+      const a = a0 + (k - (m - 1) / 2) * step, cos = Math.cos(a), sin = Math.sin(a);
+      const at = (r) => ({ x: lobe.x + cos * r, y: lobe.y + sin * r });
+      const e = at(lobe.r + (j.l.pend ? LOBE.ring : 3)), far = (j.x - e.x) * .45;
+      links += linkPath(`M${f1(j.x)} ${f1(j.y)}C${f1(j.x - far)} ${f1(j.y)} ${f1(e.x + cos * far)} ${f1(e.y + sin * far)} ${f1(e.x)} ${f1(e.y)}`, { color: j.l.pend ? 'var(--you)' : j.color, width: 1.3, i: k, link: k, pend: !!j.l.pend });
+      if (j.l.have) { const p = at(lobe.r - 11); marks += `<button class="kin" style="left:${f1(p.x)}px;top:${f1(p.y)}px;--c:${j.color}" ${j.l.attrs} data-l="${k}" data-tip="${j.l.haveTip}" aria-label="${j.l.haveTip}"></button>`; }
+      if (j.l.pend) marks += `<button class="pend" style="left:${f1(e.x)}px;top:${f1(e.y)}px" ${j.l.attrs} data-l="${k}" data-tip="${j.l.pendTip}" aria-label="${j.l.pendTip}">${j.l.pend > 1 ? j.l.pend : ''}</button>`;
+    });
+  }
+  return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${placed.map((p, j) => orbNode(p, p.x, p.y, p.r, j, !narrow)).join('')}${marks}${html}` };
 }
 
 /** Commits of the brains by day: a row a project, a cell a day, the darker the more commits (one hue). */

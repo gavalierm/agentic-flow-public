@@ -279,6 +279,13 @@ function showTip(text, ev) {
   tipEl.style.left = `${Math.max(6, Math.min(window.innerWidth - r.width - 6, ev.clientX + 14))}px`;
   tipEl.style.top = `${ev.clientY + 18 + r.height > window.innerHeight ? Math.max(6, ev.clientY - r.height - 12) : ev.clientY + 18}px`;
 }
+// A leaf of the brain, its line and its marks on the lobe light up together.
+main.addEventListener('mouseover', (ev) => {
+  const el = ev.target.closest('[data-l]');
+  if (el && el.classList.contains('hot')) return;
+  for (const x of main.querySelectorAll('.hot')) x.classList.remove('hot');
+  if (el) for (const x of main.querySelectorAll(`[data-l="${el.dataset.l}"]`)) x.classList.add('hot');
+});
 document.addEventListener('mousemove', (ev) => {
   if (ev.target && ev.target.id === 'map-canvas') return;
   const el = ev.target.closest ? ev.target.closest('[data-tip]') : null;
