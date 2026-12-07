@@ -924,18 +924,31 @@ const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim()
 /**
  * Brain policy skills.approver (mail 20261130T220530669Z: the operator of a project named one person who creates and
  * approves skills, and P-003 and P-005 made the agent create them alone): a new skill and a change of a skill's meaning
- * are saved only with --approved; a cosmetic edit passes. `before` is the saved text, null for a new skill. Returns
- * the commit note of the approval. An empty policy value keeps P-005 (no approval).
+ * are saved only with --approved; a cosmetic edit passes. `before` is the saved text, null for a new skill. A script
+ * is what the skill does, so a change of one needs the same approval (`scripts`, changedScripts; operator 2026-12-07:
+ * an exception was saved into the scripts of a skill with no yes of the approver). Returns the commit note of the
+ * approval. An empty policy value keeps P-005 (no approval).
  */
-function requireSkillApproval(ctx, name, before, next) {
+function requireSkillApproval(ctx, name, before, next, scripts = []) {
   const who = skillApprover(ctx);
   if (!who) return '';
   const diff = before === null ? null : meaningDiff(before, next);
-  if (diff && !diff.length) return '';
-  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${diff ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : 'this is a new skill'}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then keep the lesson as a memory or a decision, not as a skill`);
+  if (diff && !diff.length && !scripts.length) return '';
+  const why = diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; ');
+  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then keep the lesson as a memory or a decision, not as a skill`);
   return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
 }
 
+/**
+ * The scripts this call changes in what the skill does: a script of the call that is new or whose text differs from the
+ * saved one, and a removed script. A test and a text file are not among them (a test changes no step of the skill, the
+ * text has its own check of meaning).
+ */
+function changedScripts(files, removed, skillDir) {
+  const changed = files.filter((f) => !f.doc).filter((f) => { const next = readText(path.resolve(String(f.src)), null); return next !== null && !isTestFile(f.base, next) && next !== readText(path.join(skillDir, f.base), null); }).map((f) => f.base);
+  const gone = removed.filter((b) => !SKILL_DOC.test(b) && !isTestFile(b, readText(path.join(skillDir, b), '') || ''));
+  return [...changed, ...gone];
+}
 /** --script and --doc files of this call: [{ src, base, doc }]; a text file is also read here (the approval reads it). */
 function skillFileArgs() {
   return [...asList(args.script).map((src) => ({ src, doc: false })), ...asList(args.doc).map((src) => ({ src, doc: true }))].map((f) => ({ ...f, base: path.basename(path.resolve(String(f.src))) }));
@@ -1018,7 +1031,9 @@ function saveSkill(ctx) {
       const diff = meaningDiff(wholeBefore, wholeNext);
       const approved = approvedSave(ctx, 'an operator skill cannot change meaning');
       if (diff.length && !approved) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
-    } else approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext);
+    }
+    // The approver of the brain also covers a skill of the operator: its text passed P-032 above, its scripts are checked here.
+    approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, changedScripts(files, removeList, absDir));
     ops.push({ path: rel, content: next });
   } else {
     if (sed !== null) fail(`--sed: skill ${name} does not exist`);
@@ -1146,7 +1161,7 @@ function saveRepoSkill(ctx, repo, name) {
   }
   const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
   const fullText = withDocs(text, skillDocs(dirAbs, { pending: pendingDocs }));
-  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText);
+  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, changedScripts(files, [], dirAbs));
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();

@@ -55,6 +55,21 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     assert.notEqual(r.status, 0, r.out);
     assert.match(r.out, /changes its meaning/);
     assert.equal(save(['--sed', 's/Urob krok jeden/Sprav krok jeden/']).status, 0, 'rewording keeps the meaning');
+    // A script is what the skill does (operator 2026-12-07): a new one, a changed one and a removed one need the yes too.
+    const script = path.join(fx.root ?? fx.brain, 'print-step.mjs');
+    const withScript = (text, extra = []) => { fs.writeFileSync(script, text); return save(['--sed', 's/Sprav krok jeden[^\n]*/Sprav krok jeden: print-step.mjs/', '--script', script, ...extra]); };
+    const first = '// Krok jeden skillu sa-demo: vypíše, že krok prebehol.\nconsole.log(1);\n';
+    r = withScript(first);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /approval of Jana[\s\S]*what the skill runs \(print-step\.mjs\)/);
+    r = withScript(first, ['--approved', 'áno']);
+    assert.equal(r.status, 0, `a new script with the yes: ${r.out}`);
+    assert.equal(save(['--script', script]).status, 0, 'the same script again changes nothing');
+    fs.writeFileSync(script, first.replace('log(1)', 'log(2)'));
+    r = save(['--script', script]);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /what the skill runs \(print-step\.mjs\)/);
+    assert.equal(save(['--script', script, '--approved', 'áno, zmeň']).status, 0, 'a changed script with the yes');
   } finally { fx.cleanup?.(); }
 });
 
