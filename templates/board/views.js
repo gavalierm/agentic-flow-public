@@ -34,6 +34,8 @@ function renderKpis() {
     + k('idle', idle, 'neuzavreté', 'témy s hotovým ťahom, ktoré nie sú uzavreté');
 }
 
+/** The heading of a view: its name and, when one project is chosen, that project (a click shows all the projects again). */
+const viewTitle = (label) => `<h2>${label}</h2>${S.domain ? `<button class="scope" data-act="domain" data-domain="" title="Pohľad ukazuje iba tento brain. Klik: všetky projekty">${esc(S.domain)}<span>×</span></button>` : ''}`;
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
   const counts = { now: queueOf(M, S.domain).length, topics: inDomain(M.topics, S.domain).filter((t) => !t.main).length, notes: inDomain(M.notes, S.domain).filter((n) => n.state === 'open').length, know: inDomain(M.know, S.domain).length };
@@ -152,7 +154,7 @@ function viewTopics() {
   let body = '';
   if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="8"><span style="color:var(--${l.id})">●</span> ${esc(l.label)} · ${part.length}</td></tr>${part.map(row).join('')}`; }
   else body = rows.map(row).join('');
-  return `<div class="view-head"><h2>Témy</h2>
+  return `<div class="view-head">${viewTitle('Témy')}
       <button class="chip${S.lane ? '' : ' on'}" data-act="lane" data-lane="">všetky otvorené<b>${all.length}</b></button>
       ${LANES.map((l) => `<button class="chip${S.lane === l.id ? ' on' : ''}" data-act="lane" data-lane="${l.id}"><span style="color:var(--${l.id})">●</span> ${esc(l.label)}<b>${all.filter((t) => t.lane === l.id).length}</b></button>`).join('')}</div>
     <section class="panel">${rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Projekt')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Žiadna téma v tomto výbere.</div>'}</section>
@@ -170,7 +172,7 @@ function viewNotes() {
   const ages = [['do 1 dňa', (d) => d <= DAY], ['do 7 dní', (d) => d > DAY && d <= 7 * DAY], ['do 30 dní', (d) => d > 7 * DAY && d <= 30 * DAY], ['staršie', (d) => d > 30 * DAY]].map(([label, f]) => [label, open.filter((x) => f(M.now - x.at)).length]);
   const maxAge = Math.max(1, ...ages.map((a) => a[1]));
   const states = [['open', 'Otvorené'], ['processed', 'Spracované'], ['rejected', 'Odmietnuté']];
-  return `<div class="view-head"><h2>Zápisky</h2>${states.map(([id, label]) => `<button class="chip${S.noteState === id ? ' on' : ''}" data-act="notestate" data-state="${id}">${label}<b>${n(id)}</b></button>`).join('')}<button class="chip${S.noteState === 'all' ? ' on' : ''}" data-act="notestate" data-state="all">všetky<b>${all.length}</b></button></div>
+  return `<div class="view-head">${viewTitle('Zápisky')}${states.map(([id, label]) => `<button class="chip${S.noteState === id ? ' on' : ''}" data-act="notestate" data-state="${id}">${label}<b>${n(id)}</b></button>`).join('')}<button class="chip${S.noteState === 'all' ? ' on' : ''}" data-act="notestate" data-state="all">všetky<b>${all.length}</b></button></div>
     <div class="split">
       <div style="display:grid;gap:12px">
         <section class="panel"><h3>Príliv a odliv <span class="right">8 týždňov</span></h3><div class="panel-body chart">${weekBars({ weeks, series: [{ name: 'nové zápisky', color: 'var(--k-note)', values: weekCounts(all.map((x) => x.at), weeks) }, { name: 'uzavreté zápisky', color: 'var(--idle)', values: weekCounts(all.filter((x) => x.state !== 'open').map((x) => x.closedAt), weeks) }] })}</div>
@@ -202,7 +204,7 @@ function viewKnow() {
   const weeks = lastWeeks(M.now, 12);
   const created = (type) => weekCounts(all.filter((r) => r.type === type).map((r) => ms(r.created) || 0), weeks);
   const doms = M.domains.filter((d) => !S.domain || d.domain === S.domain);
-  return `<div class="view-head"><h2>Poznanie</h2><button class="chip${S.ktype ? '' : ' on'}" data-act="ktype" data-type="">všetko<b>${all.length}</b></button>${KTYPES.map((k) => `<button class="chip${S.ktype === k.id ? ' on' : ''}" data-act="ktype" data-type="${k.id}"><span style="color:var(--k-${k.id})">■</span> ${k.label}<b>${all.filter((r) => r.type === k.id).length}</b></button>`).join('')}</div>
+  return `<div class="view-head">${viewTitle('Poznanie')}<button class="chip${S.ktype ? '' : ' on'}" data-act="ktype" data-type="">všetko<b>${all.length}</b></button>${KTYPES.map((k) => `<button class="chip${S.ktype === k.id ? ' on' : ''}" data-act="ktype" data-type="${k.id}"><span style="color:var(--k-${k.id})">■</span> ${k.label}<b>${all.filter((r) => r.type === k.id).length}</b></button>`).join('')}</div>
     <div class="split">
       <div style="display:grid;gap:12px">
         <input class="field" id="kq" type="text" autocomplete="off" spellcheck="false" placeholder="Filter: slová z názvu, kľúča, témy…" value="${esc(S.kq)}">
@@ -245,7 +247,7 @@ function mapData(domain) {
   return { nodes, edges };
 }
 function viewMap() {
-  return `<div class="view-head"><h2>Mapa</h2><div class="legend" style="padding:0">${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>téma: ${esc(l.short)}</span>`).join('')}${KTYPES.map((k) => `<span><i class="sq" style="background:var(--k-${k.id})"></i>${k.one}</span>`).join('')}<span><i class="sq" style="background:var(--k-note)"></i>otvorený zápisok</span><span><i style="background:var(--line-3)"></i>uzavretá téma</span></div></div>
+  return `<div class="view-head">${viewTitle('Mapa')}<div class="legend" style="padding:0">${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>téma: ${esc(l.short)}</span>`).join('')}${KTYPES.map((k) => `<span><i class="sq" style="background:var(--k-${k.id})"></i>${k.one}</span>`).join('')}<span><i class="sq" style="background:var(--k-note)"></i>otvorený zápisok</span><span><i style="background:var(--line-3)"></i>uzavretá téma</span></div></div>
     <section class="panel"><div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-hint">ťahaj: posun · koliesko: priblíženie · klik: otvoriť · klik na projekt: filter</div></div></section>`;
 }
 
@@ -253,7 +255,7 @@ function viewMap() {
 function viewScan() {
   const sc = S.scan && S.scan.scan;
   const again = BOARD.live ? `<button class="btn" data-act="rescan">${S.scan && S.scan.scanning ? 'skenujem…' : 'Skenovať znova'}</button>` : '';
-  if (!sc) return `<div class="view-head"><h2>Sken disku</h2>${again}</div><section class="panel"><div class="empty">${S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'}</div></section>`;
+  if (!sc) return `<div class="view-head">${viewTitle('Sken disku')}${again}</div><section class="panel"><div class="empty">${S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'}</div></section>`;
   const projects = sc.projects.filter((p) => !S.domain || p.domain === S.domain).map((p) => {
     const by = {};
     for (const i of p.items) by[i.c] = (by[i.c] || 0) + i.b;
@@ -279,7 +281,7 @@ function viewScan() {
     mat = mats.map(([label, m]) => `<div class="bar" style="grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i style="width:${((m.b / mmax) * 100).toFixed(1)}%;background:var(--line-3)" data-tip="${tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`)}"></i></span><span class="num">${bytes(m.b)}</span></div>`).join('')
       + (cur.exports ? `<div class="panel-body dim">${plural(cur.exports, 'plný export', 'plné exporty', 'plných exportov')}, ${plural(cur.backupDirs, 'priečinok záloh', 'priečinky záloh', 'priečinkov záloh')}, ${cur.oldExports} mimo záloh starších ako ${sc.coldDays} dní. Flow drží prvú a posledné ${cur.backupKeep} zálohy témy.</div>` : '');
   }
-  return `<div class="view-head"><h2>Sken disku</h2><span class="dim" style="font:11px var(--mono)">sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${bytes(all)} · ${sc.took} ms</span><span class="spacer"></span>${again}</div>
+  return `<div class="view-head">${viewTitle('Sken disku')}<span class="dim" style="font:11px var(--mono)">sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${bytes(all)} · ${sc.took} ms</span><span class="spacer"></span>${again}</div>
     <div class="scan-grid">
       <div style="display:grid;gap:12px">
         <section class="panel"><h3>Projekty <span class="right">zloženie podľa triedy, veľkosť vpravo</span></h3><div style="padding:6px 0">${bars}</div>
@@ -306,7 +308,7 @@ function viewFeed() {
   const list = inDomain(M.data.feed, S.domain).filter((e) => !kinds || kinds.includes(e.k));
   let day = '', body = '';
   for (const e of list) { const d = dayName(e.t * 1000, M.now); if (d !== day) { day = d; body += `<div class="feed-day">${d}</div>`; } body += feedRow(e); }
-  return `<div class="view-head"><h2>Udalosti</h2>${FEED_GROUPS.map(([id, label]) => `<button class="chip${(S.feedKind || '') === id ? ' on' : ''}" data-act="feedkind" data-kind="${id}">${label}</button>`).join('')}<span class="dim" style="font:11px var(--mono)">zápisy do brainov za 14 dní</span></div>
+  return `<div class="view-head">${viewTitle('Udalosti')}${FEED_GROUPS.map(([id, label]) => `<button class="chip${(S.feedKind || '') === id ? ' on' : ''}" data-act="feedkind" data-kind="${id}">${label}</button>`).join('')}<span class="dim" style="font:11px var(--mono)">zápisy do brainov za 14 dní</span></div>
     <section class="panel" style="margin-bottom:16px"><h3>Zápisy do brainov <span class="right">14 dní, dnes vpravo</span></h3><div class="panel-body chart">${punchcard(M, { domain: S.domain })}</div></section>
     <section class="panel">${body || '<div class="empty">Žiadna udalosť.</div>'}</section>`;
 }

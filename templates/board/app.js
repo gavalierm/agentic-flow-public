@@ -98,12 +98,15 @@ const written = new Map();
 function put(sel, html) { if (written.get(sel) !== html) { $(sel).innerHTML = html; written.set(sel, html); } }
 function render() {
   if (!M) return;
-  $('#machine').textContent = `// ${M.data.machine || ''}`;
+  $('#brand').title = `stroj ${M.data.machine || ''}`;
   // The top bar is written only when it changes: a new render would close the open list of projects and move the tabs back.
   put('#tabs', renderTabs());
   put('#pick-domain', renderPick());
+  // The chosen project is the title of the page: every view shows only that brain, and the operator must see it.
   $('#pick').classList.toggle('on', !!S.domain);
-  document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}Brain board`;
+  $('#pick-x').hidden = !S.domain;
+  $('#app').classList.toggle('scoped', !!S.domain);
+  document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;
   renderLive();
   renderMain();
   renderSide();
