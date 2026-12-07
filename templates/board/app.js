@@ -94,11 +94,15 @@ function renderSide() {
   detail.dataset.key = S.sel ? `${S.sel.type}:${S.sel.key}` : '';
   detail.scrollTop = top;
 }
+const written = new Map();
+function put(sel, html) { if (written.get(sel) !== html) { $(sel).innerHTML = html; written.set(sel, html); } }
 function render() {
   if (!M) return;
   $('#machine').textContent = `// ${M.data.machine || ''}`;
-  $('#kpis').innerHTML = renderKpis();
-  $('#rail').innerHTML = renderRail();
+  // The top bar is written only when it changes: a new render would close the open list of projects and move the tabs back.
+  put('#tabs', renderTabs());
+  put('#pick-domain', renderPick());
+  $('#pick').classList.toggle('on', !!S.domain);
   document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}Brain board`;
   renderLive();
   renderMain();
@@ -223,6 +227,8 @@ document.addEventListener('click', (ev) => {
   if (ev.target.closest('#err')) $('#err').hidden = true;
 });
 $('#open-palette').addEventListener('click', () => openPalette());
+// setDomain turns the same project off: the list sets a project only when it is another one.
+$('#pick-domain').addEventListener('change', (ev) => { const d = ev.target.value || null; if (d !== S.domain) setDomain(d); });
 main.addEventListener('input', (ev) => { if (ev.target.id === 'kq') { S.kq = ev.target.value; $('#k-results').innerHTML = knowRows(); } });
 
 /* ---- tooltip ---- */

@@ -11,11 +11,12 @@
 <div class="app" id="app">
   <header class="top">
     <div class="brand"><span class="brand-mark"></span><b>BRAIN</b><span class="brand-sub" id="machine"></span></div>
-    <div class="kpis" id="kpis"></div>
+    <nav class="tabs" id="tabs" aria-label="Pohľady"></nav>
+    <label class="pick" id="pick" title="Projekt, ktorý ukážu všetky pohľady ([ a ] ďalší, 0 všetky)"><select id="pick-domain" aria-label="Projekt"></select></label>
     <button class="search" id="open-palette" type="button" title="Hľadať a skákať (/ alebo Ctrl+K)"><span>Hľadať tému, rozhodnutie, zápisok…</span><kbd>/</kbd></button>
+    <button class="help-btn" type="button" data-act="help" title="Klávesy (?)" aria-label="Klávesy">?</button>
     <div class="live" id="live" title=""><i></i><span id="live-text">…</span></div>
   </header>
-  <nav class="rail" id="rail"></nav>
   <main class="main" id="main" tabindex="-1"></main>
   <aside class="detail" id="detail" hidden></aside>
 </div>

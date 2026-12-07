@@ -22,27 +22,24 @@ const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}
 // A thread opens in the app of T3 (`app`, no tab of the browser); with Shift, or with no such address, on the web (app.js goThread).
 const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
 
+/** The lanes with their counts: the state of the brain and the legend of its colours in one row. */
 function renderKpis() {
   const T = inDomain(M.topics, S.domain);
   const you = T.filter((t) => t.lane === 'you'), items = sumOf(queueOf(M, S.domain).map((t) => t.needs));
   const run = inDomain(M.running, S.domain).length, wait = T.filter((t) => t.lane === 'wait').length, idle = T.filter((t) => t.lane === 'idle' && !t.main).length;
-  const notes = inDomain(M.notes, S.domain).filter((n) => n.state === 'open').length;
-  const k = (cls, n, label, act, title) => `<button class="kpi ${cls}${n ? '' : ' zero'}" ${act} title="${esc(title)}"><b>${n}</b><span>${label}</span></button>`;
-  return k('you', you.length, 'na tebe', 'data-act="lane" data-lane="you"', `${plural(you.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba, spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}`)
-    + k('run', run, 'beží', 'data-act="lane" data-lane="run"', 'vlákna, ktoré teraz pracujú')
-    + k('wait', wait, 'čaká', 'data-act="lane" data-lane="wait"', 'témy, ktoré čakajú na alarm alebo udalosť')
-    + k('idle', idle, 'neuzavreté', 'data-act="lane" data-lane="idle"', 'témy s hotovým ťahom, ktoré nie sú uzavreté')
-    + k('note', notes, 'zápisky', 'data-act="view" data-view="notes"', 'otvorené zápisky');
+  const k = (lane, n, label, title) => `<button class="kpi ${lane}${n ? '' : ' zero'}" data-act="lane" data-lane="${lane}" title="${esc(title)}"><i></i><b>${n}</b><span>${label}</span></button>`;
+  return k('you', you.length, 'na tebe', `${plural(you.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba, spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}`)
+    + k('run', run, 'beží', 'vlákna, ktoré teraz pracujú')
+    + k('wait', wait, 'čaká', 'témy, ktoré čakajú na alarm alebo udalosť')
+    + k('idle', idle, 'neuzavreté', 'témy s hotovým ťahom, ktoré nie sú uzavreté');
 }
 
-function renderRail() {
+/** The top bar: a tab a view, and one choice of the project that every view shows. */
+function renderTabs() {
   const counts = { now: queueOf(M, S.domain).length, topics: inDomain(M.topics, S.domain).filter((t) => !t.main).length, notes: inDomain(M.notes, S.domain).filter((n) => n.state === 'open').length, know: inDomain(M.know, S.domain).length };
-  const nav = VIEWS.map((v) => `<button class="nav${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}"><span>${v.label}</span>${counts[v.id] !== undefined ? `<span class="n${v.id === 'now' && counts.now ? ' hot' : ''}">${counts[v.id]}</span>` : ''}<kbd class="hide-s">${v.key}</kbd></button>`).join('');
-  const projects = M.domains.map((d) => `<button class="proj${S.domain === d.domain ? ' on' : ''}" data-act="domain" data-domain="${esc(d.domain)}" title="${esc(`${d.domain}: brain ${d.name}, ${d.counts.topics} tém, ${d.counts.decisions} rozhodnutí, ${d.counts.memory} pamäť, ${d.counts.skills} skillov`)}">
-      <span class="name">${esc(d.domain)}</span><span class="badges">${d.you ? `<span class="b-you">${d.you}</span>` : d.run ? '<i class="dot run"></i>' : ''}</span></button>`).join('');
-  return `<h4>Pohľady</h4>${nav}<h4>Projekty${S.domain ? ' · <button data-act="domain" data-domain="" style="color:var(--accent)">všetky</button>' : ''}</h4>${projects}
-    <h4>Skratky</h4><button class="nav" data-act="help"><span>Klávesy</span><kbd>?</kbd></button>`;
+  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}" title="${esc(v.label)} (kláves ${v.key})"><span>${v.label}</span>${counts[v.id] !== undefined ? `<span class="n${v.id === 'now' && counts.now ? ' hot' : ''}">${counts[v.id]}</span>` : ''}</button>`).join('');
 }
+const renderPick = () => `<option value="">Všetky projekty</option>${M.domains.map((d) => `<option value="${esc(d.domain)}"${S.domain === d.domain ? ' selected' : ''}>${esc(d.domain)}${d.you ? ` (${d.you})` : ''}</option>`).join('')}`;
 
 /* ---- Mozog ---- */
 // The home view in three depths: the whole brain (an orb a project), a project (its topics by lane, its notes and
@@ -127,7 +124,7 @@ function viewNow() {
   const crumbs = `<button class="crumb" data-act="home"${deep ? '' : ' disabled'}>Mozog</button>${S.focus === QUEUE ? '<i>›</i><span class="crumb on">Čaká na teba</span>' : ''}
     ${S.focus !== QUEUE && S.domain ? `<i>›</i><button class="crumb${t ? '' : ' on'}" data-act="up"${t ? '' : ' disabled'}>${esc(S.domain)}</button>` : ''}${t ? `<i>›</i><span class="crumb on">${esc(t.label)}</span>` : ''}`;
   return `<div class="crumbs">${crumbs}${deep ? '<span class="hint"><kbd>Esc</kbd> o úroveň vyššie</span>' : '<span class="hint">Klikni na oblasť, ktorá ťa zaujíma</span>'}
-      <span class="spacer"></span><span class="legend">${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>${esc(l.short)}</span>`).join('')}</span></div>
+      <span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${S.enter ? ' enter' : ''}" style="height:${stage.height}px">${stage.html}</div>`;
 }
 
