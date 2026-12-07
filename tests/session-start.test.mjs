@@ -108,9 +108,19 @@ test('session start fast-forwards the brain to origin; a clone with own changes 
     fs.appendFileSync(path.join(fx.brain, '.gitattributes'), '# local edit\n');
     const head = fx.git(fx.brain, 'rev-parse', 'HEAD');
     r = fx.hook('session-start.mjs', { source: 'startup' });
-    assert.match(r.context, /brain: 1 commit\(s\) behind origin, not updated \(uncommitted changes: \.gitattributes\)/);
-    assert.equal(fx.git(fx.brain, 'rev-parse', 'HEAD'), head);
-    assert.match(fx.read('.gitattributes'), /# local edit/);
+    // report-94d1ca69: a changed file the update does not touch does not keep the clone (and its skills) on the old state.
+    assert.match(r.context, /brain: updated from origin \(1 commit\(s\)/);
+    assert.notEqual(fx.git(fx.brain, 'rev-parse', 'HEAD'), head);
+    assert.match(fx.read('.gitattributes'), /# local edit/, 'the local change stays');
+    // The update changes the file changed here: nothing moves, the change stays, the boot names the file.
+    assert.equal(fx.runB('save.mjs', ['memory', 'tool', 'second', '--content', 'changed by machine B']).status, 0);
+    const rel = fx.git(fx.brain, 'ls-files').split('\n').find((f) => /second/.test(f));
+    fs.appendFileSync(path.join(fx.brain, rel), 'local line\n');
+    const kept = fx.git(fx.brain, 'rev-parse', 'HEAD');
+    r = fx.hook('session-start.mjs', { source: 'startup' });
+    assert.match(r.context, /behind origin, not updated \(uncommitted changes in files the update also changes: [^)]*second/);
+    assert.equal(fx.git(fx.brain, 'rev-parse', 'HEAD'), kept);
+    assert.match(fx.read(rel), /local line/);
   } finally { fx.cleanup(); }
 });
 

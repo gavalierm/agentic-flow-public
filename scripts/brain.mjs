@@ -132,7 +132,8 @@ function recoverWrite(brainDir, orphan = null) {
 /**
  * A fast-forward that was killed while git wrote the files (brainPull at the session start): HEAD did not move, some
  * files are of the new commit already and the new ones lie there untracked; every later update failed on them
- * ("untracked working tree files would be overwritten"). The fast-forward started from a clean tree, so a path of its
+ * ("untracked working tree files would be overwritten"). The fast-forward started from a tree with no change in the
+ * paths of its diff (git refuses it otherwise), so a path of its
  * diff that holds the new commit's content (or the start of it), or is gone, goes back to HEAD, and a new file of that
  * commit goes; the next update runs it again. A path with other content (an edit made since) stays.
  */
@@ -475,8 +476,10 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {} } = {}) {
 
 /**
  * SessionStart on one of several machines sharing a brain (P-040): bring the clone up to date before boot reads rules,
- * indexes and holders. Fast-forward only, and only when the clone has nothing of its own (no unpushed commit, no
- * uncommitted change to a tracked file); otherwise it reports how far behind it is and leaves the clone as it is.
+ * indexes and holders. Fast-forward only, and only when the clone has no unpushed commit of its own; otherwise it reports
+ * how far behind it is and leaves the clone as it is. Uncommitted changes to tracked files do not stop it (report-94d1ca69:
+ * one changed file kept a second machine on old skills, also when the update touched other files): git refuses the
+ * fast-forward, before it writes anything, only when the update changes one of those files; they are then named.
  * Fetch is not retried: a session start must not wait on the network.
  * Returns { pulled, behind, reason, error }.
  */
@@ -509,13 +512,18 @@ export function brainPull(brainDir) {
       return result;
     }
     if (unpushed > 0) { result.reason = `${unpushed} unpushed commit(s)`; return result; }
-    if (dirty.length) { result.reason = `uncommitted changes: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ', …' : ''}`; return result; }
     // The note says what a killed fast-forward left (undoHalfForward).
     const note = syncNotePath(brainDir);
     try { fs.writeFileSync(note, JSON.stringify({ ...stamp(), forward: { from: git(['rev-parse', 'HEAD'], { cwd: brainDir }).stdout, to: git(['rev-parse', `origin/${branch}`], { cwd: brainDir }).stdout } })); } catch { /* a read-only repo: no fast-forward either */ }
     const ff = git(['merge', '--ff-only', '--quiet', `origin/${branch}`], { cwd: brainDir, env: brainScriptEnv() });
     fs.rmSync(note, { force: true });
-    if (!ff.ok) { result.error = `fast-forward failed: ${firstLine(ff.stderr)}${gitLockHint(ff.stderr)}`; return result; }
+    if (!ff.ok) {
+      const incoming = new Set(git(['diff', '--name-only', 'HEAD', `origin/${branch}`], { cwd: brainDir }).stdout.split('\n'));
+      const overlap = dirty.filter((rel) => incoming.has(rel));
+      if (overlap.length) result.reason = `uncommitted changes in files the update also changes: ${overlap.slice(0, 3).join(', ')}${overlap.length > 3 ? ', …' : ''}`;
+      else result.error = `fast-forward failed: ${firstLine(ff.stderr)}${gitLockHint(ff.stderr)}`;
+      return result;
+    }
     result.pulled = result.behind;
     result.behind = 0;
     return result;
@@ -527,7 +535,7 @@ export function brainPullNote(res) {
   if (!res) return null;
   if (res.error) return `brain: not updated from origin (${res.error}); this machine may not see the latest holders and handovers`;
   if (res.pulled) return `brain: updated from origin (${res.pulled} commit(s) from another machine or thread)`;
-  if (res.behind) return `brain: ${res.behind} commit(s) behind origin, not updated (${res.reason}); run node <plugin>/bin/brain.mjs sync after committing, before claiming a topic (P-040)`;
+  if (res.behind) return `brain: ${res.behind} commit(s) behind origin, not updated (${res.reason}); the rules, skills and holders of this session are of the old state: commit the changes and run node <plugin>/bin/brain.mjs sync before work with a skill and before claiming a topic (P-040)`;
   return null;
 }
 

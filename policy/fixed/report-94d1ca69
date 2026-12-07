@@ -1,0 +1,1 @@
+session start fast-forwards the brain also when the clone has uncommitted changes to tracked files; git refuses only when the update changes one of those files, the boot then names them and says the rules and skills of the session are of the old state
