@@ -2,7 +2,9 @@
 // Brain board: one live page over every brain of this machine (what waits for the operator, the open topics, the
 // notes, the knowledge, the disk). Read only. The page is served on 127.0.0.1 and every link carries the token.
 //   board.mjs start [--port <n>] [--root <dir>]     start the server in the background (or find the running one), print the link
-//   board.mjs serve [--port <n>] [--root <dir>]     run the server in this process
+//   board.mjs serve [--port <n>] [--root <dir>] [--follow-release]   run the server in this process; --follow-release
+//                                                   (under a service manager that restarts it) ends it when the plugin
+//                                                   moves to another version, so the page and the server are one code
 //   board.mjs url                                   print the link of the running board
 //   board.mjs stop                                  stop the server
 //   board.mjs snapshot --out <page.html> [--root <dir>]   the page with the state inside, no server
@@ -10,13 +12,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, fail } from '../scripts/util.mjs';
+import { parseArgs, fail, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
 const root = typeof args.root === 'string' ? args.root : null;
 const link = (cfg) => `http://${BOARD_HOST}:${cfg.port}/?k=${cfg.token}`;
+/** How often a board under --follow-release looks at the version of the plugin (one small file). */
+const FOLLOW_MS = 60_000;
 const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
 /** The running board answers on its port with its token: a pid alone can be another process after a restart of the machine. */
 async function answers(cfg) {
@@ -34,6 +38,12 @@ try {
     const stop = () => server.close().then(() => process.exit(0));
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
+    if (args['follow-release']) {
+      const version = () => readJson(path.join(PLUGIN_ROOT, 'package.json'), null)?.version;
+      const mine = version();
+      // An unreadable file (the switch of the version runs) is no other version: wait for the next look.
+      setInterval(() => { const now = version(); if (now && now !== mine) stop(); }, FOLLOW_MS).unref();
+    }
   } else if (cmd === 'start') {
     if (await answers(cfg)) { process.stdout.write(`${link(cfg)}\n`); process.exit(0); }
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { detached: true, stdio: 'ignore' });

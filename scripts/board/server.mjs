@@ -1,7 +1,7 @@
 // Brain board, the server of the page (bin/board.mjs): one page and its data on 127.0.0.1.
 //   - read only: no request writes a brain, starts a thread or sends mail;
-//   - every request carries the token of the board (`k`): the machine has more users and a port of 127.0.0.1 is open to
-//     all of them, the token is in a file only the owner reads (boardFile, mode 0600);
+//   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
+//     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs);
 //   - cost (P-079): the brains are polled (one stat a brain), the threads of T3 and the scan of the disk are read only
 //     while a page is open.
@@ -47,6 +47,15 @@ export function tokenOk(given, token) {
   const b = Buffer.from(String(token));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+/**
+ * The token of a browser that opened the link once: `brain.<domain>` behind a tunnel opens with no `k` in the address.
+ * Lax, not Strict: the login page of the tunnel redirects to the board from another site. The requests are GET and
+ * read only, and no other site reads their answer (no CORS header), so the cookie gives another site nothing.
+ */
+const COOKIE = 'board_k';
+const COOKIE_AGE_S = 365 * 86400;
+const cookieToken = (req) => /(?:^|;\s*)board_k=([^;]+)/.exec(String(req.headers.cookie || ''))?.[1] ?? null;
 
 const inline = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
 
@@ -121,13 +130,14 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     let url;
     try { url = new URL(req.url, 'http://board.local'); } catch { plain(res, 400, 'bad request\n'); return; }
     if (req.method !== 'GET') { plain(res, 405, 'the board is read only\n'); return; }
-    if (!tokenOk(url.searchParams.get('k'), token)) { plain(res, 403, 'brain board: open the link that `board.mjs url` prints\n'); return; }
+    if (!tokenOk(url.searchParams.get('k') ?? cookieToken(req), token)) { plain(res, 403, 'brain board: open the link that `board.mjs url` prints\n'); return; }
     const route = url.pathname.replace(/\/+$/, '') || '/';
     if (route === '/') {
       board.refresh();
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
         'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
+        'set-cookie': `${COOKIE}=${token}; Path=/; Max-Age=${COOKIE_AGE_S}; HttpOnly; SameSite=Lax${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`,
       });
       res.end(boardPage({ k: token, live: true }));
       return;

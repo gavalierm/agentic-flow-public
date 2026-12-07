@@ -35,6 +35,12 @@ test('the board answers only with its token, reads only, and opens no file by a 
     const page = await get(`/?k=${TOKEN}`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+    // The cookie of the page opens the board with no `k` (a tunnel address); a wrong cookie, or a wrong `k` beside the right cookie, does not.
+    const cookie = page.headers.get('set-cookie').split(';')[0];
+    assert.match(page.headers.get('set-cookie'), /HttpOnly; SameSite=Lax$/);
+    assert.equal((await get('/api/state', { headers: { cookie } })).status, 200);
+    assert.equal((await get('/api/state', { headers: { cookie: `board_k=${'b'.repeat(48)}` } })).status, 403);
+    assert.equal((await get(`/api/state?k=${'b'.repeat(48)}`, { headers: { cookie } })).status, 403);
   } finally { await server.close(); }
   assert.equal(tokenOk(TOKEN.slice(1), TOKEN), false);
   writeBoardConfig({ port, token: TOKEN, pid: 1 }, env);
