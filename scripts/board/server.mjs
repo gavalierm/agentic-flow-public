@@ -3,8 +3,9 @@
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs);
-//   - cost (P-079): the brains are polled (one stat a brain), the threads of T3 and the scan of the disk are read only
-//     while a page is open.
+//   - cost (P-079): the server has no timer of its own for the data. A page somebody sees asks for the state (app.js),
+//     and its ask is what looks at the brains (one stat a brain), at the threads of T3 and at the disk: no page, no read
+//     (operator 2026-12-07). The asks of several pages are one queue: see `refresh`.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -18,8 +19,8 @@ import { SCAN_SHAPE } from './scan.mjs';
 
 export const BOARD_PORT = 3791;
 export const BOARD_HOST = '127.0.0.1';
-/** Poll of the brains while a page is open, the cycle of the T3 threads, the age after which the disk is scanned again. */
-const POLL_MS = 2000;
+/** The shortest time between two looks at the brains, the cycle of the T3 threads, the age after which the disk is scanned again. */
+const REFRESH_MIN_MS = 1000;
 const THREADS_MS = 180_000;
 const SCAN_MS = 30 * 60_000;
 const HEARTBEAT_MS = 25_000;
@@ -107,10 +108,19 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     lastThreads = Date.now();
     if (await threads.refresh(held())) send('threads', versions());
   };
-  const tick = () => {
-    if (!clients.size) return;
+  /**
+   * The look at the data a page asked for. The asks are one queue of one place: the look at the brains is synchronous,
+   * so two never run at a time (no race), and an ask that comes inside REFRESH_MIN_MS of the last look starts none
+   * (two pages, or one page that asks too often, cost one look). The slow parts keep one run each (the T3 cycle by
+   * its time, the scan by `scanning`). What a look finds goes to every open page by the stream.
+   */
+  let lastRefresh = 0;
+  const refresh = () => {
+    const now = Date.now();
+    if (now - lastRefresh < REFRESH_MIN_MS) return;
+    lastRefresh = now;
     if (board.refresh()) send('state', versions());
-    if (Date.now() - lastThreads > THREADS_MS) runThreads();
+    if (now - lastThreads > THREADS_MS) runThreads();
     if (scanDue()) runScan();
   };
 
@@ -143,8 +153,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       res.end(boardPage({ k: token, live: true }));
       return;
     }
-    if (route === '/api/state') { if (!clients.size) board.refresh(); json(req, res, board.state(), { etag: board.version() }); return; }
-    if (route === '/api/threads') { if (!clients.size && Date.now() - lastThreads > THREADS_MS) runThreads(); json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all() }, { etag: `t${threads.version()}` }); return; }
+    if (route === '/api/state') { refresh(); json(req, res, board.state(), { etag: board.version() }); return; }
+    if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all() }, { etag: `t${threads.version()}` }); return; }
     if (route === '/api/scan') {
       if (url.searchParams.get('run') === '1' || scanDue()) runScan();
       json(req, res, { scanning, scan });
@@ -164,7 +174,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       res.write(`retry: 3000\nevent: hello\ndata: ${JSON.stringify(versions())}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
-      tick();
+      refresh();
       return;
     }
     plain(res, 404, 'not found\n');
@@ -176,7 +186,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     listen: () => new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, host, () => {
-        timers = [setInterval(tick, POLL_MS), setInterval(() => { for (const res of clients) res.write(': .\n\n'); }, HEARTBEAT_MS)];
+        timers = [setInterval(() => { for (const res of clients) res.write(': .\n\n'); }, HEARTBEAT_MS)];
         resolve(server.address().port);
       });
     }),

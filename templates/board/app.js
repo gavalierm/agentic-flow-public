@@ -52,7 +52,7 @@ function renderLive() {
   const el = $('#live'), snap = !BOARD.live;
   el.className = `live ${snap ? 'snap' : S.live}`;
   $('#live-text').textContent = snap ? `snímka ${S.data ? stamp(S.data.at) : ''}` : S.live === 'on' ? `LIVE${S.changed ? ` · zmena ${ago(S.changed)}` : ''}` : S.live === 'off' ? 'bez spojenia' : 'pripájam…';
-  el.title = snap ? 'Snímka stavu: nemení sa. Živý board spustí `board.mjs start`.' : 'Board číta brainy naživo: zmena brainu príde do 2 sekúnd, vlákna T3 raz za 3 minúty.';
+  el.title = snap ? 'Snímka stavu: nemení sa. Živý board spustí `board.mjs start`.' : 'Board číta brainy naživo, kým stránku vidíš: zmena brainu príde do 2 sekúnd, vlákna T3 raz za 3 minúty. Skrytá alebo zavretá stránka nič nečíta.';
 }
 
 /* ---- render ---- */
@@ -373,9 +373,20 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) hiddenTimer = setTimeout(disconnect, 60e3);
   else if (BOARD.live && !es) { connect(); loadState().catch(() => {}); }
 });
-// The ages on the page move with the clock; the stream may be cut by a proxy, so the state is also polled.
+// The ages on the page move with the clock.
 setInterval(() => { if (!M || !palette.hidden || document.hidden) return; if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { renderLive(); return; } M = buildModel(S.data, S.threads || {}, Date.now()); render(); }, 30e3);
-setInterval(() => { if (BOARD.live && !document.hidden && (!es || es.readyState !== 1)) loadState().then(() => loadThreads()).catch(() => {}); }, 15e3);
+// The page asks for the state while somebody sees it, and its ask is what makes the server look at the brains (the
+// server has no timer of its own: no page, no read; operator 2026-12-07). One ask at a time: a slow answer is not
+// followed by a second ask. An unchanged state answers with no body (etag). The threads and the scan come by the
+// stream; when a proxy cut the stream, the threads are asked for here.
+const ASK_MS = 2000;
+let asking = false, asks = 0;
+setInterval(() => {
+  if (!BOARD.live || document.hidden || asking) return;
+  asking = true; asks += 1;
+  const cut = (!es || es.readyState !== 1) && asks % 8 === 0;
+  loadState().then(() => (cut ? loadThreads() : null)).catch(() => {}).then(() => { asking = false; });
+}, ASK_MS);
 readHash();
 if (BOARD.live) {
   loadState().then(() => { connect(); }).catch((err) => { setLive('off'); $('#main').innerHTML = `<div class="empty">Board neodpovedá: ${esc(err.message)}</div>`; connect(); });
