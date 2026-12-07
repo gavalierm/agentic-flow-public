@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, trail: [], enter: false, rise: false,
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -30,7 +30,7 @@ async function loadState() {
   rebuild();
 }
 async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.tv += 1; rebuild(); } }
-async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan') render(); } }
+async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || (S.sel && S.sel.type === 'scan')) render(); } }
 function loadText(ref) {
   if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
   S.text[ref] = 'loading';
@@ -57,7 +57,7 @@ function renderLive() {
 
 /* ---- render ---- */
 function rebuild() { if (!S.data) return; M = buildModel(S.data, S.threads || {}, Date.now()); render(); }
-function selNode() { return S.sel ? (S.sel.type === 'topic' ? `t:${S.sel.key}` : `r:${S.sel.key}`) : null; }
+function selNode() { return !S.sel ? null : S.sel.type === 'topic' ? `t:${S.sel.key}` : S.sel.type === 'rec' ? `r:${S.sel.key}` : null; }
 function renderMain() {
   if (S.view === 'map') {
     const key = `${S.data.version}|${S.domain}|${S.tv}`;
@@ -91,7 +91,8 @@ function renderMain() {
 }
 function renderSide() {
   const html = M ? renderDetail() : '';
-  if (!html && S.sel) S.sel = null;
+  // A scan item stays chosen while the scan is on its way (the address of the page can name one).
+  if (!html && S.sel && !(S.sel.type === 'scan' && !(S.scan && S.scan.scan))) S.sel = null;
   const top = detail.dataset.key === (S.sel ? `${S.sel.type}:${S.sel.key}` : '') ? detail.scrollTop : 0;
   detail.hidden = !html;
   detail.innerHTML = html;
@@ -254,6 +255,8 @@ const ACTIONS = {
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
   feedkind: (d) => { S.feedKind = d.kind || null; renderMain(); },
   scanproj: (d) => { S.scanProj = d.domain; renderMain(); },
+  scanclass: (d) => { S.scanClass = S.scanClass === d.c ? null : d.c; renderMain(); },
+  scan: (d) => select('scan', d.key),
   rescan: () => { if (S.scan) S.scan.scanning = true; renderMain(); getJson('api/scan?run=1').catch(() => {}); },
   full: (d) => { S.full[d.ref] = true; loadText(d.ref); renderSide(); },
   pick: () => togglePick(),

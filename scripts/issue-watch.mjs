@@ -3,14 +3,13 @@
 // (error.mjs confirm|reopen). The check rings the reporter's topic by mail (`steer`), never with text from GitHub: the
 // message carries the link, the comment ids and the state only (P-047).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { loadContext, machineName } from './config.mjs';
 import { runClient, commsProjectName, isMainTopic, formatAddress } from './comms.mjs';
 import { brainId } from './brain-id.mjs';
 import { DEFAULT_TOKEN_FILE, DEFAULT_API_URL, gh, readToken } from './github.mjs';
 import { heldTopics } from './topic.mjs';
-import { readJson, writeJson, nowIso, toPosix, machineConfigDir } from './util.mjs';
+import { readJson, writeJson, nowIso, toPosix, shortPath, machineConfigDir } from './util.mjs';
 import { LAYOUT, dataPath } from './layout.mjs';
 import { tryLock as tryLockDir } from './lock.mjs';
 
@@ -121,7 +120,6 @@ function tokenOf(env) {
   const file = env.WORKFLOW_GITHUB_TOKEN_FILE || DEFAULT_TOKEN_FILE;
   try { return { token: readToken(file) || null, file }; } catch { return { token: null, file }; }
 }
-const shortPath = (p, env) => toPosix(p).replace(toPosix(env.HOME || os.homedir()), '~');
 
 /**
  * Mail address of a record: its topic (mail model 3: `--to <brain>:<project>/<topic>` when the record names its brain),

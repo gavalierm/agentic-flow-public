@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { PLUGIN_ROOT, machineConfigDir, machineCacheDir, readJson } from '../util.mjs';
 import { createBoard } from './state.mjs';
 import { createThreads } from './threads.mjs';
+import { SCAN_SHAPE } from './scan.mjs';
 
 export const BOARD_PORT = 3791;
 export const BOARD_HOST = '127.0.0.1';
@@ -101,7 +102,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       send('scan', versions());
     });
   };
-  const scanDue = () => !scan?.at || Date.now() - Date.parse(scan.at) > SCAN_MS;
+  const scanDue = () => !scan?.at || scan.shape !== SCAN_SHAPE || Date.now() - Date.parse(scan.at) > SCAN_MS;
   const runThreads = async () => {
     lastThreads = Date.now();
     if (await threads.refresh(held())) send('threads', versions());
@@ -184,7 +185,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     snapshot: async ({ withThreads = true, withScan = true } = {}) => {
       board.refresh();
       if (withThreads) await threads.refresh(held());
-      if (withScan && !scan) { const { scanMachine } = await import('./scan.mjs'); scan = scanMachine({ root: board.root, env }); }
+      if (withScan && scanDue()) { const { scanMachine } = await import('./scan.mjs'); scan = scanMachine({ root: board.root, env }); }
       return boardPage({ live: false, state: board.state(), threads: threads.all(), scan: withScan ? scan : null });
     },
   };

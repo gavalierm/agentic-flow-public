@@ -101,6 +101,9 @@ export function toPosix(p) {
   return p.split(path.sep).join('/');
 }
 
+/** A path for a reader: the home folder as `~`. */
+export const shortPath = (p, env = process.env) => toPosix(p).replace(toPosix(env.HOME || os.homedir()), '~');
+
 export function relPosix(from, to) {
   return toPosix(path.relative(from, to));
 }

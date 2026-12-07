@@ -9,13 +9,18 @@ const VIEWS = [
   { id: 'scan', label: 'Sken disku', key: '6' },
   { id: 'feed', label: 'Udalosti', key: '7' },
 ];
+// The classes of the disk scan, in the order of what the operator does with them: what can go, what waits for a
+// decision, what is in use, what to keep. `verdict` is the answer in two words, `what` says what is inside.
 const SCAN_CLASSES = [
-  { id: 'V', label: 'cenné', what: 'poznanie brainu, zdroje a výstupy rep' },
-  { id: 'L', label: 'živá práca', what: 'handover, výsledky a čerstvé pracovné súbory otvorených tém' },
-  { id: 'S', label: 'pretriediť', what: 'čaká na rozhodnutie: studené pracovné súbory, výsledky hotových tém' },
-  { id: 'B', label: 'balast', what: 'pracovné súbory hotových tém, worktree bez témy' },
-  { id: 'O', label: 'prevádzka', what: 'história gitu, logy, stav stroja' },
+  { id: 'B', label: 'balast', verdict: 'dá sa uvoľniť', what: 'Pracovné súbory hotových tém a worktree bez témy. Zaniknú pri zavretí témy.' },
+  { id: 'S', label: 'triáž', verdict: 'čaká na rozhodnutie', what: 'Studené pracovné súbory otvorených tém, výsledky a worktree hotových tém, priečinky bez témy.' },
+  { id: 'L', label: 'aktívna práca', verdict: 'nechať', what: 'Handover, výsledky, čerstvé pracovné súbory a worktree otvorených tém.' },
+  { id: 'V', label: 'cenné', verdict: 'chrániť', what: 'Poznanie brainu, zdroje a výstupy rep.' },
+  { id: 'O', label: 'prevádzka', verdict: 'réžia', what: 'História gitu, logy, zápisky, stav stroja.' },
 ];
+const SCAN_CLASS = Object.fromEntries(SCAN_CLASSES.map((c) => [c.id, c]));
+/** The key of a scan item in the selection and in the address: project, class, group, label. */
+const scanKey = (domain, i) => [domain, i.c, i.g, i.l].join('|');
 const selIs = (type, key) => S.sel && S.sel.type === type && S.sel.key === key;
 const projTag = (domain) => (domain && !S.domain ? `<span class="tag proj-tag">${esc(domain)}</span>` : '');
 const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}${th.settled ? ' · vybavené' : ''}${th.snoozed ? ' · odložené' : ''}${th.archived ? ' · archivované' : ''}` : '');
@@ -140,7 +145,7 @@ function brainProject(domain, W, H) {
   const disk = S.scan && S.scan.scan ? S.scan.scan.projects.find((p) => p.domain === domain) : null;
   if (disk) {
     const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
-    quiet.push({ text: `disk ${bytes(size())} →`, attrs: 'data-act="view" data-view="scan"', tip: tip('Sken disku projektu', `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`) });
+    quiet.push({ text: `disk ${bytes(size())} →`, attrs: 'data-act="view" data-view="scan"', tip: tip('Sken disku projektu', `balast ${bytes(size('B'))} · triáž ${bytes(size('S'))}`) });
   }
   const moving = T.length - idle;
   const head = { n: T.length, name: 'Témy', sub: T.length ? `${moving} v pohybe${idle ? ` · ${plural(idle, 'hotová', 'hotové', 'hotových')}` : ''}` : 'žiadna otvorená', color: moving ? 'var(--accent)' : 'var(--line-3)', attrs: 'data-act="view" data-view="topics"', tip: tip('Otvorené témy projektu', 'Klikni: všetky ako zoznam') };
@@ -323,6 +328,33 @@ function viewMap() {
 }
 
 /* ---- Sken disku ---- */
+/**
+ * The treemap of one project: the classes are its areas (each with its name and size), the items are the cells of an
+ * area, so the place of a cell says its class and the colour only repeats it. With `only` it is one class, in more detail.
+ * A cell opens the detail of its item; the name of an area and its cell of the rest show the class alone.
+ */
+function scanTree(domain, items, only) {
+  // The units of the layout are the units of the widest page; a narrow page gets a tall map and larger units.
+  const tall = main.clientWidth < 700, W = tall ? 900 : 1600, H = tall ? 1200 : 900, u = tall ? 1.6 : 1;
+  const pc = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
+  const groups = SCAN_CLASSES.filter((c) => !only || c.id === only).map((c) => { const list = items.filter((i) => i.c === c.id).sort((a, b) => b.b - a.b); return { c, list, v: sumOf(list.map((i) => i.b)) }; }).filter((g) => g.v).sort((a, b) => b.v - a.v);
+  if (!groups.length) return '<div class="empty">V tejto triede nič nie je.</div>';
+  return `<div class="treemap${tall ? ' tall' : ''}">${squarify(groups, W, H).map((G) => {
+    const { c, list, v } = G.item, head = !only && G.w > 190 * u && G.h > 110 * u, keep = only ? 60 : 14;
+    const cells = list.slice(0, keep).map((i) => ({ v: i.b, i })), rest = list.slice(keep);
+    if (rest.length) cells.push({ v: sumOf(rest.map((i) => i.b)), rest: rest.length });
+    cells.sort((a, b) => b.v - a.v);
+    const gh = G.h - (head ? 44 * u : 0);
+    const body = squarify(cells, G.w, gh).map((r) => {
+      const i = r.item.i, text = r.w > 70 * u && r.h > 26 * u, big = r.w > 150 * u && r.h > 54 * u;
+      const box = `style="left:${pc(r.x, G.w)};top:${pc(r.y, gh)};width:${pc(r.w, G.w)};height:${pc(r.h, gh)}"`;
+      if (!i) return `<div class="cell c-${c.id} rest${text ? '' : ' tiny'}" ${only ? '' : `role="button" tabindex="0" data-act="scanclass" data-c="${c.id}" `}${box} data-tip="${tip(`${c.label}: ďalších ${r.item.rest} položiek`, bytes(r.item.v), only ? '' : 'klik: ukázať iba túto triedu')}">${text ? `<b>+${r.item.rest} ďalších</b>${bytes(r.item.v)}` : ''}</div>`;
+      const key = scanKey(domain, i);
+      return `<div class="cell c-${c.id}${text ? '' : ' tiny'}${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="${text ? 0 : -1}" data-act="scan" data-key="${esc(key)}" ${box} data-tip="${tip(`${i.g}: ${i.l}`, `${bytes(i.b)}${i.n ? ` · ${plural(i.n, 'súbor', 'súbory', 'súborov')}` : ''} · ${c.label} (${c.verdict})`, i.why, i.act ? `krok: ${i.act}` : '', 'klik: čo je vnútri a čo s tým')}">${text ? `<b>${esc(i.g)}</b>${big ? `${esc(i.l)}<br>` : ''}${bytes(i.b)}` : ''}</div>`;
+    }).join('');
+    return `<div class="tm-group${head ? ' head' : ''}" style="left:${pc(G.x, W)};top:${pc(G.y, H)};width:${pc(G.w, W)};height:${pc(G.h, H)}">${head ? `<button class="tm-head" data-act="scanclass" data-c="${c.id}" title="${esc(c.what)} Klik: ukázať iba túto triedu."><i class="sq c-${c.id}"></i><b>${c.label}</b><span>${bytes(v)} · ${c.verdict}</span></button>` : ''}<div class="tm-body">${body}</div></div>`;
+  }).join('')}</div>`;
+}
 function viewScan() {
   const sc = S.scan && S.scan.scan;
   const again = BOARD.live ? `<button class="btn" data-act="rescan">${S.scan && S.scan.scanning ? 'skenujem…' : 'Skenovať znova'}</button>` : '';
@@ -333,37 +365,57 @@ function viewScan() {
     return { ...p, by, total: sumOf(Object.values(by)) };
   }).sort((a, b) => b.total - a.total);
   const cur = projects.find((p) => p.domain === S.scanProj) || projects[0];
-  const tot = {};
-  for (const p of projects) for (const c of SCAN_CLASSES) tot[c.id] = (tot[c.id] || 0) + (p.by[c.id] || 0);
-  const all = sumOf(Object.values(tot));
+  const all = sumOf(projects.map((p) => p.total));
   const bars = projects.map((p) => `<button class="bar${cur && p.domain === cur.domain ? ' on' : ''}" data-act="scanproj" data-domain="${esc(p.domain)}"><span>${esc(p.domain)}</span>
-      <span class="stack">${SCAN_CLASSES.map((c) => (p.by[c.id] ? `<i class="c-${c.id}" style="width:${((p.by[c.id] / p.total) * 100).toFixed(2)}%" data-tip="${tip(`${p.domain}: ${c.label}`, `${bytes(p.by[c.id])} (${Math.round((p.by[c.id] / p.total) * 100)} %)`, c.what)}"></i>` : '')).join('')}</span><span class="num">${bytes(p.total)}</span></button>`).join('');
-  let tree = '<div class="empty">Žiadne dáta.</div>', findings = '', mat = '';
+      <span class="stack">${SCAN_CLASSES.map((c) => (p.by[c.id] ? `<i class="c-${c.id}" style="width:${((p.by[c.id] / p.total) * 100).toFixed(2)}%" data-tip="${tip(`${p.domain}: ${c.label}`, `${bytes(p.by[c.id])} (${Math.round((p.by[c.id] / p.total) * 100)} %) · ${c.verdict}`, c.what)}"></i>` : '')).join('')}</span><span class="num">${bytes(p.total)}</span></button>`).join('');
+  let body = '<section class="panel"><div class="empty">Žiadne dáta.</div></section>';
   if (cur && cur.total) {
+    const only = SCAN_CLASS[S.scanClass] && cur.by[S.scanClass] ? S.scanClass : null;
     const sorted = [...cur.items].sort((a, b) => b.b - a.b);
-    const top = sorted.slice(0, 44), rest = sorted.slice(44);
-    const cells = top.map((i) => ({ v: i.b, i }));
-    for (const c of SCAN_CLASSES) { const b = sumOf(rest.filter((i) => i.c === c.id).map((i) => i.b)); if (b) cells.push({ v: b, i: { c: c.id, g: 'ostatné', l: c.label, b } }); }
-    cells.sort((a, b) => b.v - a.v);
-    tree = `<div class="treemap">${squarify(cells, 1600, 900).map((r) => { const i = r.item.i, big = r.w > 150 && r.h > 54; return `<div class="cell c-${i.c}${r.w > 70 && r.h > 26 ? '' : ' tiny'}" style="left:${(r.x / 16).toFixed(3)}%;top:${(r.y / 9).toFixed(3)}%;width:${(r.w / 16).toFixed(3)}%;height:${(r.h / 9).toFixed(3)}%" data-tip="${tip(`${i.g}: ${i.l}`, `${bytes(i.b)}${i.n ? ` · ${plural(i.n, 'súbor', 'súbory', 'súborov')}` : ''} · ${SCAN_CLASSES.find((c) => c.id === i.c).label}`, i.why, i.act ? `krok: ${i.act}` : '')}">${r.w > 70 && r.h > 26 ? `<b>${esc(i.g)}</b>${big ? `${esc(i.l)}<br>` : ''}${bytes(i.b)}` : ''}</div>`; }).join('')}</div>`;
-    const found = sorted.filter((i) => i.c === 'B' || i.c === 'S');
-    findings = found.slice(0, 16).map((i) => `<div class="finding"><i class="kdot c-${i.c}" style="margin-top:4px"></i><div><b>${esc(i.g)}</b> · ${esc(i.l)}<div class="why">${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : '')}${i.act ? ` Krok: ${esc(i.act)}.` : ''}</div></div><div class="size">${bytes(i.b)}</div></div>`).join('') || '<div class="empty">Nič na pretriedenie ani balast.</div>';
+    const count = (id) => cur.items.filter((i) => i.c === id).length;
+    // The answer of the scan in words, before any picture: how much can go, how much waits, what the rest is.
+    const lead = `${cur.by.B ? `Z <b>${bytes(cur.total)}</b> je <b>${bytes(cur.by.B)}</b> balast (${Math.round((cur.by.B / cur.total) * 100)} %): uvoľní ho zavretie hotových tém.` : `Z <b>${bytes(cur.total)}</b> nie je nič balast.`}${cur.by.S ? ` <b>${bytes(cur.by.S)}</b> čaká na triáž.` : ''} Zvyšok je aktívna práca, cenné dáta a prevádzka.`;
+    const tiles = SCAN_CLASSES.map((c) => { const b = cur.by[c.id] || 0; return `<button class="sc-tile${only === c.id ? ' on' : ''}${b ? '' : ' zero'}" style="--cc:var(--c-${c.id.toLowerCase()})" data-act="scanclass" data-c="${c.id}" title="${only === c.id ? 'Klik: ukázať všetky triedy' : 'Klik: ukázať iba túto triedu'}"><span class="k"><i class="sq c-${c.id}"></i>${c.label}</span><b>${bytes(b)}</b><span class="v">${c.verdict} · ${Math.round((b / cur.total) * 100)} % · ${plural(count(c.id), 'položka', 'položky', 'položiek')}</span><span class="w">${esc(c.what)}</span></button>`; }).join('');
+    const listed = sorted.filter((i) => (only ? i.c === only : i.c === 'B' || i.c === 'S'));
+    const rows = listed.slice(0, 30).map((i) => { const key = scanKey(cur.domain, i); return `<div class="finding${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="0" data-act="scan" data-key="${esc(key)}" data-nav><i class="kdot c-${i.c}" style="margin-top:4px"></i><div><b>${esc(i.g)}</b> · ${esc(i.l)}<div class="why">${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : SCAN_CLASS[i.c].verdict)}${i.act ? ` Krok: ${esc(i.act)}.` : ''}</div></div><div class="size">${bytes(i.b)}</div></div>`; }).join('') || '<div class="empty">Nič na uvoľnenie ani na triáž.</div>';
     const mats = Object.entries(cur.mat || {}).sort((a, b) => b[1].b - a[1].b), mmax = Math.max(1, ...mats.map((m) => m[1].b));
-    mat = mats.map(([label, m]) => `<div class="bar" style="grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i style="width:${((m.b / mmax) * 100).toFixed(1)}%;background:var(--line-3)" data-tip="${tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`)}"></i></span><span class="num">${bytes(m.b)}</span></div>`).join('')
+    const mat = mats.map(([label, m]) => `<div class="bar" style="grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i style="width:${((m.b / mmax) * 100).toFixed(1)}%;background:var(--line-3)" data-tip="${tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`)}"></i></span><span class="num">${bytes(m.b)}</span></div>`).join('')
       + (cur.exports ? `<div class="panel-body dim">${plural(cur.exports, 'plný export', 'plné exporty', 'plných exportov')}, ${plural(cur.backupDirs, 'priečinok záloh', 'priečinky záloh', 'priečinkov záloh')}, ${cur.oldExports} mimo záloh starších ako ${sc.coldDays} dní. Flow drží prvú a posledné ${cur.backupKeep} zálohy témy.</div>` : '');
-  }
-  return `<div class="view-head">${viewTitle('Sken disku')}<span class="dim" style="font:11px var(--mono)">sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${bytes(all)} · ${sc.took} ms</span><span class="spacer"></span>${again}</div>
+    body = `<p class="scan-lead">${projects.length > 1 ? `<span class="tag proj-tag">${esc(cur.domain)}</span> ` : ''}${lead}</p>
+    <div class="sc-tiles">${tiles}</div>
     <div class="scan-grid">
+      <section class="panel"><h3>${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} <button class="chip on" data-act="scanclass" data-c="${only}">všetky triedy ×</button>` : ''} <span class="right">plocha = miesto na disku · klik na pole: detail</span></h3><div class="panel-body">${scanTree(cur.domain, cur.items, only)}</div></section>
       <div style="display:grid;gap:12px">
-        <section class="panel"><h3>Projekty <span class="right">zloženie podľa triedy, veľkosť vpravo</span></h3><div style="padding:6px 0">${bars}</div>
-          <div class="legend">${SCAN_CLASSES.map((c) => `<span title="${esc(c.what)}"><i class="sq c-${c.id}"></i>${c.label} ${bytes(tot[c.id] || 0)}</span>`).join('')}</div></section>
-        <section class="panel"><h3>${cur ? esc(cur.domain) : ''} <span class="right">plocha = miesto na disku</span></h3><div class="panel-body">${tree}</div></section>
-      </div>
-      <div style="display:grid;gap:12px">
-        <section class="panel"><h3>Nálezy <span class="right">balast a pretriediť, od najväčšieho</span></h3>${findings}</section>
+        <section class="panel"><h3>${only ? `${SCAN_CLASS[only].label} <span class="n">${listed.length}</span>` : `Na uvoľnenie a na triáž <span class="n">${listed.length}</span>`} <span class="right">od najväčšieho</span></h3>${rows}${listed.length > 30 ? `<div class="panel-body dim">a ${listed.length - 30} menších</div>` : ''}</section>
         ${mat ? `<section class="panel"><h3>Pracovné súbory podľa druhu</h3><div style="padding:6px 0">${mat}</div></section>` : ''}
       </div>
     </div>`;
+  }
+  return `<div class="view-head">${viewTitle('Sken disku')}<span class="dim" style="font:11px var(--mono)">sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${bytes(all)} · ${sc.took} ms</span><span class="spacer"></span>${again}</div>
+    ${projects.length > 1 ? `<section class="panel" style="margin-bottom:16px"><h3>Projekty <span class="right">klik: vybrať projekt · zloženie podľa triedy, veľkosť vpravo</span></h3><div style="padding:6px 0">${bars}</div></section>` : ''}
+    ${body}`;
+}
+/** The detail of a scan item: what it is, what to do with it and who does it, where it is, what is inside. The board only reads. */
+function detailScan(key) {
+  const [domain, c, g, l] = key.split('|');
+  const sc = S.scan && S.scan.scan, p = sc && sc.projects.find((x) => x.domain === domain);
+  const i = p && p.items.find((x) => x.c === c && x.g === g && x.l === l);
+  if (!i) return '';
+  const cls = SCAN_CLASS[i.c], total = sumOf(p.items.map((x) => x.b));
+  const t = i.t ? M.byKey.get(`${p.brain}/${i.t}`) : null, th = t && t.thread;
+  const mats = i.mat || [], mmax = Math.max(1, ...mats.map((m) => m[1]));
+  const kin = p.items.filter((x) => x.g === i.g && x !== i).sort((a, b) => b.b - a.b);
+  const kv = [['veľkosť', `${bytes(i.b)} (${Math.round((i.b / total) * 100)} % projektu)`], i.n ? ['súbory', String(i.n)] : null, i.st ? ['stav témy', esc(i.st)] : null,
+    i.p ? ['miesto', `<code>${esc(i.p)}</code>`] : null].filter(Boolean);
+  return `<div class="d-head"><div class="row1"><i class="kdot c-${i.c}"></i><span class="tag proj-tag">${esc(p.domain)}</span><span class="tag">${cls.label}</span><button class="d-close" data-act="close" title="Zavrieť (Esc)">Esc ×</button></div>
+      <h2>${esc(i.g)}</h2><div class="sub">${esc(i.l)}</div></div>
+    <div class="d-sec" style="box-shadow:inset 2px 0 0 var(--c-${i.c.toLowerCase()})"><h4>${cls.label}: ${cls.verdict}</h4><div>${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : cls.what)}</div>
+      ${i.act ? `<div style="margin-top:6px"><b>Krok:</b> ${esc(i.act)}. <span class="dim">Board iba číta: krok urobí vlákno témy.</span></div>` : ''}</div>
+    ${i.t ? `<div class="d-sec"><h4>Téma</h4><div class="thread"><div class="ti"><b>${esc(t ? (th ? th.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno') : 'Téma nie je medzi otvorenými')}</b><span>${esc(t ? (th ? `${threadLine(th)} · zmena pred ${ago(th.updated, M.now)}` : '') : i.t)}</span></div>${threadGo(th, 'Otvoriť vlákno →')}</div>
+      ${t ? `<div style="margin-top:8px"><button class="btn" data-act="topic" data-key="${esc(t.key)}">Otvoriť tému: ${esc(t.label)}</button></div>` : ''}</div>` : ''}
+    <div class="d-sec"><h4>Na disku</h4><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>
+    ${mats.length ? `<div class="d-sec"><h4>Čo je vnútri</h4>${mats.map(([label, b]) => `<div class="bar" style="grid-template-columns:minmax(0,150px) minmax(0,1fr) 60px;padding:3px 0"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i class="c-${i.c}" style="width:${((b / mmax) * 100).toFixed(1)}%"></i></span><span class="num">${bytes(b)}</span></div>`).join('')}</div>` : ''}
+    ${kin.length ? `<div class="d-sec"><h4>Ďalšie časti na disku (${esc(i.g)})</h4><div class="linklist">${kin.map((x) => `<button data-act="scan" data-key="${esc(scanKey(p.domain, x))}"><i class="kdot c-${x.c}"></i><span class="id">${bytes(x.b)}</span><span class="tt">${esc(x.l)} · ${SCAN_CLASS[x.c].label}</span></button>`).join('')}</div></div>` : ''}`;
 }
 
 /* ---- Udalosti ---- */
@@ -434,6 +486,7 @@ function detailRec(r) {
 function renderDetail() {
   if (!S.sel) return '';
   if (S.sel.type === 'topic') { const t = M.byKey.get(S.sel.key); return t ? detailTopic(t) : ''; }
+  if (S.sel.type === 'scan') return detailScan(S.sel.key);
   const r = M.byRef.get(S.sel.key);
   return r ? detailRec(r) : '';
 }

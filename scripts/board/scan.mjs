@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git } from '../util.mjs';
+import { git, shortPath } from '../util.mjs';
 import { isMain } from '../hooks-io.mjs';
 import { machineRoot } from '../config.mjs';
 import { domainBrains } from '../stores.mjs';
@@ -26,6 +26,8 @@ import { DONE, QUESTION, WAITING } from '../topic-state.mjs';
 
 /** Work files of an open topic nobody changed for this long are to sort (the board's own threshold, no rule of the flow). */
 export const COLD_DAYS = 7;
+/** The shape of the scan result: the server scans again when its saved scan has another one (2: place, topic and content of an item). */
+export const SCAN_SHAPE = 2;
 /** A CSV this large in the work files is counted as a full export (operator 2026-11-19: mostly full shop exports). */
 export const EXPORT_BYTES = 5 * 1024 * 1024;
 const KNOWLEDGE = { decisions: 'rozhodnutia', memory: 'pamäť', skills: 'skilly', rules: 'pravidlá', exceptions: 'výnimky' };
@@ -57,13 +59,22 @@ export function material(segs, st) {
   return ['ostatné', false, false];
 }
 
-/** The scan of one domain (its brain `b`): { domain, brain, items: [{ c, g, l, b, n?, st?, why?, act? }], mat, exports, backupDirs, oldExports }. */
+/** The kinds of content of an item, the largest first: [[label, bytes]] (the page shows what is inside a cell). */
+const inside = (mat) => { const list = Object.entries(mat || {}).sort((a, b) => b[1] - a[1]).slice(0, 6); return list.length ? { mat: list } : {}; };
+const bucket = () => ({ bytes: 0, files: 0, mat: {} });
+const both = (a, b) => { const mat = { ...a.mat }; for (const [k, v] of Object.entries(b.mat)) mat[k] = (mat[k] || 0) + v; return { bytes: a.bytes + b.bytes, files: a.files + b.files, mat }; };
+
+/**
+ * The scan of one domain (its brain `b`): { domain, brain, items, mat, exports, backupDirs, oldExports }. An item is
+ * { c, g, l, b, n?, st?, why?, act?, t?, p?, mat? }: class, group, label, bytes, files, state of the topic, reason, step,
+ * id of its topic, its place on the disk, its kinds of content.
+ */
 export function scanDomain(b, { now = Date.now() } = {}) {
   const domainRoot = b.domainRoot || path.dirname(b.dir);
   const domain = { root: domainRoot };
   const seen = new Set();
   const items = [];
-  const add = (c, g, l, s, x = {}) => { if (s.bytes > 0) items.push({ c, g, l, b: s.bytes, n: s.files, ...x }); };
+  const add = (c, g, l, s, { dir, ...x } = {}) => { if (s.bytes > 0) items.push({ c, g, l, b: s.bytes, n: s.files, ...x, ...(dir ? { p: shortPath(dir) } : {}), ...inside(s.mat) }); };
   const mat = {};
   const backupDirs = new Set();
   let exports = 0, oldExports = 0;
@@ -81,31 +92,32 @@ export function scanDomain(b, { now = Date.now() } = {}) {
   for (const id of topicNames) {
     const state = states.get(id);
     const isDone = state === DONE, live = state === MAIN || LIVE.has(state);
-    const warm = { bytes: 0, files: 0 }, old = { bytes: 0, files: 0 }, kept = { bytes: 0, files: 0 };
-    walk(path.join(topicsDir, id), (p, st, segs) => {
+    const warm = bucket(), old = bucket(), kept = bucket();
+    const dir = path.join(topicsDir, id), work = tmpName ? path.join(dir, tmpName) : dir;
+    walk(dir, (p, st, segs) => {
       const bytes = diskBytes(st, seen);
       if (tmpName && segs[0] === tmpName) {
         const [label, isExport, isBackup] = material(segs.slice(1), st);
         (mat[label] ||= { b: 0, n: 0 }).b += bytes; mat[label].n += 1;
         if (isExport) { exports += 1; if (isBackup) backupDirs.add(path.dirname(p)); else if (st.mtimeMs < cold) oldExports += 1; }
         const to = st.mtimeMs < cold ? old : warm;
-        to.bytes += bytes; to.files += 1;
+        to.bytes += bytes; to.files += 1; to.mat[label] = (to.mat[label] || 0) + bytes;
       } else if (tracked.has(path.relative(b.dir, p).split(path.sep).join('/'))) { kept.bytes += bytes; kept.files += 1; }
       else { old.bytes += bytes; old.files += 1; }
     });
     if (isDone) {
-      add('B', id, 'pracovné súbory', { bytes: warm.bytes + old.bytes, files: warm.files + old.files }, { st: state, why: 'téma je hotová, pracovné súbory zaniknú pri zavretí', act: 'zavrieť tému' });
-      add('S', id, 'uložené výsledky', kept, { st: state, why: `${kept.files} súborov čaká na triáž do výstupov`, act: 'triáž pri zavretí témy' });
+      add('B', id, 'pracovné súbory', both(warm, old), { t: id, dir: work, st: state, why: 'téma je hotová, pracovné súbory zaniknú pri zavretí', act: 'zavrieť tému' });
+      add('S', id, 'uložené výsledky', kept, { t: id, dir, st: state, why: `${kept.files} súborov čaká na triáž do výstupov`, act: 'triáž pri zavretí témy' });
       done.add(id);
     } else if (live) {
-      add('L', id, 'pracovné súbory', warm, { st: state });
-      add('S', id, 'studené pracovné súbory', old, { st: state, why: `otvorená téma, súbory bez zmeny ${COLD_DAYS}+ dní`, act: 'uložiť potrebné, zvyšok zmazať' });
-      add('L', id, 'handover a výsledky', kept, { st: state });
+      add('L', id, 'pracovné súbory', warm, { t: id, dir: work, st: state });
+      add('S', id, 'studené pracovné súbory', old, { t: id, dir: work, st: state, why: `otvorená téma, súbory bez zmeny ${COLD_DAYS}+ dní`, act: 'uložiť potrebné, zvyšok zmazať' });
+      add('L', id, 'handover a výsledky', kept, { t: id, dir, st: state });
     } else {
-      const all = { bytes: warm.bytes + old.bytes + kept.bytes, files: warm.files + old.files + kept.files };
+      const all = both(both(warm, old), kept);
       // `main` without a record is the work folder of the threads that hold no topic (layout.mjs MAIN): nobody closes it.
-      if (id === MAIN) add('S', id, 'pracovné súbory vlákien bez témy', all, { why: 'vlákna bez témy tu nechali pracovné súbory, žiadna téma ich nezavrie', act: 'uložiť potrebné, zvyšok zmazať' });
-      else add('S', id, 'priečinok bez záznamu témy', all, { why: 'priečinok tém bez záznamu témy', act: 'zistiť pôvod' });
+      if (id === MAIN) add('S', id, 'pracovné súbory vlákien bez témy', all, { dir, why: 'vlákna bez témy tu nechali pracovné súbory, žiadna téma ich nezavrie', act: 'uložiť potrebné, zvyšok zmazať' });
+      else add('S', id, 'priečinok bez záznamu témy', all, { dir, why: 'priečinok tém bez záznamu témy', act: 'zistiť pôvod' });
     }
   }
   const ops = { bytes: 0, files: 0 };
@@ -118,26 +130,26 @@ export function scanDomain(b, { now = Date.now() } = {}) {
     // .git is the history: du-like size without a walk of every object file name is not worth a second pass.
     const s = e.name === '.git' ? gitSize(p) : e.isDirectory() ? sum(p, seen) : { bytes: (() => { try { return fs.statSync(p).size; } catch { return 0; } })(), files: 1 };
     const k = known.get(path.resolve(p));
-    if (k) add('V', 'poznanie', KNOWLEDGE[k], s);
+    if (k) add('V', 'poznanie', KNOWLEDGE[k], s, { dir: p });
     else { ops.bytes += s.bytes; ops.files += s.files; }
   }
 
   // The repos of the domain: sources, outputs and the knowledge of the repo. The code is not measured.
   for (const r of domainRepos(domain, b.dir)) {
     const part = (names) => names.filter((n) => hasData(r.dir, n) && layoutOf(r.dir)[n]).reduce((o, n) => { const s = sum(dataPath(r.dir, n), seen); return { bytes: o.bytes + s.bytes, files: o.files + s.files }; }, { bytes: 0, files: 0 });
-    add('V', r.name, 'zdroje', part(['materialy']));
-    add('V', r.name, 'výstupy', part(['outputs', 'docs']));
-    add('V', r.name, 'vedomosti repa', part(REPO_KNOWLEDGE));
+    add('V', r.name, 'zdroje', part(['materialy']), { dir: r.dir });
+    add('V', r.name, 'výstupy', part(['outputs', 'docs']), { dir: r.dir });
+    add('V', r.name, 'vedomosti repa', part(REPO_KNOWLEDGE), { dir: r.dir });
     const doneTrees = { bytes: 0, files: 0, k: 0 };
     for (const w of repoWorktrees(domain, r.name)) {
       const s = sum(w.dir, seen);
-      if (!states.has(w.topic)) add('B', w.topic, `worktree bez témy (${r.name})`, s, { why: 'téma už neexistuje', act: 'zmazať worktree' });
+      if (!states.has(w.topic)) add('B', w.topic, `worktree bez témy (${r.name})`, s, { dir: w.dir, why: 'téma už neexistuje', act: 'zmazať worktree' });
       else if (done.has(w.topic)) { doneTrees.bytes += s.bytes; doneTrees.files += s.files; doneTrees.k += 1; }
-      else add('L', w.topic, `worktree (${r.name})`, s, { st: states.get(w.topic) });
+      else add('L', w.topic, `worktree (${r.name})`, s, { t: w.topic, dir: w.dir, st: states.get(w.topic) });
     }
     add('S', r.name, `worktree hotových tém (${doneTrees.k})`, doneTrees, { why: 'téma je hotová, vetva čaká na zlúčenie alebo zavretie', act: 'overiť zlúčenie, zavrieť tému' });
   }
-  add('O', 'prevádzka', 'história gitu, logy, zápisky, stav stroja', ops);
+  add('O', 'prevádzka', 'história gitu, logy, zápisky, stav stroja', ops, { dir: b.dir });
   return { domain: path.basename(domainRoot), brain: b.name, items, mat, exports, backupDirs: backupDirs.size, oldExports, backupKeep: BACKUP_KEEP };
 }
 
@@ -150,7 +162,7 @@ export function scanMachine({ root = null, env = process.env, now = Date.now() }
   const t0 = Date.now();
   const projects = [];
   for (const b of base ? domainBrains(base) : []) { try { projects.push(scanDomain(b, { now })); } catch (err) { projects.push({ domain: path.basename(b.domainRoot || b.dir), brain: b.name, items: [], mat: {}, error: err.message.split('\n')[0] }); } }
-  return { at: new Date(now).toISOString(), took: Date.now() - t0, coldDays: COLD_DAYS, projects };
+  return { at: new Date(now).toISOString(), shape: SCAN_SHAPE, took: Date.now() - t0, coldDays: COLD_DAYS, projects };
 }
 
 if (isMain(import.meta.url)) {
