@@ -374,7 +374,7 @@ function viewScan() {
     const sorted = [...cur.items].sort((a, b) => b.b - a.b);
     const count = (id) => cur.items.filter((i) => i.c === id).length;
     // The answer of the scan in words, before any picture: how much can go, how much waits, what the rest is.
-    const lead = `${cur.by.B ? `Z <b>${bytes(cur.total)}</b> je <b>${bytes(cur.by.B)}</b> balast (${Math.round((cur.by.B / cur.total) * 100)} %): uvoľní ho zavretie hotových tém.` : `Z <b>${bytes(cur.total)}</b> nie je nič balast.`}${cur.by.S ? ` <b>${bytes(cur.by.S)}</b> čaká na triáž.` : ''} Zvyšok je aktívna práca, cenné dáta a prevádzka.`;
+    const lead = `${cur.by.B ? `Z <b>${bytes(cur.total)}</b> je <b>${bytes(cur.by.B)}</b> balast (${Math.round((cur.by.B / cur.total) * 100)} %): uvoľní ho zavretie hotových tém.` : `Z <b>${bytes(cur.total)}</b> nie je nič balast.`}${cur.by.S ? ` <b>${bytes(cur.by.S)}</b> čaká na triáž.` : ''}`;
     // One bar of the whole project and its key below it: a part of the bar and a key show the class alone.
     const share = (id) => Math.round(((cur.by[id] || 0) / cur.total) * 100);
     const strip = SCAN_CLASSES.filter((c) => cur.by[c.id]).map((c) => `<button class="c-${c.id}${only && only !== c.id ? ' off' : ''}" style="flex-grow:${cur.by[c.id]}" data-act="scanclass" data-c="${c.id}" data-tip="${tip(`${c.label}: ${c.verdict}`, `${bytes(cur.by[c.id])} (${share(c.id)} %)`, c.what)}" aria-label="${c.label}"></button>`).join('');

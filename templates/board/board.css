@@ -188,7 +188,7 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .tm-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The answer of the scan: a sentence, one bar of the project, the classes as its key. No boxes. */
 .sc-sum { margin: 4px 2px 22px; }
-.scan-lead { margin: 0 0 18px; font: 400 19px/1.45 var(--sans); color: var(--text-2); max-width: 70ch; text-wrap: balance; }
+.scan-lead { margin: 0 0 16px; font: 400 16px/1.45 var(--sans); color: var(--text-2); }
 .scan-lead b { font-weight: 600; color: var(--text); }
 .sc-strip { display: flex; gap: 3px; height: 14px; }
 .sc-strip button { flex: 1 0 8px; border-radius: 999px; transition: opacity .15s, filter .12s; }
@@ -417,7 +417,7 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 @container main (max-width: 720px) {
   .split, .scan-grid { grid-template-columns: minmax(0, 1fr); }
   .sc-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .scan-lead { font-size: 16px; }
+  .scan-lead { font-size: 14px; }
   .hide-s { display: none; }
   /* A narrow page keeps the end of the path, the node of the page: the arrow goes up. */
   .path > :not(.crumb-up):not(:last-child) { display: none; }
