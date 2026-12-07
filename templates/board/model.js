@@ -16,6 +16,9 @@ const KTYPES = [
   { id: 'memory', label: 'Pamäť', one: 'pamäť' },
   { id: 'skill', label: 'Skilly', one: 'skill' },
 ];
+/** The tints of the brains (the cyan of the whole brain is not one of them). */
+const TINTS = ['#ff9a5c', '#f2c14e', '#b6d94c', '#5fd68b', '#3fd6c0', '#5fb0ff', '#8f9bff', '#b78bff', '#e37be0', '#ff8cc6', '#c9b28a'];
+const TINT_ALL = '#35d0ff';
 const KTYPE = Object.fromEntries(KTYPES.map((k) => [k.id, k]));
 const THREAD_STATUS = { running: 'beží', completed: 'ťah skončil', interrupted: 'prerušené', cancelled: 'zrušené', failed: 'zlyhalo' };
 const FEED_KIND = { handover: 'handover', turn: 'ťah', create: 'nová téma', done: 'uzavreté', result: 'výsledok', decision: 'rozhodnutie', memory: 'pamäť', skill: 'skill', note: 'zápisok', source: 'zdroj', rule: 'pravidlo', person: 'osoba', other: 'iné' };
@@ -69,6 +72,13 @@ function buildModel(data, threads, now) {
     const count = (lane) => mine.filter((t) => t.lane === lane && !t.main).length;
     return { ...b, you: mine.filter((t) => t.lane === 'you').length, run: count('run'), wait: count('wait'), idle: count('idle'), stuck: mine.filter((t) => t.stuck.length).length, actN: sumOf(b.act) };
   });
+  // A brain gets the tint of its name; two names of one tint: the second one takes the next free tint.
+  const used = new Set();
+  for (const d of [...domains].sort((a, b) => hash32(a.domain) - hash32(b.domain) || a.domain.localeCompare(b.domain))) {
+    let i = hash32(d.domain) % TINTS.length;
+    while (used.has(i) && used.size < TINTS.length) i = (i + 1) % TINTS.length;
+    used.add(i); d.tint = TINTS[i];
+  }
   return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains };
 }
 

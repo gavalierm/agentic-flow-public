@@ -4,20 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#060a0f">
+<link rel="icon" id="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23060a0f'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%2335d0ff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='5.5' fill='%2335d0ff'/%3E%3C/svg%3E">
 <title>Brain board</title>
 <style>/*BOARD_CSS*/</style>
 </head>
 <body>
 <div class="app" id="app">
   <header class="top">
-    <div class="brand" id="brand"><span class="brand-mark"></span><b>BRAIN</b><i>/</i>
-      <label class="pick" id="pick" title="Brain (projekt), ktorý ukazujú všetky pohľady ([ a ] ďalší, 0 všetky)"><select id="pick-domain" aria-label="Brain (projekt)"></select></label>
-      <button class="pick-x" id="pick-x" type="button" data-act="domain" data-domain="" title="Zrušiť filter: všetky projekty (0)" aria-label="Všetky projekty" hidden>×</button>
+    <div class="isle">
+      <button class="brand" id="brand" type="button" data-act="home"><span class="brand-mark"></span><b>BRAIN</b></button>
+      <div class="pick" id="pick">
+        <button class="pick-btn" id="pick-btn" type="button" data-act="pick" aria-haspopup="listbox" aria-expanded="false" title="Prepnúť brain ([ a ] ďalší, 0 všetky)"><i></i><span id="pick-name">Všetky brainy</span></button>
+        <div class="pick-menu" id="pick-menu" role="listbox" aria-label="Brain" hidden></div>
+      </div>
     </div>
-    <nav class="tabs" id="tabs" aria-label="Pohľady"></nav>
-    <button class="search" id="open-palette" type="button" title="Hľadať a skákať (/ alebo Ctrl+K)"><span>Hľadať tému, rozhodnutie, zápisok…</span><kbd>/</kbd></button>
-    <button class="help-btn" type="button" data-act="help" title="Klávesy (?)" aria-label="Klávesy">?</button>
-    <div class="live" id="live" title=""><i></i><span id="live-text">…</span></div>
+    <nav class="isle tabs" id="tabs" aria-label="Pohľady"></nav>
+    <div class="isle">
+      <button class="search" id="open-palette" type="button" title="Hľadať tému, rozhodnutie, zápisok a skákať (/ alebo Ctrl+K)"><span>Hľadať</span><kbd>/</kbd></button>
+      <button class="help-btn" type="button" data-act="help" title="Klávesy (?)" aria-label="Klávesy">?</button>
+      <div class="live" id="live" title=""><i></i><span id="live-text">…</span></div>
+    </div>
   </header>
   <main class="main" id="main" tabindex="-1"></main>
   <aside class="detail" id="detail" hidden></aside>

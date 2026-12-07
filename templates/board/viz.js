@@ -53,7 +53,7 @@ function orbNode(nd, x, y, r, i, sub = true) {
     return `<button class="sat${s.pulse ? ' pulse' : ''}" style="left:${f1(Math.cos(sa) * rs)}px;top:${f1(Math.sin(sa) * rs)}px;--c:${s.color || nd.color}" ${s.attrs} data-tip="${s.tip}" aria-label="${s.tip}"></button>`;
   }).join('');
   return `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i}">
-      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${dots}</div>`;
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}</span></button>${dots}</div>`;
 }
 /**
  * A leaf of the brain: a dot and a text, no box (`sub` a line under the text, `n` a number in the dot, `link` the
@@ -160,16 +160,17 @@ function brainTree({ W, H, center, branches }) {
  * put there, a hollow ring outside the rim is what waits for the operator before it gets in.
  *   lobes  [{ id, n, size, name, sub, subColor, color, attrs, tip, sats }]
  *   groups [{ id, label, n, color, leaves: [{ ...leaf, have, pend, haveTip, pendTip }] }]
+ *   head   { n, name, sub, color, attrs, tip }  the orb over the leaves: what they are
  *   quiet  [{ text, attrs, tip }]  what the page only names; `calm` the text of a project with nothing in motion
  * A narrow page gets the lobes in a row and the leaves under them, without the lines. Returns { html, height }.
  */
 const LOBE = { pad: 30, at: [0, -140, 130, 180, 90, -90], ring: 15, name: 26, nameR: 50, sats: 16 };
-function brainLobes({ W, H, lobes, groups, quiet = [], calm = '' }) {
+function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '' }) {
   const narrow = W < TREE.narrowW;
-  const GAP = 4, HEAD_H = 28, GROUP = 20;
+  const GAP = 4, HEAD_H = 28, GROUP = 20, TOP_H = 74;
   const leafH = (l) => (l.sub ? 46 : 31);
   const lw = narrow ? W - 8 : Math.max(250, Math.min(460, W * .32));
-  const colH = groups.reduce((s, g) => s + HEAD_H + g.leaves.reduce((a, l) => a + leafH(l) + GAP, 0) + GROUP, 0) + (groups.length ? 0 : 44) + (quiet.length ? 30 : 0);
+  const colH = groups.reduce((s, g) => s + HEAD_H + g.leaves.reduce((a, l) => a + leafH(l) + GAP, 0) + GROUP, 0) + (groups.length ? 0 : 44) + (quiet.length ? 30 : 0) + TOP_H;
   const nmax = Math.max(1, ...lobes.map((l) => l.size));
   const part = (l) => (l.size ? Math.max(.36, Math.sqrt(l.size / nmax)) : .28);
   let placed, x0 = 4, top, height;
@@ -201,7 +202,8 @@ function brainLobes({ W, H, lobes, groups, quiet = [], calm = '' }) {
     const dx = Math.max(12 + (zw - L.w) / 2, xr - 170 - L.w) - L.box.x1, dy = (height - L.h) / 2 - L.box.y1;
     placed = L.out.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
   }
-  let links = '', html = '', marks = '', i = 0, y = top;
+  let links = '', marks = '', i = 0, y = top + TOP_H;
+  let html = `<button class="chead" style="left:${f1(x0)}px;top:${f1(top)}px;max-width:${f1(lw)}px;--c:${head.color};--r:26px" ${head.attrs} data-tip="${head.tip}" data-nav><span class="orb"><b>${head.n}</b></span><span class="ct"><b>${esc(head.name)}</b><span>${esc(head.sub)}</span></span></button>`;
   const joined = [];
   for (const g of groups) {
     html += `<div class="bhead" style="left:${f1(x0)}px;top:${f1(y)}px;width:${f1(lw)}px;--c:${g.color}"><b>${esc(g.label)}</b><span>${g.n ?? g.leaves.length}</span></div>`;

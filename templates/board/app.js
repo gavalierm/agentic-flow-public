@@ -102,14 +102,20 @@ const written = new Map();
 function put(sel, html) { if (written.get(sel) !== html) { $(sel).innerHTML = html; written.set(sel, html); } }
 function render() {
   if (!M) return;
-  $('#brand').title = `stroj ${M.data.machine || ''}`;
+  $('#brand').title = `Celý mozog: všetky brainy (stroj ${M.data.machine || ''})`;
   // The top bar is written only when it changes: a new render would close the open list of projects and move the tabs back.
   put('#tabs', renderTabs());
-  put('#pick-domain', renderPick());
+  put('#pick-menu', renderPick());
+  $('#pick-name').textContent = S.domain || 'Všetky brainy';
   // The chosen project is the title of the page: every view shows only that brain, and the operator must see it.
   $('#pick').classList.toggle('on', !!S.domain);
-  $('#pick-x').hidden = !S.domain;
-  $('#app').classList.toggle('scoped', !!S.domain);
+  const tint = (M.domains.find((d) => d.domain === S.domain) || {}).tint || '';
+  const root = document.documentElement;
+  if (tint) root.style.setProperty('--accent', tint); else root.style.removeProperty('--accent');
+  root.classList.toggle('scoped', !!tint);
+  document.body.dataset.brain = tint ? S.domain : '';
+  const icon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#060a0f"/><circle cx="32" cy="32" r="17" fill="none" stroke="${tint || TINT_ALL}" stroke-width="6"/><circle cx="32" cy="32" r="5.5" fill="${tint || TINT_ALL}"/></svg>`)}`;
+  if ($('#icon').getAttribute('href') !== icon) $('#icon').setAttribute('href', icon);
   document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;
   renderLive();
   renderMain();
@@ -250,10 +256,17 @@ const ACTIONS = {
   scanproj: (d) => { S.scanProj = d.domain; renderMain(); },
   rescan: () => { if (S.scan) S.scan.scanning = true; renderMain(); getJson('api/scan?run=1').catch(() => {}); },
   full: (d) => { S.full[d.ref] = true; loadText(d.ref); renderSide(); },
+  pick: () => togglePick(),
+  // setDomain turns the same project off: the menu sets a project only when it is another one.
+  pickd: (d) => { togglePick(false); const dom = d.domain || null; if (dom !== S.domain) setDomain(dom); },
   help: () => toggleHelp(true),
   palette: () => openPalette(),
 };
+/** The menu of the brains under the name of the chosen one. */
+const pickMenu = $('#pick-menu');
+function togglePick(on = pickMenu.hidden) { pickMenu.hidden = !on; $('#pick-btn').setAttribute('aria-expanded', String(on)); }
 document.addEventListener('click', (ev) => {
+  if (!pickMenu.hidden && !ev.target.closest('#pick')) togglePick(false);
   const go = ev.target.closest('a[data-web]');
   if (go) { ev.preventDefault(); goThread(go.getAttribute('href'), go.dataset.web, ev.shiftKey); return; }
   if (ev.target.closest('a[href]')) return;
@@ -264,8 +277,6 @@ document.addEventListener('click', (ev) => {
   if (ev.target.closest('#err')) $('#err').hidden = true;
 });
 $('#open-palette').addEventListener('click', () => openPalette());
-// setDomain turns the same project off: the list sets a project only when it is another one.
-$('#pick-domain').addEventListener('change', (ev) => { const d = ev.target.value || null; if (d !== S.domain) setDomain(d); });
 main.addEventListener('input', (ev) => { if (ev.target.id === 'kq') { S.kq = ev.target.value; $('#k-results').innerHTML = knowRows(); } });
 
 /* ---- tooltip ---- */
@@ -333,7 +344,7 @@ document.addEventListener('keydown', (ev) => {
     else if (ev.key === 'Enter') { ev.preventDefault(); runPalette(pAt); }
     return;
   }
-  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel && !(S.view === 'now' && S.focus === `r:${S.sel.key}`)) select(null); else goUp(); return; }
+  if (ev.key === 'Escape') { if (!pickMenu.hidden) togglePick(false); else if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel && !(S.view === 'now' && S.focus === `r:${S.sel.key}`)) select(null); else goUp(); return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !M) return;
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role="button"], tr[data-act]')) { ev.preventDefault(); ev.target.click(); return; }
   const view = VIEWS.find((v) => v.key === ev.key);

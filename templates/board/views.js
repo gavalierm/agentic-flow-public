@@ -52,10 +52,16 @@ function pathBar(view) {
 const viewTitle = (label) => pathBar(label);
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
-  const counts = { now: queueOf(M, S.domain).length, topics: inDomain(M.topics, S.domain).filter((t) => !t.main).length, notes: inDomain(M.notes, S.domain).filter((n) => n.state === 'open').length, know: inDomain(M.know, S.domain).length };
-  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}" title="${esc(v.label)} (kláves ${v.key})"><span>${v.label}</span>${counts[v.id] !== undefined ? `<span class="n${v.id === 'now' && counts.now ? ' hot' : ''}">${counts[v.id]}</span>` : ''}</button>`).join('');
+  const you = queueOf(M, S.domain).length;
+  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}" title="${esc(v.label)} (kláves ${v.key})${v.id === 'now' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}"><span>${v.label}</span>${v.id === 'now' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
 }
-const renderPick = () => `<option value="">Všetky projekty</option>${M.domains.map((d) => `<option value="${esc(d.domain)}"${S.domain === d.domain ? ' selected' : ''}>${esc(d.domain)}${d.you ? ` (${d.you})` : ''}</option>`).join('')}`;
+/** The menu of the brains: a row a brain with what moves in it; the first row is the whole brain. */
+function renderPick() {
+  const moving = LANES.filter((l) => l.id !== 'idle');
+  const row = (domain, name, d, cls = '') => `<button class="pick-row${(S.domain || null) === domain ? ' on' : ''}${cls}" role="option" aria-selected="${(S.domain || null) === domain}" data-act="pickd" data-domain="${esc(domain || '')}" style="--c:${d.tint || TINT_ALL}"><i></i><span>${esc(name)}</span><span class="pips">${moving.filter((l) => d[l.id]).map((l) => `<b class="b-${l.id}" title="${l.label}">${d[l.id]}</b>`).join('')}</span></button>`;
+  const all = Object.fromEntries(moving.map((l) => [l.id, sumOf(M.domains.map((d) => d[l.id]))]));
+  return `${row(null, 'Všetky brainy', all, ' all')}${M.domains.map((d) => row(d.domain, d.domain, d)).join('')}<div class="pick-foot"><kbd>[</kbd> <kbd>]</kbd> predošlý a ďalší · <kbd>0</kbd> všetky</div>`;
+}
 
 /* ---- Mozog ---- */
 // The home view in three depths: the whole brain (an orb a project), a project (its topics by lane, its notes and
@@ -90,7 +96,7 @@ function brainAll(W, H) {
     const you = n('you'), run = n('run'), wait = n('wait'), idle = n('idle');
     const lead = you ? ['you', plural(you, 'čaká na teba', 'čakajú na teba', 'čaká na teba')] : run ? ['run', `${run} beží`] : wait ? ['wait', `${wait} čaká na udalosť`] : idle ? ['idle', `${idle} neuzavreté`] : ['', ''];
     return {
-      id: d.domain, name: d.domain, n: T.length || '', size: T.length, sub: lead[1], subColor: lead[0] ? `var(--${lead[0]})` : 'var(--text-3)', color: lead[0] ? `var(--${lead[0]})` : 'var(--line-3)',
+      id: d.domain, name: d.domain, tint: d.tint, n: T.length || '', size: T.length, sub: lead[1], subColor: lead[0] ? `var(--${lead[0]})` : 'var(--text-3)', color: lead[0] ? `var(--${lead[0]})` : 'var(--line-3)',
       flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: `data-act="domain" data-domain="${esc(d.domain)}"`,
       tip: tip(d.domain, T.length ? LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ') : 'žiadna otvorená téma', `${d.counts.decisions} rozhodnutí · ${d.counts.memory} pamäť · ${d.counts.skills} skillov`),
       sats: T.map((t) => ({ color: laneVar(t), pulse: t.running, attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, LANE[t.lane].label, needsText(t)) })),
@@ -136,7 +142,9 @@ function brainProject(domain, W, H) {
     const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
     quiet.push({ text: `disk ${bytes(size())} →`, attrs: 'data-act="view" data-view="scan"', tip: tip('Sken disku projektu', `balast ${bytes(size('B'))} · pretriediť ${bytes(size('S'))}`) });
   }
-  return brainLobes({ W, H, lobes, groups, quiet, calm: 'Nič nie je v pohybe.' });
+  const moving = T.length - idle;
+  const head = { n: T.length, name: 'Témy', sub: T.length ? `${moving} v pohybe${idle ? ` · ${plural(idle, 'hotová', 'hotové', 'hotových')}` : ''}` : 'žiadna otvorená', color: moving ? 'var(--accent)' : 'var(--line-3)', attrs: 'data-act="view" data-view="topics"', tip: tip('Otvorené témy projektu', 'Klikni: všetky ako zoznam') };
+  return brainLobes({ W, H, lobes, groups, quiet, head, calm: 'Nič nie je v pohybe.' });
 }
 function brainTopic(t, W, H) {
   const cpl = leafChars(W);
