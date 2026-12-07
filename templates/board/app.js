@@ -4,7 +4,7 @@ const S = {
   view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
-  data: null, threads: null, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
+  data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
 let map = null, mapKey = '', shownView = '', brainKey = '', brainDepth = 0, stageSize = '';
@@ -29,7 +29,7 @@ async function loadState() {
   S.data = data; S.changed = Date.now();
   rebuild();
 }
-async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.tv += 1; rebuild(); } }
+async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.colors = r.colors || {}; S.tv += 1; rebuild(); } }
 async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || (S.sel && S.sel.type === 'scan')) render(); } }
 function loadText(ref) {
   if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
@@ -56,7 +56,7 @@ function renderLive() {
 }
 
 /* ---- render ---- */
-function rebuild() { if (!S.data) return; M = buildModel(S.data, S.threads || {}, Date.now()); render(); }
+function rebuild() { if (!S.data) return; M = buildModel(S.data, S.threads || {}, Date.now(), S.colors); render(); }
 function selNode() { return !S.sel ? null : S.sel.type === 'topic' ? `t:${S.sel.key}` : S.sel.type === 'rec' ? `r:${S.sel.key}` : null; }
 function renderMain() {
   if (S.view === 'map') {
@@ -374,7 +374,7 @@ document.addEventListener('visibilitychange', () => {
   else if (BOARD.live && !es) { connect(); loadState().catch(() => {}); }
 });
 // The ages on the page move with the clock.
-setInterval(() => { if (!M || !palette.hidden || document.hidden) return; if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { renderLive(); return; } M = buildModel(S.data, S.threads || {}, Date.now()); render(); }, 30e3);
+setInterval(() => { if (!M || !palette.hidden || document.hidden) return; if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { renderLive(); return; } M = buildModel(S.data, S.threads || {}, Date.now(), S.colors); render(); }, 30e3);
 // The page asks for the state while somebody sees it, and its ask is what makes the server look at the brains (the
 // server has no timer of its own: no page, no read; operator 2026-12-07). One ask at a time: a slow answer is not
 // followed by a second ask. An unchanged state answers with no body (etag). The threads and the scan come by the
@@ -391,6 +391,6 @@ readHash();
 if (BOARD.live) {
   loadState().then(() => { connect(); }).catch((err) => { setLive('off'); $('#main').innerHTML = `<div class="empty">Board neodpovedá: ${esc(err.message)}</div>`; connect(); });
 } else {
-  S.data = BOARD.state; S.threads = BOARD.threads || {}; S.scan = { scanning: false, scan: BOARD.scan || null };
+  S.data = BOARD.state; S.threads = BOARD.threads || {}; S.colors = BOARD.colors || {}; S.scan = { scanning: false, scan: BOARD.scan || null };
   rebuild();
 }

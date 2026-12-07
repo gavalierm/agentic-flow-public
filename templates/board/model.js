@@ -19,13 +19,18 @@ const KTYPES = [
 /** The tints of the brains (the cyan of the whole brain is not one of them). */
 const TINTS = ['#ff9a5c', '#f2c14e', '#b6d94c', '#5fd68b', '#3fd6c0', '#5fb0ff', '#8f9bff', '#b78bff', '#e37be0', '#ff8cc6', '#c9b28a'];
 const TINT_ALL = '#35d0ff';
+/** The colour names of a project icon in T3, in the shade T3 shows on a dark page: a brain with such a project takes it. */
+const T3_TINT = {
+  gray: '#9ca3af', red: '#f87171', orange: '#fb923c', amber: '#fbbf24', yellow: '#facc15', lime: '#a3e635', green: '#4ade80', emerald: '#34d399', teal: '#2dd4bf',
+  cyan: '#22d3ee', sky: '#38bdf8', blue: '#60a5fa', indigo: '#818cf8', violet: '#a78bfa', purple: '#c084fc', fuchsia: '#e879f9', pink: '#f472b6', rose: '#fb7185',
+};
 const KTYPE = Object.fromEntries(KTYPES.map((k) => [k.id, k]));
 const THREAD_STATUS = { running: 'beží', completed: 'ťah skončil', interrupted: 'prerušené', cancelled: 'zrušené', failed: 'zlyhalo' };
 const FEED_KIND = { handover: 'handover', turn: 'ťah', create: 'nová téma', done: 'uzavreté', result: 'výsledok', decision: 'rozhodnutie', memory: 'pamäť', skill: 'skill', note: 'zápisok', source: 'zdroj', rule: 'pravidlo', person: 'osoba', other: 'iné' };
 /** An alarm this late is missed: the turn waits and nothing woke it. */
 const MISSED_MS = 10 * MIN;
 
-function buildModel(data, threads, now) {
+function buildModel(data, threads, now, colors) {
   const th = threads || {};
   const topics = data.topics.map((t) => {
     const thread = t.holder ? th[t.holder.thread] || null : null;
@@ -78,6 +83,14 @@ function buildModel(data, threads, now) {
     let i = hash32(d.domain) % TINTS.length;
     while (used.has(i) && used.size < TINTS.length) i = (i + 1) % TINTS.length;
     used.add(i); d.tint = TINTS[i];
+  }
+  // The colour the operator gave the project in T3 goes before the tint of the name (operator 2026-12-07). A brain with
+  // several coloured projects takes the one whose threads hold most of its topics.
+  const held = {};
+  for (const t of topics) { const p = t.thread?.project; if (p && T3_TINT[(colors || {})[p]]) (held[t.domain] ||= {})[p] = (held[t.domain][p] || 0) + 1; }
+  for (const d of domains) {
+    const [top] = Object.entries(held[d.domain] || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (top) d.tint = T3_TINT[colors[top[0]]];
   }
   return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains };
 }

@@ -154,7 +154,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       return;
     }
     if (route === '/api/state') { refresh(); json(req, res, board.state(), { etag: board.version() }); return; }
-    if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all() }, { etag: `t${threads.version()}` }); return; }
+    if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all(), colors: threads.colors?.() || {} }, { etag: `t${threads.version()}` }); return; }
     if (route === '/api/scan') {
       if (url.searchParams.get('run') === '1' || scanDue()) runScan();
       json(req, res, { scanning, scan });
@@ -196,7 +196,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       board.refresh();
       if (withThreads) await threads.refresh(held());
       if (withScan && scanDue()) { const { scanMachine } = await import('./scan.mjs'); scan = scanMachine({ root: board.root, env }); }
-      return boardPage({ live: false, state: board.state(), threads: threads.all(), scan: withScan ? scan : null });
+      return boardPage({ live: false, state: board.state(), threads: threads.all(), colors: threads.colors?.() || {}, scan: withScan ? scan : null });
     },
   };
 }

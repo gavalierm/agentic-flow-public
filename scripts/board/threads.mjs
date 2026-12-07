@@ -4,7 +4,8 @@
 //     a thread gives its project, `list --project <id>` gives every thread of the project in one call;
 //   - a call of the CLI costs ~0.7 s of CPU (P-079), so: the project of a thread is asked once, a cycle is one `list` a
 //     project, at most CONCURRENCY calls run at a time and the server runs a cycle only while a page is open;
-//   - a harness without T3 (no command, the CLI fails): no threads, the board works without them.
+//   - a harness without T3 (no command, the CLI fails): no threads, the board works without them;
+//   - the colour the operator gave a project in T3 is read from the store of T3 (the CLI does not print it).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { loadPolicy } from '../config.mjs';
 import { t3ShowCommand } from '../thread-title.mjs';
+import { t3Home } from '../t3-clear.mjs';
 
 export const THREADS_TIMEOUT_MS = 8000;
 /** Calls of the CLI at a time: each one starts a runtime, more of them would load the machine the threads work on. */
@@ -52,10 +54,32 @@ const info = (t) => ({
 });
 
 /**
- * Threads of T3 for the board: `refresh(held)` reads the threads that hold topics (`held`: ids as the topic records keep
- * them) and their projects, true when something changed; `all()` is { id: info } with `held` on the ones a topic names.
+ * The colour of the icon the operator gave a project in T3 (operator 2026-12-07: a brain of the board takes it as its
+ * tint): { project id: colour name of T3 }. The CLI of T3 does not print it, so it is read from the store of T3,
+ * read-only and in this process (~2 ms, no CLI start). null when there is no store or its shape changed: the board
+ * then keeps what it had, and a brain without a colour keeps the tint of its name.
  */
-export function createThreads({ env = process.env, run = runJson, policy = null, cacheFile = null } = {}) {
+export async function projectColors(env = process.env) {
+  const warn = process.emitWarning;
+  try {
+    // node:sqlite says once that it is experimental: no news for the reader of a board command.
+    process.emitWarning = (w, ...a) => (a[0] === 'ExperimentalWarning' ? undefined : warn.call(process, w, ...a));
+    let sqlite;
+    try { sqlite = await import('node:sqlite'); } finally { process.emitWarning = warn; }
+    const db = new sqlite.DatabaseSync(path.join(t3Home(env), 'statev2.sqlite'), { readOnly: true });
+    try {
+      const rows = db.prepare('select project_id, project_icon_json from projection_projects where deleted_at is null and project_icon_json is not null').all();
+      return Object.fromEntries(rows.map((r) => [r.project_id, JSON.parse(r.project_icon_json)?.color]).filter(([, c]) => typeof c === 'string'));
+    } finally { db.close(); }
+  } catch { return null; }
+}
+
+/**
+ * Threads of T3 for the board: `refresh(held)` reads the threads that hold topics (`held`: ids as the topic records keep
+ * them) and their projects, true when something changed; `all()` is { id: info } with `held` on the ones a topic names,
+ * `colors()` is { project id: colour name } of the projects of these threads that have a colour in T3.
+ */
+export function createThreads({ env = process.env, run = runJson, policy = null, cacheFile = null, readColors = projectColors } = {}) {
   const show = t3ShowCommand(policy || loadPolicy(null), env);
   // The list command is the show command with the other subcommand: one policy key names the CLI (DRY).
   const at = show.indexOf('show');
@@ -69,6 +93,8 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   let version = '';
   let busy = false;
   let holders = new Set();
+  let allColors = {};
+  let colors = {};
 
   const refresh = async (held = []) => {
     if (!list || busy) return false;
@@ -104,12 +130,14 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
         // A thread of this project the list no longer names is archived (the list leaves archived threads out).
         for (const [id, t] of threads) if (t.project === project && !seen.has(id)) { if (want.has(id)) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status }); else threads.delete(id); }
       });
-      const body = JSON.stringify([...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })));
+      allColors = (await readColors(env)) || allColors;
+      colors = Object.fromEntries([...projects].sort().filter((p) => allColors[p]).map((p) => [p, allColors[p]]));
+      const body = JSON.stringify([[...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })), colors]);
       const next = crypto.createHash('sha1').update(body).digest('hex').slice(0, 12);
       if (next === version) return false;
       version = next;
       return true;
     } finally { busy = false; }
   };
-  return { enabled: !!list, refresh, version: () => version, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
+  return { enabled: !!list, refresh, version: () => version, colors: () => colors, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
 }
