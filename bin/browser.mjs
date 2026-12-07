@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fail } from '../scripts/util.mjs';
-import { DRIVER, browserDir, findBrowser, installBrowser, loadPuppeteer } from '../scripts/browser.mjs';
+import { DRIVER, browserDir, findBrowser, installBrowser, loadPuppeteer, pageFileName } from '../scripts/browser.mjs';
 
 const USAGE = 'usage: browser.mjs text <url> [<url> ...] [--out <dir>] [--html] [--wait <selector>] | shot <url> <file.png> [--full] [--width <px>] [--height <px>] | run <script.mjs> [args ...] | path | install-browser';
 const [cmd, ...rest] = process.argv.slice(2);
@@ -33,7 +33,6 @@ function parse(argv, valued, flags) {
   return { opts, pos };
 }
 const asUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : fs.existsSync(u) ? pathToFileURL(path.resolve(u)).href : `https://${u}`);
-const fileName = (url, i, ext) => `${String(i + 1).padStart(3, '0')}-${url.replace(/^[a-z]+:\/\//i, '').replace(/[^a-z0-9.-]+/gi, '_').slice(0, 80)}.${ext}`;
 
 async function withBrowser(work) {
   let loaded;
@@ -68,7 +67,7 @@ async function text(argv) {
   urls.forEach((url, i) => {
     const r = results[i];
     if (r.error) { failed += 1; out(`${url} FAILED: ${r.error}`); return; }
-    if (opts.out) { const file = path.join(opts.out, fileName(url, i, opts.html ? 'html' : 'txt')); fs.writeFileSync(file, r.body); out(`${url} -> ${file} (${r.body.length} chars)`); } else out(`${urls.length > 1 ? `## ${url}\n` : ''}${r.body}`);
+    if (opts.out) { const file = path.join(opts.out, pageFileName(url, i, opts.html ? 'html' : 'txt')); fs.writeFileSync(file, r.body); out(`${url} -> ${file} (${r.body.length} chars)`); } else out(`${urls.length > 1 ? `## ${url}\n` : ''}${r.body}`);
   });
   if (failed) { out(`${failed} of ${urls.length} page(s) failed: a page not read is not a page without the content; name it in Failures`); process.exitCode = 1; }
 }

@@ -6,12 +6,23 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { machineCacheDir } from './util.mjs';
 
 /** Pinned: a later version is taken by changing this line, never by a floating range (a driver update is a code change). */
 export const DRIVER = { name: 'puppeteer-core', version: '25.19.0' };
+/**
+ * File of one page in `text --out`: its number in the run and its address. An address longer than the name keeps its
+ * start and a hash of the whole: two long addresses with the same start got one name, and a later run (its numbers start
+ * at 001 again) wrote over the page of an earlier one (report-c5a1a834, 2026-12-07).
+ */
+export function pageFileName(url, i, ext) {
+  const name = url.replace(/^[a-z]+:\/\//i, '').replace(/[^a-z0-9.-]+/gi, '_');
+  const short = name.length > 80 ? `${name.slice(0, 71)}-${crypto.createHash('sha1').update(url).digest('hex').slice(0, 8)}` : name;
+  return `${String(i + 1).padStart(3, '0')}-${short}.${ext}`;
+}
 export const browserDir = (env = process.env, platform = process.platform) => path.join(machineCacheDir(env, platform), 'browser');
 
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
