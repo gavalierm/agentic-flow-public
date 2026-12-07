@@ -1,11 +1,13 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, focus: null, enter: false,
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, trail: [], enter: false, rise: false,
+  /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
+  get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
-let map = null, mapKey = '', shownView = '', brainKey = '', stageSize = '';
+let map = null, mapKey = '', shownView = '', brainKey = '', brainDepth = 0, stageSize = '';
 const main = $('#main'), detail = $('#detail');
 
 /* ---- server ---- */
@@ -74,10 +76,12 @@ function renderMain() {
   $('#tip').hidden = true;
   if (S.view === 'now') {
     // The areas of the brain come in with a move only when the depth changed, not with every new state of the server.
-    if (S.focus && S.focus !== QUEUE && !M.byKey.has(S.focus)) S.focus = null;
-    const key = `${S.domain}|${S.focus}`;
+    // A node that is gone (a closed topic) leaves the path. A move to a smaller depth comes in from the other side.
+    S.trail = S.trail.filter(nodeOf);
+    const key = `${S.domain}|${S.trail.join('>')}`, depth = (S.domain ? 1 : 0) + S.trail.length;
     S.enter = shownView !== 'now' || key !== brainKey;
-    brainKey = key;
+    if (S.enter) S.rise = shownView === 'now' && depth < brainDepth;
+    brainKey = key; brainDepth = depth;
     stageSize = `${main.clientWidth}x${main.clientHeight}`;
   }
   main.innerHTML = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
@@ -113,41 +117,70 @@ function render() {
 }
 
 /* ---- navigation ---- */
-function writeHash() {
+/** The state of the page as the hash of its address. */
+function hashOf() {
   const p = new URLSearchParams();
   p.set('v', S.view);
   if (S.domain) p.set('d', S.domain);
   if (S.lane) p.set('l', S.lane);
-  if (S.focus) p.set('f', S.focus);
+  for (const key of S.trail) p.append('f', key);
   if (S.sel) p.set('s', `${S.sel.type}:${S.sel.key}`);
-  const next = `#${p.toString()}`;
-  if (location.hash !== next) history.replaceState(null, '', next);
+  return `#${p.toString()}`;
+}
+/** The state of the page goes to the address. A dive (`push`) adds a step of the history, so Back of the browser goes up again. */
+function writeHash(push = false) {
+  const next = hashOf();
+  if (location.hash === next) return;
+  if (push) history.pushState({ prev: location.hash }, '', next); else history.replaceState(history.state, '', next);
 }
 function readHash() {
   const p = new URLSearchParams((BOARD.hash || location.hash).replace(/^#/, ''));
   if (VIEWS.some((v) => v.id === p.get('v'))) S.view = p.get('v');
   S.domain = p.get('d') || null;
   S.lane = LANE[p.get('l')] ? p.get('l') : null;
-  S.focus = p.get('f') || null;
+  S.trail = p.getAll('f');
   const s = p.get('s'), i = s ? s.indexOf(':') : -1;
   S.sel = i > 0 ? { type: s.slice(0, i), key: s.slice(i + 1) } : null;
   if (S.sel && S.sel.type === 'rec') loadText(S.sel.key);
 }
-function setView(v) { S.view = v; writeHash(); render(); main.focus({ preventScroll: true }); }
-function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; S.focus = null; writeHash(); render(); }
-/** Open a depth of the brain: a topic (its project comes with it), the queue of the operator, or back up with null. */
-function setFocus(key) {
-  const t = key && key !== QUEUE ? M.byKey.get(key) : null;
-  S.focus = key === QUEUE || t ? key : null;
-  if (t) S.domain = t.domain;
-  if (key === QUEUE) S.domain = null;
-  S.view = 'now'; S.sel = null;
-  writeHash(); render();
+function setView(v) { S.view = v; writeHash(true); render(); main.focus({ preventScroll: true }); }
+function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; S.trail = []; writeHash(!!S.domain); render(); }
+/**
+ * The node at the end of the path sets the page: its project is the project of the page (the queue has none), and a
+ * record shows its text beside its links when the page has room for the two (the detail is not laid over the brain).
+ */
+function trailTop() {
+  const n = S.focus ? nodeOf(S.focus) : null;
+  if (n && n.domain !== undefined) S.domain = n.domain;
+  S.sel = n && n.kind === 'rec' && getComputedStyle(detail).position !== 'absolute' ? { type: 'rec', key: n.r.ref } : null;
+  if (S.sel) loadText(S.sel.key);
 }
-/** One depth up in the brain; false at the top. */
-function brainUp() {
-  if (S.view !== 'now' || (!S.focus && !S.domain)) return false;
-  if (S.focus) setFocus(null); else setDomain(null);
+/**
+ * Dive into a node of the brain (views.js nodeOf): it goes to the end of the path. A node that is on the path cuts the
+ * path back to it. A dive from a list, or to another project, starts a new path (the queue keeps its path: its topics
+ * are of every project). A record opens with its text beside it.
+ */
+function dive(key) {
+  const n = nodeOf(key);
+  if (!n) return;
+  if (S.view !== 'now' || n.kind === 'queue' || (n.domain !== undefined && n.domain !== S.domain && S.trail[0] !== QUEUE)) S.trail = [];
+  const at = S.trail.indexOf(key);
+  S.trail = at >= 0 ? S.trail.slice(0, at + 1) : [...S.trail, key];
+  S.view = 'now';
+  trailTop();
+  writeHash(true); render();
+}
+/** To a depth of the brain with no node: the whole brain (`all`), or the project of the page. */
+function brainTop(all) { if (all) S.domain = null; S.trail = []; S.view = 'now'; S.sel = null; S.scanProj = null; writeHash(); render(); }
+/** One depth up: from a list back to the brain, from a node to the node before it, from a project to the whole brain; false at the top. */
+function goUp() {
+  if (S.view !== 'now') { S.view = 'now'; trailTop(); }
+  else if (S.trail.length) { S.trail = S.trail.slice(0, -1); trailTop(); }
+  else if (S.domain) { S.domain = null; S.scanProj = null; S.sel = null; }
+  else return false;
+  // When the dive made a step of the history, the step up is the step back: Esc and Back of the browser then agree.
+  if (history.state && history.state.prev === hashOf()) history.back(); else writeHash();
+  render();
   return true;
 }
 function select(type, key) {
@@ -194,7 +227,7 @@ function moveCursor(step) {
 function stepDomain(step) {
   const names = [null, ...M.domains.map((d) => d.domain)];
   const next = names[(names.indexOf(S.domain) + step + names.length) % names.length];
-  S.domain = next; S.scanProj = null; S.focus = null; writeHash(); render();
+  S.domain = next; S.scanProj = null; S.trail = []; writeHash(); render();
 }
 
 /* ---- actions ---- */
@@ -204,11 +237,12 @@ const ACTIONS = {
   topic: (d) => select('topic', d.key),
   rec: (d) => select('rec', d.ref),
   close: () => select(null),
-  lane: (d) => { S.lane = d.lane || null; S.view = 'topics'; writeHash(); render(); },
+  lane: (d) => { S.lane = d.lane || null; S.view = 'topics'; writeHash(true); render(); },
   tsort: (d) => { S.tsort = { col: d.col, dir: S.tsort.col === d.col ? -S.tsort.dir : 1 }; renderMain(); },
-  focus: (d) => setFocus(d.key),
-  home: () => { S.domain = null; setFocus(null); },
-  up: () => setFocus(null),
+  focus: (d) => dive(d.key),
+  home: () => brainTop(true),
+  proj: () => brainTop(false),
+  up: () => goUp(),
   know: (d) => { S.ktype = d.type || null; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
@@ -258,7 +292,7 @@ function paletteItems(q) {
   const match = matcher(q), out = [];
   const add = (kind, dot, title, sub, run, text) => { if (!q.trim() || match(text)) out.push({ kind, dot, title, sub, run }); };
   for (const v of VIEWS) add('pohľad', '', v.label, `kláves ${v.key}`, () => setView(v.id), fold(`${v.label} pohlad`));
-  for (const d of M.domains) add('projekt', '', d.domain, `${d.counts.topics} tém`, () => { S.domain = d.domain; writeHash(); render(); }, fold(`${d.domain} projekt ${d.name}`));
+  for (const d of M.domains) add('projekt', '', d.domain, `${d.counts.topics} tém`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} projekt ${d.name}`));
   const topics = q.trim() ? M.topics : queueOf(M, S.domain);
   for (const t of topics) add('téma', `<i class="dot ${t.lane}"></i>`, t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
   if (q.trim()) {
@@ -292,7 +326,7 @@ document.addEventListener('keydown', (ev) => {
     else if (ev.key === 'Enter') { ev.preventDefault(); runPalette(pAt); }
     return;
   }
-  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel) select(null); else brainUp(); return; }
+  if (ev.key === 'Escape') { if (!$('#help').hidden) toggleHelp(false); else if (typing) ev.target.blur(); else if (S.sel && !(S.view === 'now' && S.focus === `r:${S.sel.key}`)) select(null); else goUp(); return; }
   if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || !M) return;
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role="button"], tr[data-act]')) { ev.preventDefault(); ev.target.click(); return; }
   const view = VIEWS.find((v) => v.key === ev.key);
@@ -304,7 +338,7 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'o' || ev.key === 'O') openThread(ev.key === 'O');
   else if (ev.key === ']') stepDomain(1);
   else if (ev.key === '[') stepDomain(-1);
-  else if (ev.key === '0') { S.domain = null; S.focus = null; writeHash(); render(); }
+  else if (ev.key === '0') { S.domain = null; S.trail = []; writeHash(); render(); }
 });
 
 /* ---- start ---- */

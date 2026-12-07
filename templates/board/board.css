@@ -48,9 +48,6 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 .pick.on::after { color: var(--accent); }
 .pick-x { flex: none; width: 24px; height: 24px; border-radius: 50%; font: 16px/1 var(--sans); letter-spacing: 0; color: var(--accent); }
 .pick-x:hover { background: var(--accent-2); }
-.scope { display: inline-flex; align-items: center; gap: 8px; margin-right: 10px; padding: 4px 10px 4px 12px; border: 1px solid var(--accent); border-radius: 999px; font: 600 13px var(--sans); color: var(--accent); background: var(--accent-2); white-space: nowrap; }
-.scope span { font-weight: 400; opacity: .7; }
-.scope:hover span { opacity: 1; }
 .help-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; color: var(--text-3); border: 1px solid rgba(255, 255, 255, .09); }
 .help-btn:hover { color: var(--text); border-color: var(--line-3); }
 .kpis { display: flex; gap: 2px; min-width: 0; }
@@ -76,7 +73,6 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 
 .main { grid-area: main; overflow: auto; padding: 16px 20px; outline: none; min-width: 0; container: main / inline-size; }
 .view-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-.view-head h2 { margin: 0 10px 0 0; font: 600 17px var(--sans); }
 .chip { padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 999px; font-size: 12px; color: var(--text-2); background: rgba(255, 255, 255, .03); white-space: nowrap; }
 .chip:hover { border-color: var(--line-3); color: var(--text); }
 .chip.on { border-color: var(--accent); color: var(--text); background: var(--accent-2); }
@@ -189,6 +185,9 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 .d-head .row1 { display: flex; align-items: center; gap: 7px; }
 .d-head h2 { margin: 8px 0 2px; font: 600 17px/1.3 var(--sans); overflow-wrap: anywhere; }
 .d-head .sub { color: var(--text-2); }
+.d-dive { margin-left: auto; padding: 3px 10px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; color: var(--accent); }
+.d-dive:hover { background: var(--accent-2); }
+.d-dive + .d-close { margin-left: 0; }
 .d-close { margin-left: auto; padding: 3px 10px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 12px; color: var(--text-2); }
 .d-close:hover { border-color: var(--accent); color: var(--text); }
 .d-sec { padding: 14px 18px; border-bottom: 1px solid rgba(255, 255, 255, .04); }
@@ -248,11 +247,21 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 /* The layouts follow the width of the main pane (an open detail or a narrow preview pane narrows it), not of the window. */
 /* brain: areas joined by curved arrows */
 .crumbs { display: flex; align-items: center; gap: 6px; height: 34px; margin-bottom: 12px; min-width: 0; }
-.crumbs > i { font-style: normal; color: var(--text-3); }
+.path { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.path > .crumb.on { min-width: 9ch; }
+.path > button.crumb { flex: none; max-width: 22ch; }
+.crumbs .kpis { flex: none; }
+.path > i { font-style: normal; color: var(--text-3); }
+.crumb-up { flex: none; width: 30px; height: 30px; margin-right: 4px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 50%; color: var(--text-2); }
+.crumb-up:hover { border-color: var(--accent); color: var(--text); }
+
+.crumb.gap { padding: 5px 2px; color: var(--text-3); }
+.view-head .path { margin-right: 10px; }
+.view-head .crumb.on { font-size: 17px; }
 .crumb { padding: 5px 12px; border-radius: 999px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
-.crumbs > .crumb:first-child { flex: none; }
 button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--text); }
 .crumb.on, button.crumb:disabled { color: var(--text); font-weight: 600; cursor: default; }
+.crumb.scope, .crumb.scope.on { color: var(--accent); }
 .crumbs .hint { margin-left: 10px; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 .brain { position: relative; width: 100%; }
 .blinks { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
@@ -290,6 +299,8 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
   background: radial-gradient(circle at 34% 26%, #22364a, #0a131b 74%); border: 2px solid color-mix(in srgb, var(--c) 78%, transparent);
   box-shadow: 0 0 0 10px color-mix(in srgb, var(--c) 6%, transparent), 0 0 70px color-mix(in srgb, var(--c) 30%, transparent); transition: scale .18s; }
 .tcore.flat { border-radius: 22px; }
+.tcore.flat b { -webkit-line-clamp: 1; }
+.tcore.flat span { -webkit-line-clamp: 1; }
 .tcore b { font: 600 16px/1.25 var(--sans); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .tcore span { font-size: 12px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .leaf { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 15px; text-align: left; color: var(--text); background: rgba(16, 26, 38, .8); border: 1px solid rgba(255, 255, 255, .06); transition: translate .15s, border-color .15s, background .15s; }
@@ -304,16 +315,23 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .bhead span { color: var(--text-3); letter-spacing: 0; text-transform: none; }
 .brain.enter .area, .brain.enter .core, .brain.enter .tcore, .brain.enter .leaf, .brain.enter .sat, .brain.enter .bhead, .brain.enter .bhub { animation: pop .5s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(min(var(--i, 0), 14) * 24ms); }
 @keyframes pop { from { opacity: 0; scale: .6; } }
+/* A dive comes in from the small (the page goes into the node), a rise from the large (the page goes back out). */
+.brain.enter { animation: dive .42s cubic-bezier(.2, .8, .3, 1); }
+.brain.enter.rise { animation-name: rise; }
+@keyframes dive { from { opacity: 0; scale: .9; } }
+@keyframes rise { from { opacity: 0; scale: 1.1; } }
 .brain.enter .bl { stroke-dasharray: 1; animation: draw .7s ease-out backwards; animation-delay: calc(min(var(--i, 0), 14) * 18ms); }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .brain.enter .bh, .brain.enter .bf { animation-delay: .5s; }
 .brain.enter .bh { animation: fade .4s .55s backwards; }
 @keyframes fade { from { opacity: 0; } }
 
+@container main (max-width: 1000px) { .crumbs .hint, .crumbs .kpi span { display: none; } }
 @container main (max-width: 720px) {
   .split, .scan-grid { grid-template-columns: minmax(0, 1fr); }
   .hide-s { display: none; }
-  .crumbs .hint, .crumbs .kpi span { display: none; }
+  /* A narrow page keeps the end of the path, the node of the page: the arrow goes up. */
+  .path > :not(.crumb-up):not(:last-child) { display: none; }
 }
 @media (max-width: 1240px) {
   .detail { position: absolute; top: 56px; right: 0; bottom: 0; z-index: 20; width: min(470px, 100%); box-shadow: -20px 0 50px rgba(0, 0, 0, .55); }
