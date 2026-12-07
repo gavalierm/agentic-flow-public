@@ -123,9 +123,32 @@ function select(type, key) {
   writeHash();
   renderMain(); renderSide();
 }
-function openThread() {
+/** How long the app of T3 has to take the focus before the page offers the web address. */
+const APP_WAIT_MS = 2000;
+/**
+ * Open a thread of T3: in its app by `app` (the page stays, no tab opens), on the web by `web` when asked or when the
+ * thread has no app address. A device with no app for the scheme does nothing with it and the page keeps the focus:
+ * then the page offers the web address.
+ */
+function goThread(app, web, onWeb) {
+  if (!web) return;
+  if (onWeb || !app || app === web) { window.open(web, '_blank', 'noopener'); return; }
+  let left = false;
+  const mark = () => { left = true; };
+  window.addEventListener('blur', mark, { once: true });
+  setTimeout(() => {
+    window.removeEventListener('blur', mark);
+    if (left || document.hidden) return;
+    const el = $('#err');
+    el.className = 'err info';
+    el.innerHTML = `Aplikácia T3 Code sa neotvorila. <a href="${esc(web)}" target="_blank" rel="noopener noreferrer">Otvoriť vlákno v prehliadači →</a>`;
+    el.hidden = false;
+  }, APP_WAIT_MS);
+  location.href = app;
+}
+function openThread(onWeb) {
   const t = S.sel && S.sel.type === 'topic' ? M.byKey.get(S.sel.key) : null;
-  if (t && t.thread && t.thread.link) window.open(t.thread.link, '_blank', 'noopener');
+  if (t && t.thread) goThread(t.thread.app, t.thread.link, onWeb);
 }
 function moveCursor(step) {
   const items = $$('[data-nav]', main);
@@ -161,6 +184,8 @@ const ACTIONS = {
   palette: () => openPalette(),
 };
 document.addEventListener('click', (ev) => {
+  const go = ev.target.closest('a.go[data-web]');
+  if (go) { ev.preventDefault(); goThread(go.getAttribute('href'), go.dataset.web, ev.shiftKey); return; }
   if (ev.target.closest('a[href]')) return;
   const el = ev.target.closest('[data-act]');
   if (el && ACTIONS[el.dataset.act]) { ev.preventDefault(); ACTIONS[el.dataset.act](el.dataset); return; }
@@ -238,14 +263,14 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === '?') toggleHelp($('#help').hidden);
   else if (ev.key === 'j' || ev.key === 'ArrowDown') { ev.preventDefault(); moveCursor(1); }
   else if (ev.key === 'k' || ev.key === 'ArrowUp') { ev.preventDefault(); moveCursor(-1); }
-  else if (ev.key === 'o') openThread();
+  else if (ev.key === 'o' || ev.key === 'O') openThread(ev.key === 'O');
   else if (ev.key === ']') stepDomain(1);
   else if (ev.key === '[') stepDomain(-1);
   else if (ev.key === '0') { S.domain = null; writeHash(); render(); }
 });
 
 /* ---- start ---- */
-window.addEventListener('error', (ev) => { const el = $('#err'); el.textContent = `Chyba stránky: ${ev.message} (${String(ev.filename || '').split('/').pop()}:${ev.lineno})`; el.hidden = false; });
+window.addEventListener('error', (ev) => { const el = $('#err'); el.className = 'err'; el.textContent = `Chyba stránky: ${ev.message} (${String(ev.filename || '').split('/').pop()}:${ev.lineno})`; el.hidden = false; });
 window.addEventListener('hashchange', () => { readHash(); render(); });
 document.addEventListener('visibilitychange', () => {
   clearTimeout(hiddenTimer);

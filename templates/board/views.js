@@ -19,7 +19,8 @@ const SCAN_CLASSES = [
 const selIs = (type, key) => S.sel && S.sel.type === type && S.sel.key === key;
 const projTag = (domain) => (domain && !S.domain ? `<span class="tag proj-tag">${esc(domain)}</span>` : '');
 const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}${th.settled ? ' · vybavené' : ''}${th.snoozed ? ' · odložené' : ''}${th.archived ? ' · archivované' : ''}` : '');
-const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" href="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="Otvoriť vlákno v T3 Code (o)">${label}</a>` : '');
+// A thread opens in the app of T3 (`app`, no tab of the browser); with Shift, or with no such address, on the web (app.js goThread).
+const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
 
 function renderKpis() {
   const T = inDomain(M.topics, S.domain);
@@ -317,7 +318,8 @@ const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
   <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>hľadať a skočiť na tému, záznam, projekt alebo pohľad</dd>
   <dt><kbd>j</kbd> <kbd>k</kbd> <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>ďalšia a predošlá položka zoznamu</dd>
   <dt><kbd>Enter</kbd></dt><dd>otvoriť detail položky</dd>
-  <dt><kbd>o</kbd></dt><dd>otvoriť vlákno vybranej témy v T3 Code</dd>
+  <dt><kbd>o</kbd></dt><dd>otvoriť vlákno vybranej témy v aplikácii T3 Code</dd>
+  <dt><kbd>O</kbd></dt><dd>otvoriť vlákno v prehliadači (aj Shift a klik)</dd>
   <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>predošlý a ďalší projekt; <kbd>0</kbd> všetky projekty</dd>
   <dt><kbd>Esc</kbd></dt><dd>zavrieť detail alebo okno</dd>
   <dt><kbd>?</kbd></dt><dd>tento prehľad</dd></dl></div>`;

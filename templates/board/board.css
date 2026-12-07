@@ -264,6 +264,7 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 .tip b { display: block; } .tip span { color: var(--text-2); }
 .err { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50; padding: 8px 10px; background: #2a0d0f; border: 1px solid var(--stuck); border-radius: 3px; font: 12px var(--mono); white-space: pre-wrap; }
 .err[hidden] { display: none; }
+.err.info { background: var(--accent-2); border-color: var(--accent); font-family: inherit; }
 
 /* The layouts follow the width of the main pane (an open detail or a narrow preview pane narrows it), not of the window. */
 @container main (max-width: 1080px) { .now { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "queue radar" "queue side" "pulse pulse"; grid-template-rows: auto 1fr auto; } }

@@ -35,8 +35,18 @@ async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => { while (queue.length) await fn(queue.shift()); }));
 }
 
+/**
+ * The address that opens the thread in the app of T3 with no page of the browser between (operator 2026-12-07: the web
+ * address `https://<host>/threads/<environment>/<thread>` opens a tab, hands the thread to the app and the tab stays).
+ * The app takes the same path under its own scheme; a link of another shape has no such address (null).
+ */
+export const appLink = (link) => {
+  const m = /^https:\/\/[^/?#]+\/threads\/([\w.-]+)\/([\w.:%-]+)\/?$/.exec(String(link || ''));
+  return m ? `t3code://threads/${m[1]}/${m[2]}` : null;
+};
+
 const info = (t) => ({
-  id: String(t.threadId), project: t.projectId || null, title: typeof t.title === 'string' ? t.title : '', link: typeof t.link === 'string' ? t.link : null,
+  id: String(t.threadId), project: t.projectId || null, title: typeof t.title === 'string' ? t.title : '', link: typeof t.link === 'string' ? t.link : null, app: appLink(t.link),
   status: t.status || null, settled: t.settled === true, settledAt: t.settledAt || null, snoozed: t.snoozed === true, snoozedUntil: t.snoozedUntil || null,
   archived: t.archived === true, model: t.model || null, updated: t.updatedAt || null, created: t.createdAt || null, parent: t.parentThreadId || null,
 });
