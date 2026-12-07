@@ -65,13 +65,14 @@ import { writeHandover, HANDOVER_FIELDS } from '../scripts/handover-write.mjs';
 import { removeNames } from '../scripts/logs.mjs';
 import { readTopic, heldTopics } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, hasData, layoutRefusal, topicHome, topicWorkLabel } from '../scripts/layout.mjs';
-import { hasTypeTriage, targetRepoDir, mainTargetRepo, contentWrite, contentWhere } from '../scripts/target.mjs';
+import { hasTypeTriage, targetRepoDir, mainTargetRepo, targetRepos, targetProtected, contentWrite, contentWhere } from '../scripts/target.mjs';
 import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, resultAddOp, recordBigFileOp } from '../scripts/materialy.mjs';
 import { hasDataIndex, sourcesFileRel, sourcesWith } from '../scripts/data-index.mjs';
 import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName, PART_GUIDE } from '../scripts/skills-sync.mjs';
 import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
 import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
+import { originUrl } from '../scripts/own-clone.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine } from '../scripts/skill-decisions.mjs';
@@ -224,6 +225,28 @@ function repoTarget(ctx) {
 }
 
 /**
+ * Repo a NEW decision or project record goes into when the command names no store (operator 2026-12-07: the brain of
+ * a domain held 29 decisions and its repo one, because --repo was a thing to remember): the one repo the held topic
+ * works in, else the repo of the session. `--brain "<why>"` sends the record to the brain of the domain. Null (brain)
+ * where the repo cannot hold it or is not the only subject: a session in the brain, a topic that works in several repos,
+ * a repo public on GitHub (its knowledge would be pushed publicly), a repo without origin (save pushes, spec 4.1) and a
+ * protected target branch (the record would wait on topic/<topic>--obsah for a human, unseen by the other threads).
+ * A record that exists stays in its store, and a decision that replaces brain decisions is saved beside them.
+ */
+function projectRepo(ctx) {
+  if (args.repo !== undefined || args.brain !== undefined || !ctx.domain) return null;
+  const held = heldTopics(ctx.brainDir, ctx.thread).find((t) => t.kind !== 'main');
+  const own = held ? targetRepos(ctx, held) : null;
+  if (own?.from === 'topic' && own.list.length > 1) return null;
+  const name = own?.from === 'topic' ? own.list[0] : sessionRepo(ctx);
+  const repo = name && domainRepos(ctx.domain, ctx.brainDir).find((r) => r.name === name);
+  if (!repo || repoPublic(repo.dir) || targetProtected(repo.dir) || !originUrl(repo.dir)) return null;
+  return name;
+}
+/** The line a save into the default repo prints: where the record went and when the brain is its place. */
+const projectRepoNote = (repo) => `store: repo ${repo} (the project this thread works on; knowledge that other projects of the domain need to act on, or about people or the environment: --brain "<why>")`;
+
+/**
  * Brain is for knowledge of the persona, the operator, people, the environment and of several repos; one repo's own
  * knowledge goes into that repo. Code checks only what it can decide: a `project-<repo>` key is refused in brain, a
  * record whose references all point into one repo gets a note (the agent decides). `--brain "<why>"` keeps it in brain.
@@ -281,10 +304,15 @@ function saveMemory(ctx) {
   if (args.content === undefined && !linksOnly) fail('--content required');
   const key = makeKey(type, name);
   if (args.origin !== undefined && !['operator', 'derived', 'observed'].includes(args.origin)) fail('origin must be operator | derived | observed (P-009)');
-  const repo = repoTarget(ctx);
-  if (!repo) brainGuard(ctx, key, [...asList(args['relates-to']), ...asList(args.sources)]);
   const matches = find(ctx.brainDir, key, ctx.domain).filter((m) => m.kind === 'memory');
   const byAlias = matches.length ? matches : find(ctx.brainDir, name, ctx.domain).filter((m) => m.kind === 'memory' && m.key.startsWith(type + '-'));
+  // A new record of a project goes into the repo of that project (projectRepo); service, tool and environment records
+  // are shared by the projects of a domain and stay in brain.
+  const byDefault = !byAlias.length && type === 'project' ? projectRepo(ctx) : null;
+  // A record that exists is rewritten where it is: no store option is needed for it.
+  const repo = repoTarget(ctx) || byDefault || (args.brain === undefined && byAlias[0]?.repo) || null;
+  if (byDefault) out(projectRepoNote(byDefault));
+  if (!repo) brainGuard(ctx, key, [...asList(args['relates-to']), ...asList(args.sources)]);
   const elsewhere = otherHome(ctx, byAlias, repo);
   if (elsewhere) fail(`${elsewhere.key} already exists in ${elsewhere.repo ? `repo ${elsewhere.repo}${elsewhere.topic ? ` (topic ${elsewhere.topic})` : ''}` : 'brain'}: ${elsewhere.path}; one record per key (P-031): ${elsewhere.repo ? `save it with --repo ${elsewhere.repo}` : repo ? `move it: save.mjs move ${elsewhere.path} --repo ${repo}` : ''}`);
   const target = targetStore(ctx, repo);
@@ -557,7 +585,12 @@ function saveDecision(ctx) {
   const relates = asList(args['relates-to']);
   if (!relates.length) fail('decision needs --relates-to (P-008, P-031)');
   if (!args.what || !args.reason) fail('decision needs --what and --reason (P-008)');
-  const repo = repoTarget(ctx);
+  // A new decision goes into the repo of the project (projectRepo); one that replaces decisions is saved where they are:
+  // `<repo>/D-0001` in that repo, a bare D-0001 in brain.
+  const own = projectRepo(ctx);
+  const byDefault = own && asList(args.supersedes).every((v) => String(v).startsWith(`${own}/`)) ? own : null;
+  const repo = repoTarget(ctx) || byDefault;
+  if (byDefault) out(projectRepoNote(byDefault));
   const refs = checkDecisionRefs(ctx, targetStore(ctx, repo), [title, args.what, args.alternatives, args.reason, ...relates, args.supersedes].map((v) => (typeof v === 'string' ? v : '')));
   if (refs) fail(refs);
   const badLinks = checkLinks(ctx, targetStore(ctx, repo), relates);

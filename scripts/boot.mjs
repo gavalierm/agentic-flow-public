@@ -390,7 +390,7 @@ export function dataMapLines(ctx) {
     // The helper folder is named here, where an agent reads the path (it was named only by the line of a folder over the
     // size limit); `work-dir.mjs --helper` gives it for the topic the thread holds then. Topic main is not emptied.
     `- pracovné súbory (mimo gitu, ${same || inBrain ? 'v brainu' : 'v repe projektu'}): ${toPosix(workDir(ctx))}/${hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? '' : `; jednorazový skript a výstup jedného kroku do ${HELPER_DIR}/ v priečinku témy (\`work-dir.mjs --helper\`; koniec ťahu ho zmaže, v téme main nie)`}`,
-    `- rozhodnutia: ${brain ? at('brain', brain, 'decisions') : 'bez brainu'}${brain && !same && hasData(proj, 'outputs') ? `, rozhodnutie jedného repa (--repo) ${at(P, proj, 'decisions')}` : ''}`,
+    `- rozhodnutia: ${brain ? at('brain', brain, 'decisions') : 'bez brainu'}${brain && !same && hasData(proj, 'outputs') ? `; rozhodnutie iba tohto projektu ide do ${at(P, proj, 'decisions')} (predvolené pri práci v jednom repe), spoločné pre projekty domény do brainu (--brain "<dôvod>")` : ''}`,
     `- výstupy: ${outputs}`,
     `- fakt o subjekte (pamäť agenta): ${brain ? at('brain', brain, 'memory') : 'bez brainu'}`,
     // Layout 1 has no INDEX.md: the block does not name it there.

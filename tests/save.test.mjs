@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
-import { domain2 } from './layout-2-helpers.mjs';
+import { domain2, domain3 } from './layout-2-helpers.mjs';
 import { parseFrontmatter, serializeFrontmatter } from '../scripts/frontmatter.mjs';
 
 test('memory: fixed format with key/origin; same subject overwrites; similar key refused unless --new', () => {
@@ -225,6 +225,44 @@ test('memory --repo: written in the own clone and pushed to the origin of the re
     assert.deepEqual(decisions(), ['vystupy/rozhodnutia/d-0003-three.md']);
     assert.match(fx.git(origin, 'log', '-1', '--format=%s', 'main'), /supersede decision D-0002 by D-0003; replaced decisions removed: D-0002$/);
     assert.equal(fx.git(fx.srv, 'status', '--porcelain'), '');
+  } finally { fx.cleanup(); }
+});
+
+// Operator 2026-12-07: a new decision or project record of a thread that works in one repo goes into that repo without
+// --repo (the brain of a domain held 29 decisions and its repo one); --brain "<why>" sends it to the brain.
+test('default store: a new decision and project record go into the repo of the session; --brain, a shared type and a protected repo keep the brain', () => {
+  const fx = domain3({ web: false });
+  try {
+    const files = () => fx.onOrigin(fx.projectOrigin, 'main');
+    let r = fx.run('save.mjs', ['memory', 'project', 'shop', '--content', 'The shop sells knives.']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /^store: repo project \(.*--brain "<why>"\)$/m);
+    assert.ok(files().includes('.brain/memory/project-shop.md'), r.out);
+    // A record that exists is rewritten where it is.
+    r = fx.run('save.mjs', ['memory', 'project', 'shop', '--content', 'The shop sells knives and axes.']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(fx.showOrigin(fx.projectOrigin, 'main:.brain/memory/project-shop.md'), /knives and axes/);
+    // A service is shared by the projects of a domain: brain.
+    r = fx.run('save.mjs', ['memory', 'service', 'api', '--content', 'Api of the supplier.']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(fs.existsSync(path.join(fx.brain, 'memory', 'service-api.md')), r.out);
+    const dec = (title, extra = []) => fx.run('save.mjs', ['decision', title, '--what', title, '--reason', 'r', '--relates-to', 'service-api', ...extra]);
+    r = dec('Own');
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /^decision project\/D-0001:/m);
+    r = dec('Shared', ['--brain', 'every project of the domain acts on it']);
+    assert.equal(r.status, 0, r.out);
+    const brainDecisions = () => fs.readdirSync(path.join(fx.brain, 'decisions')).filter((f) => /^d-\d+/.test(f));
+    assert.deepEqual(brainDecisions(), ['d-0001-shared.md']);
+    // A decision that replaces a brain decision is saved beside it.
+    r = dec('Shared again', ['--supersedes', 'D-0001']);
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(brainDecisions(), ['d-0002-shared-again.md']);
+    // Protected target branch: the record would wait for a human on topic/<t>--obsah, so brain stays the default.
+    fs.writeFileSync(path.join(fx.project, '.workflow.json'), JSON.stringify({ brain: '../brain', target_protected: true }) + '\n');
+    r = fx.run('save.mjs', ['memory', 'project', 'other', '--content', 'Another fact.', '--new']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(fs.existsSync(path.join(fx.brain, 'memory', 'project-other.md')), r.out);
   } finally { fx.cleanup(); }
 });
 

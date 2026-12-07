@@ -298,8 +298,10 @@ export function gitRetry(args, opts = {}, attempts = 6) {
   return res;
 }
 
-// Remote failures that pass on a later try (flaky ssh auth or network): retried with a short wait.
-const TRANSIENT_REMOTE = /Permission denied \(publickey\)|Could not read from remote|Connection (reset|closed|refused|timed out)|kex_exchange_identification|ssh_exchange_identification|Could not resolve host|Operation timed out|early EOF|remote end hung up/i;
+// Remote failures that pass on a later try: flaky ssh auth or network, and "cannot lock ref … is at A but expected B",
+// where another git of the machine moved the same remote ref during this fetch (two threads at once; done --topic left the
+// topic open on it, report-21a57cfb, 2026-12-07). Retried with a short wait.
+const TRANSIENT_REMOTE = /cannot lock ref|Permission denied \(publickey\)|Could not read from remote|Connection (reset|closed|refused|timed out)|kex_exchange_identification|ssh_exchange_identification|Could not resolve host|Operation timed out|early EOF|remote end hung up/i;
 
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
