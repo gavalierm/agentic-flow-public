@@ -8,14 +8,23 @@
 //   - a work file the handover cites (the manager named it as part of the state of the work),
 //   - an older result of the same name as one work file of the topic (saved before results were bound).
 // done --topic syncs before its triage and refuses while a handover cites a folder of the work files that would end.
+//
+// Where a result lies (operator 2026-12-08: "index tém môže ostať v hlavnom braine, bavíme sa o dátach"; one brain of
+// several projects held 76 MB of results of 54 topics, and a change by hand in the results of one topic stopped the sync
+// of all): the data of a topic belongs to the repo of its project (resultsRepo, scripts/target.mjs), in topics/<id>/ on
+// its target branch, written through the own clone of the workflow. The brain keeps the index: the topic record with the
+// bindings, the lock, the handover. A topic without such a repo keeps its results in topics/<id>/ of the brain as before.
+// resultsHome is the one place that answers "where are the results of topic X"; every reader and writer goes through it.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { dataPath, dataRel, layoutOf, hasScratch } from './layout.mjs';
 import { fieldsOp, readTopicRecord, oneTopicFile, HELPER_DIR } from './topic-files.mjs';
 import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
 import { toPosix, git } from './util.mjs';
+import { resultsRepo, contentWrite } from './target.mjs';
 
 export const RESULTS_FIELD = 'results';
 const SKIP = new Set(['node_modules', '.git', '.cache', '__pycache__', '.venv']);
@@ -23,7 +32,106 @@ const WALK_BUDGET = 20000;
 const sha = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 const readBuf = (abs) => { try { return fs.readFileSync(abs); } catch { return null; } };
 const statOf = (abs) => { try { return fs.statSync(abs); } catch { return null; } };
-const newer = (a, b) => (statOf(a)?.mtimeMs ?? 0) > (statOf(b)?.mtimeMs ?? 0);
+
+/** The id git gives a content (`git ls-tree`): a result in a repo is compared without a checkout of it. */
+const blobSha = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+
+/** Files of a topic folder of the brain that are no part of the topic itself (record, handover, work files): posix, sorted. */
+function topicData(brainDir, id) {
+  const L = layoutOf(brainDir);
+  const skip = new Set([L.topicFile, L.handover, L.holderFile, L.topicTmp].filter(Boolean));
+  const found = [];
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!rel && skip.has(e.name)) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(dir, e.name), r);
+      else if (e.isFile()) found.push(r);
+    }
+  };
+  walk(dataPath(brainDir, 'topics', id), '');
+  return found.sort();
+}
+
+/** The results of a topic in topics/<id>/ of the brain (a topic without a project repo, and every brain before 2026-12-08). */
+function brainStore(brainDir, id) {
+  const abs = (n) => dataPath(brainDir, 'topics', id, ...n.split('/'));
+  return {
+    repo: null,
+    rel: (n) => dataRel(brainDir, 'topics', id, n),
+    label: (n = '') => `${dataRel(brainDir, 'topics', id)}/${n}`,
+    files: () => topicData(brainDir, id),
+    has: (n) => !!statOf(abs(n))?.isFile(),
+    read: (n) => readBuf(abs(n)),
+    same(n, buf) { const cur = readBuf(abs(n)); return !!cur && sha(cur) === sha(buf); },
+    time: (n) => statOf(abs(n))?.mtimeMs ?? 0,
+    left: () => [],
+  };
+}
+
+/**
+ * The results of a topic in topics/<id>/ of its project repo, read from the objects of git (origin/<target branch> as the
+ * main checkout knows it): no checkout has to be clean or on that branch.
+ * `left`: the results still in the topic folder of the brain (saved before 2026-12-08, or by a machine on an older
+ * workflow), tracked there; they read as results until the sync has moved them. Null when the repo has no such branch.
+ */
+function repoStore(brainDir, id, repo) {
+  // origin/<branch> as the main checkout knows it: every write of the own clone moves it (fastForwardCheckout), and so do
+  // the fetch of a session start (target.mjs refreshResults) and a pull of the operator, which the own clone never sees.
+  const cwd = repo.dir;
+  const ref = `refs/remotes/origin/${repo.branch}`;
+  const base = `${dataRel(repo.dir, 'topics')}/${id}`;
+  const ls = git(['ls-tree', '-r', ref, '--', `${base}/`], { cwd });
+  if (!ls.ok && !git(['rev-parse', '--verify', '--quiet', ref], { cwd }).ok) return null;
+  const tree = new Map(ls.stdout.split('\n').filter(Boolean).map((line) => { const [meta, rel] = line.split('\t'); return [rel.slice(base.length + 1), meta.split(' ')[2]]; }));
+  const brain = brainStore(brainDir, id);
+  let left = null;
+  // Only a tracked file moves: it passed the checks of a commit already. A file somebody put into the topic folder by
+  // hand stays there as before (the triage of done lists it).
+  const leftNow = () => {
+    if (left) return left;
+    const found = brain.files();
+    const tracked = found.length ? new Set(git(['ls-files', '--', dataRel(brainDir, 'topics', id)], { cwd: brainDir }).stdout.split('\n').filter(Boolean)) : null;
+    left = found.filter((n) => tracked.has(brain.rel(n)));
+    return left;
+  };
+  const inBrain = (n) => !tree.has(n) && brain.has(n);
+  return {
+    repo,
+    rel: (n) => `${base}/${n}`,
+    label: (n = '') => `${repo.name}/${base}/${n}`,
+    files: () => [...new Set([...tree.keys(), ...brain.files()])].sort(),
+    has: (n) => tree.has(n) || inBrain(n),
+    read(n) {
+      if (!tree.has(n)) return inBrain(n) ? brain.read(n) : null;
+      const r = spawnSync('git', ['cat-file', 'blob', tree.get(n)], { cwd, maxBuffer: 1024 * 1024 * 1024 });
+      return r.status === 0 ? r.stdout : null;
+    },
+    same: (n, buf) => (tree.has(n) ? tree.get(n) === blobSha(buf) : inBrain(n) && brain.same(n, buf)),
+    // git keeps whole seconds: the start of that second, so a source changed in the second of the commit counts as newer
+    // (the other way a result stayed old for good when its source changed right after the save).
+    time(n) {
+      if (!tree.has(n)) return inBrain(n) ? brain.time(n) : 0;
+      const log = git(['log', '-1', '--format=%ct', ref, '--', `${base}/${n}`], { cwd });
+      return log.ok ? Number(log.stdout) * 1000 || 0 : 0;
+    },
+    left: leftNow,
+    inRepo: (n) => tree.has(n),
+    brain,
+  };
+}
+
+/**
+ * Where the results of topic `id` lie: the store of its project repo, or of the brain (no ctx, no project repo of the
+ * topic on this machine, a repo the workflow does not write its content into). Read and write only through the store.
+ */
+export function resultsHome(ctx, id, brainDir = ctx?.brainDir) {
+  const topic = ctx && brainDir && id ? readTopicRecord(brainDir, id) : null;
+  const repo = topic ? resultsRepo(ctx, { ...topic, id }) : null;
+  return (repo && repoStore(brainDir, id, repo)) || brainStore(brainDir, id);
+}
 
 /** Bound results exist in a brain with topic folders and one topic file (data 2.0 and 2.1); not in data 1 (scratch/). */
 export const resultsActive = (brainDir) => !!brainDir && !hasScratch(brainDir) && oneTopicFile(brainDir) && fs.existsSync(dataPath(brainDir, 'topics'));
@@ -157,11 +265,15 @@ export function countFiles(dir) {
 /**
  * One sync of the results of topic `id` (P-078): ops for changed or new results and the bindings field, and what happened.
  * `extra`: [{ abs, via, url }] to bind now (a publish, a preview, save.mjs result); `onlyExtra`: sync only those (done --topic
- * of another topic saves its own files into this one, nothing else of this topic: a project 2026-11-18). Returns
- * { ops, saved: [{ name, via, from }], skipped: [{ from, reason }], dirs: [abs] }.
+ * of another topic saves its own files into this one, nothing else of this topic: a project 2026-11-18). `ctx`: the
+ * session, which names the project repo of the topic (resultsHome); without it the results are those of the brain.
+ * Returns { ops, repo, saved: [{ name, via, from }], skipped: [{ from, reason }], dirs: [abs], byHand, moved }: `ops` are
+ * the ops of the brain (the bindings; a result of a topic without a project repo), `repo` is null or { name, dir, branch,
+ * ops } with the results that go into the project repo. Write them with writeRepoResults or startRepoResults first, the
+ * brain ops after (the data before the record that names it); hasWrites says whether there is anything to write.
  */
-export function syncResults(brainDir, id, { policy = {}, extra = [], handover = null, onlyExtra = false, now = Date.now() } = {}) {
-  const empty = { ops: [], saved: [], skipped: [], dirs: [] };
+export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [], handover = null, onlyExtra = false, now = Date.now() } = {}) {
+  const empty = { ops: [], repo: null, saved: [], skipped: [], dirs: [] };
   if (!resultsActive(brainDir) || !id || !readTopicRecord(brainDir, id)) return empty;
   const L = layoutOf(brainDir);
   const topicDir = dataPath(brainDir, 'topics', id);
@@ -170,11 +282,15 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
   const before = readBindings(brainDir, id);
   const bindings = { ...before };
   const ops = [];
+  const store = resultsHome(ctx, id, brainDir);
+  const repoOps = [];
+  // The ops of the results: of the project repo, or of the brain.
+  const data = store.repo ? repoOps : ops;
+  const done = (rest = {}) => ({ ops, repo: store.repo ? { ...store.repo, ops: repoOps } : null, saved, skipped, ...rest });
   const saved = [];
   const skipped = [];
   const at = new Date(now).toISOString();
-  const resultPath = (name) => path.join(topicDir, name);
-  const savedNames = () => (fs.existsSync(topicDir) ? fs.readdirSync(topicDir, { withFileTypes: true }).filter((e) => e.isFile() && !reserved.has(e.name)).map((e) => e.name) : []);
+  const savedNames = () => store.files().filter((n) => !n.includes('/') && !reserved.has(n));
   const byFrom = () => new Map(Object.entries(bindings).filter(([, b]) => b?.from).map(([n, b]) => [b.from, n]));
 
   // A free name for a new source: the bound one, its own name, an unbound older result of that name (its saved copy),
@@ -186,7 +302,7 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
     if (!wanted) {
       const src = readBuf(abs);
       const h = src && sha(src);
-      const twin = h && savedNames().find((n) => !bindings[n]?.from && sha(readBuf(resultPath(n)) || Buffer.alloc(0)) === h);
+      const twin = h && savedNames().find((n) => !bindings[n]?.from && store.same(n, src));
       if (twin) return twin;
     }
     // P-049: a result is a name the workflow gives (SKILL-navrh.md of a work file refused the commit of a whole close).
@@ -210,12 +326,12 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
     const src = readBuf(path.join(brainDir, ...b.from.split('/')));
     if (!src) return;
     if (src.length > max) { skipped.push({ from: b.from, reason: `${(src.length / 1048576).toFixed(0)} MB over the limit ${max / 1048576} MB` }); return; }
-    const cur = readBuf(resultPath(n));
-    if (cur && sha(cur) === sha(src)) return;
+    const cur = store.has(n);
+    if (cur && store.same(n, src)) return;
     // A result written after its source changed last (a pull of another machine's save, a manual save) is not overwritten
     // by an older work file; the source wins once it changes again.
-    if (cur && !newer(path.join(brainDir, ...b.from.split('/')), resultPath(n))) return;
-    ops.push({ path: dataRel(brainDir, 'topics', id, n), content: src });
+    if (cur && !((statOf(path.join(brainDir, ...b.from.split('/')))?.mtimeMs ?? 0) > store.time(n))) return;
+    data.push({ path: store.rel(n), content: src });
     saved.push({ name: n, via: b.via, from: b.from, fresh: !cur });
   };
 
@@ -236,7 +352,7 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
   if (only) {
     for (const [n, b] of Object.entries(bindings)) if (b?.from && only.has(b.from)) copy(n, b);
     if (JSON.stringify(bindings) !== JSON.stringify(before)) ops.push(fieldsOp(brainDir, id, { [RESULTS_FIELD]: bindings }));
-    return { ops, saved, skipped, dirs: [] };
+    return done({ dirs: [] });
   }
   // Pages published from the work files of this topic, or by its thread from elsewhere in the work files.
   for (const a of readArtifacts(brainDir)) {
@@ -260,7 +376,7 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
       const hits = names.get(n) || [];
       // Only a newer work file is the source of the older result (a work file older than the result is an earlier draft:
       // audit-skillu-nahodenie, the saved v1-v3 are newer than the draft left in tmp/); checked again in the next turn.
-      if (hits.length === 1) { if (newer(hits[0], resultPath(n)) && !byFrom().has(tmpOwner(brainDir, hits[0])?.from)) bind(hits[0], 'inferred', { name: n }); }
+      if (hits.length === 1) { if ((statOf(hits[0])?.mtimeMs ?? 0) > store.time(n) && !byFrom().has(tmpOwner(brainDir, hits[0])?.from)) bind(hits[0], 'inferred', { name: n }); }
       else bindings[n] = { from: null, via: hits.length ? 'ambiguous' : 'none', at };
     }
   }
@@ -271,18 +387,123 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
   // of the machine, and no other thread could settle it (report-dd808277, 2026-12-08). The history of git keeps the
   // state before. The topic file and the handover have their own writers and are not touched.
   const byHand = [];
+  const moved = [];
   const topicRel = dataRel(brainDir, 'topics', id);
-  const diff = git(['-c', 'core.quotepath=false', 'diff', '--name-status', '--no-renames', 'HEAD', '--', topicRel], { cwd: brainDir });
-  for (const line of diff.ok ? diff.stdout.split('\n').filter(Boolean) : []) {
+  const diff = store.repo ? null : git(['-c', 'core.quotepath=false', 'diff', '--name-status', '--no-renames', 'HEAD', '--', topicRel], { cwd: brainDir });
+  for (const line of diff?.ok ? diff.stdout.split('\n').filter(Boolean) : []) {
     const [status, rel] = line.split('\t');
     const n = rel?.slice(topicRel.length + 1);
     if (!n || n.includes('/') || reserved.has(n) || ops.some((op) => op.path === rel)) continue;
     if (status === 'D') { ops.push({ path: rel, remove: true }); delete bindings[n]; byHand.push({ name: n, removed: true }); }
-    else if (status === 'M') { const cur = readBuf(resultPath(n)); if (cur) { ops.push({ path: rel, content: cur }); byHand.push({ name: n, removed: false }); } }
+    else if (status === 'M') { const cur = store.read(n); if (cur) { ops.push({ path: rel, content: cur }); byHand.push({ name: n, removed: false }); } }
   }
+  // A fresh copy of its source goes into the repo in this write: the brain copy is not moved over it.
+  const move = moveOps(brainDir, store, { skip: (rel) => repoOps.some((op) => op.path === rel) });
+  repoOps.push(...move.copy);
+  ops.push(...move.remove);
+  moved.push(...move.moved);
   if (JSON.stringify(bindings) !== JSON.stringify(before)) ops.push(fieldsOp(brainDir, id, { [RESULTS_FIELD]: bindings }));
-  return { ops, saved, skipped, dirs: cited.dirs, byHand };
+  return done({ dirs: cited.dirs, byHand, moved });
 }
+
+/**
+ * The move of the results still in the topic folder of the brain into the project repo of the topic (`store`, resultsHome),
+ * in two writes, so no failure loses a result: `copy` are the ops of the repo (a result origin of the repo does not hold
+ * yet), `remove` the ops of the brain for a result that is read on origin of the repo (written by an earlier sync).
+ * Both places hold another content (a machine on an older workflow saved into the brain after the move): the later
+ * commit holds, the history of git keeps the other. Used by the sync of a topic and by scripts/results-move.mjs.
+ */
+export function moveOps(brainDir, store, { skip = () => false } = {}) {
+  const out = { copy: [], remove: [], moved: [] };
+  if (!store.repo) return out;
+  for (const n of store.left()) {
+    const rel = store.rel(n);
+    if (skip(rel)) continue;
+    const cur = store.brain.read(n);
+    if (!cur) continue;
+    const brainRel = store.brain.rel(n);
+    const brainTime = () => Number(git(['log', '-1', '--format=%ct', '--', brainRel], { cwd: brainDir }).stdout) * 1000;
+    if (store.inRepo(n) && (store.same(n, cur) || store.time(n) >= brainTime())) out.remove.push({ path: brainRel, remove: true });
+    else { out.copy.push({ path: rel, content: cur }); out.moved.push(n); }
+  }
+  return out;
+}
+
+/** A sync has something to write (into the project repo or into the brain). */
+export const hasWrites = (res) => res.ops.length > 0 || (res.repo?.ops.length ?? 0) > 0;
+
+/** The syncs grouped by the project repo their results go into: [{ repo, ids, ops }]. */
+function repoGroups(plans) {
+  const groups = new Map();
+  for (const { id, res } of plans) {
+    if (!res.repo?.ops.length) continue;
+    const g = groups.get(res.repo.dir) || { repo: res.repo, ids: [], ops: [] };
+    g.ids.push(id);
+    g.ops.push(...res.repo.ops);
+    groups.set(res.repo.dir, g);
+  }
+  return [...groups.values()];
+}
+
+const errorLine = (err) => String(err?.message || err).split('\n')[0];
+// lazyFetch (own-clone.mjs): a result is a whole file of the one holder of its topic, so the write starts on the origin
+// the clone knows. A refusal the lazy write could not settle (the same result changed on origin too) is written again on
+// the pulled origin: the result of this machine, newer than its source said, holds.
+const repoWrite = (ctx, g, message, opts = {}) => contentWrite(ctx, g.repo.dir, g.ids[0], { ops: g.ops, message, ...opts });
+
+/**
+ * Write the results of syncs (`plans`: [{ id, res }]) into their project repos, before the brain ops of the same syncs
+ * (the data before the record that names it). One commit and one push per repo. Returns { failed, notes }: `failed` maps
+ * the id of a topic whose results were not written to the reason (leave its brain ops out), `notes` are lines for the agent.
+ */
+/**
+ * The second way of a write that began without a fetch (lazyFetch): the same write on a fetched clone. Not after a failure
+ * of origin (own-clone.mjs remoteError): that one ends the same way and waits for the network a second time (10 s in
+ * place of 5 with origin away, measured 2026-12-08).
+ */
+const again = (err, write) => { if (err?.remote) throw err; return write(); };
+
+export function writeRepoResults(ctx, plans, { message }) {
+  const failed = new Map();
+  const notes = [];
+  for (const g of repoGroups(plans)) {
+    try {
+      let res;
+      try { res = repoWrite(ctx, g, message, { lazyFetch: true }); } catch (err) { res = again(err, () => repoWrite(ctx, g, message)); }
+      notes.push(...repoNotes(g, res));
+    } catch (err) { for (const id of g.ids) failed.set(id, errorLine(err)); }
+  }
+  return { failed, notes };
+}
+
+/**
+ * The same write for a hook (the end of a turn, a page shown to the operator): the commits are made before this returns
+ * and the pushes run as promises, so the caller writes and pushes the brain meanwhile (operator 2026-12-08: the pushes
+ * of the two repositories in parallel). The order of the local commits stays serial: the data, then the record of the
+ * brain. Returns { failed, done }: `failed` as writeRepoResults for a commit that was refused; `done` resolves to
+ * { failed, notes } of the pushes. A push that failed after the brain was written loses nothing: the work file stays, and
+ * the next sync reads the repo, finds the result missing or older, and writes it again.
+ */
+export function startRepoResults(ctx, plans, { message }) {
+  const failed = new Map();
+  const pending = [];
+  for (const g of repoGroups(plans)) {
+    try {
+      let p;
+      try { p = repoWrite(ctx, g, message, { lazyFetch: true, overlap: true }); } catch (err) { p = again(err, () => repoWrite(ctx, g, message, { overlap: true })); }
+      pending.push(p.catch((err) => again(err, () => repoWrite(ctx, g, message))).then((res) => ({ notes: repoNotes(g, res) }), (err) => ({ ids: g.ids, error: errorLine(err) })));
+    } catch (err) { for (const id of g.ids) failed.set(id, errorLine(err)); }
+  }
+  const done = Promise.all(pending).then((all) => {
+    const late = new Map();
+    for (const r of all) for (const id of r.ids || []) late.set(id, r.error);
+    return { failed: late, notes: all.flatMap((r) => r.notes || []) };
+  });
+  return { failed, done };
+}
+
+/** What a write into a project repo tells the agent beside the saved line: a checkout that does not show the results yet. */
+const repoNotes = (g, res) => (res?.committed ? res.notes.map((n) => `${g.repo.name}: ${n}`) : []);
 
 /** The work file a tool call shows to the operator: an Artifact page publish or html_preview of a file; else null. */
 export function shownFile(input) {
@@ -295,8 +516,9 @@ export function shownFile(input) {
 /** One line of what a sync saved, or null. */
 export function savedLine(id, res) {
   const parts = [];
-  if (res.saved.length) parts.push(`results of ${id} saved from the work files (P-078): ${res.saved.slice(0, 6).map((s) => `${s.name} <- ${s.from} (${s.via}${s.fresh ? ', new' : ''})`).join(', ')}${res.saved.length > 6 ? `, … (+${res.saved.length - 6})` : ''}`);
+  if (res.saved.length) parts.push(`results of ${id} saved from the work files (P-078)${res.repo ? ` into ${res.repo.name}/${dataRel(res.repo.dir, 'topics')}/${id}/ (the repo of its project)` : ''}: ${res.saved.slice(0, 6).map((s) => `${s.name} <- ${s.from} (${s.via}${s.fresh ? ', new' : ''})`).join(', ')}${res.saved.length > 6 ? `, … (+${res.saved.length - 6})` : ''}`);
   if (res.skipped.length) parts.push(`not saved: ${res.skipped.slice(0, 3).map((s) => `${s.from} (${s.reason})`).join(', ')}`);
+  if (res.moved?.length) parts.push(`${res.moved.length} result(s) of ${id} move from the brain to ${res.repo.name} (the data of a topic belongs to the repo of its project; the brain copy is removed by a later sync)`);
   if (res.byHand?.length) parts.push(`results of ${id} changed by hand are committed as they are: ${res.byHand.slice(0, 6).map((r) => `${r.name}${r.removed ? ' (removed)' : ''}`).join(', ')}; the history of git keeps the state before. Next time save a result with save.mjs result and remove one with brain.mjs remove, not with rm or cp in the topic folder (P-040)`);
   return parts.length ? parts.join('; ') : null;
 }

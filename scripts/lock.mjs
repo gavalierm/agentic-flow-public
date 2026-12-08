@@ -98,7 +98,7 @@ function takeOver(dir, dead, staleMs) {
 }
 
 /**
- * Runs the synchronous `fn` under the lock `dir`; throws LockBusy when it could not be taken within waitMs (`busy(dir, ageMs)`
+ * Runs `fn` (synchronous, or one that returns a promise) under the lock `dir`; throws LockBusy when it could not be taken within waitMs (`busy(dir, ageMs)`
  * gives the message). Re-entrant in one process. `sleepMs` is the base of the pause between attempts (with jitter up to
  * as much again): a lock held for a moment (the thread state) takes a short one. `owner: false` skips the informative
  * owner file, one write less for a lock nobody inspects. A lock whose holder died (the process of its owner note does not
@@ -135,12 +135,20 @@ export function withLock(dir, { waitMs = 1000, staleMs = 10 * 60 * 1000, sleepMs
     }
   }
   held.set(dir, 1);
+  let res;
   try {
-    return fn({ orphan });
-  } finally {
+    res = fn({ orphan });
+  } catch (err) {
     held.set(dir, 0);
     remove(dir);
+    throw err;
   }
+  held.set(dir, 0);
+  // A `fn` that returns a promise keeps the lock until it settles (own-clone.mjs: the push of a commit runs beside the
+  // brain write). Such a lock is not re-entrant: a second write of this process waits for it like another process.
+  if (res && typeof res.then === 'function') return res.finally(() => { remove(dir); });
+  remove(dir);
+  return res;
 }
 
 /**

@@ -9,10 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { git, readJson } from './util.mjs';
-import { BRAIN_COMMIT_TAG, brainScriptEnv, mainCheckout, readWorkflowConfig } from './config.mjs';
+import { git, gitRemote, gitRemoteStart, readJson } from './util.mjs';
+import { BRAIN_COMMIT_TAG, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, readWorkflowConfig } from './config.mjs';
 import { dataPath, dataRel, hasData, hasScratch } from './layout.mjs';
-import { cloneWrite } from './own-clone.mjs';
+import { cloneWrite, fastForwardCheckout } from './own-clone.mjs';
+import { readTopicRecord } from './topic-files.mjs';
 import { INDEX_FILE, refreshIndex, refreshDeployIgnores } from './data-index.mjs';
 import { parseFrontmatter, serializeFrontmatter } from './frontmatter.mjs';
 import { forkOf } from './fork.mjs';
@@ -32,6 +33,13 @@ export function targetBranch(repoDir) {
 
 /** Only a human writes into the target branch of the repo (`target_protected: true`, spec 4.6). */
 export const targetProtected = (repoDir) => readWorkflowConfig(repoDir).target_protected === true;
+
+/**
+ * A code repo public on GitHub (`"visibility": "public"` in its .workflow.json, written by connect): its knowledge and the
+ * results of topics stay in the private brain. save --repo would have pushed project records, decisions and deploy runbooks
+ * publicly (alice 2026-11-11); a result of a topic is internal data in the same way (2026-12-08).
+ */
+export const repoPublic = (dir) => readJson(path.join(dir, WORKFLOW_CONFIG), {})?.visibility === 'public';
 
 /**
  * Branch the non-code content of topic `id` is written to in a repo (spec 4.6): its target branch, or for a protected one
@@ -103,12 +111,73 @@ export function mainTargetRepo(ctx, topic) {
 }
 
 /**
- * Write non-code content (sources, outputs of the triage) into a target repo through the own clone of the workflow (spec
- * 4.1, 4.6): on its target branch, or on topic/<id>--obsah of a protected one (pushed, created from the target branch),
- * INDEX.md and the deploy ignore files in the same commit. ops: [{ path, content }] relative to the repo, or a function
- * (cloneDir) -> ops. Returns the cloneWrite result with { branch, target, protected }.
+ * The repo that holds the results of a topic's work, or null when the brain holds them (operator 2026-12-08: the data of
+ * a topic belongs to its project; the brain keeps the index of topics). The main target repo of the topic (spec 4.5, with
+ * the repo of its code copy), else the project the topic was created in, when that repo is on this machine in data 2.1.
+ * The brain holds the results of a topic without such a repo, and of a repo the workflow writes no content into or only
+ * onto a side branch (a fork, a protected target branch: a result there would lie on topic/<id>--obsah, where no other
+ * thread reads it), and of a public repo (repoPublic). Returns { name, dir (the main checkout), branch (the target branch) }.
  */
-export function contentWrite(ctx, repoDir, id, { ops, message }) {
+export function resultsRepo(ctx, topic) {
+  const name = targetRepos(ctx, topic).main || (typeof topic?.project === 'string' && topic.project) || null;
+  const found = name ? targetRepoDir(ctx, name) : null;
+  if (!found) return null;
+  const dir = mainCheckout(found);
+  if (ctx?.brainDir && path.resolve(dir) === path.resolve(ctx.brainDir)) return null;
+  if (!hasData(dir, 'outputs') || repoPublic(dir) || targetProtected(dir) || forkOf(dir)) return null;
+  return { name, dir, branch: targetBranch(dir) };
+}
+
+/** The results repos of the topics `ids`, each repo once. */
+function resultsRepos(ctx, ids) {
+  const repos = new Map();
+  for (const id of ctx?.brainDir ? ids : []) {
+    const topic = readTopicRecord(ctx.brainDir, id);
+    const repo = topic ? resultsRepo(ctx, { ...topic, id }) : null;
+    if (repo && !repos.has(repo.dir)) repos.set(repo.dir, repo);
+  }
+  return [...repos.values()];
+}
+
+const originTip = (repo) => git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${repo.branch}`], { cwd: repo.dir }).stdout;
+const resultsFetch = (repo) => ['fetch', '--quiet', 'origin', repo.branch];
+
+/** After the fetch: a checkout whose origin got a new commit moves forward (no exchange with origin, a few local commands). */
+function followFetch(repo, before, fetch) {
+  if (!fetch.ok || originTip(repo) === before) return null;
+  const note = fastForwardCheckout(repo.dir, repo.branch, null, { fetched: true });
+  return note ? `${repo.name}: ${note}` : null;
+}
+
+/**
+ * Several machines on one domain (P-040, operator 2026-12-08): the results of a topic lie in the repo of its project, and
+ * a session start pulls only the brain. `refreshResults` fetches the results repos of the topics `ids` and moves their
+ * checkouts forward when origin had a new commit (the reader of results reads origin/<branch> of the checkout, the agent
+ * its files). It returns the notes of the checkouts that could not follow. A fetch that fails is not retried and gives no
+ * line: a session start must not wait on the network, and a write fetches on its own.
+ */
+export function refreshResults(ctx, ids) {
+  return resultsRepos(ctx, ids).map((repo) => { const before = originTip(repo); return followFetch(repo, before, gitRemote(resultsFetch(repo), { cwd: repo.dir }, [])); }).filter(Boolean);
+}
+
+/**
+ * refreshResults with the fetches started at once, a child process each: they run while the caller pulls the brain
+ * (synchronously), so the session start waits for the slower of the two exchanges, not for their sum (P-079). The caller
+ * awaits the promise of the notes after its pull.
+ */
+export function startResultsRefresh(ctx, ids) {
+  const started = resultsRepos(ctx, ids).map((repo) => ({ repo, before: originTip(repo), fetch: gitRemoteStart(resultsFetch(repo), { cwd: repo.dir }, { retry: false }) }));
+  return Promise.all(started.map(async (s) => followFetch(s.repo, s.before, await s.fetch))).then((notes) => notes.filter(Boolean));
+}
+
+/**
+ * Write non-code content (sources, outputs of the triage, results of a topic) into a target repo through the own clone of
+ * the workflow (spec 4.1, 4.6): on its target branch, or on topic/<id>--obsah of a protected one (pushed, created from the
+ * target branch), INDEX.md and the deploy ignore files in the same commit. ops: [{ path, content }] relative to the repo,
+ * or a function (cloneDir) -> ops. `lazyFetch`, `overlap`: as cloneWrite (with overlap the result is a promise). Returns
+ * the cloneWrite result with { branch, target, protected }.
+ */
+export function contentWrite(ctx, repoDir, id, { ops, message, lazyFetch = false, overlap = false }) {
   const where = contentTarget(repoDir, id);
   const env = brainScriptEnv();
   const res = cloneWrite(repoDir, {
@@ -118,9 +187,11 @@ export function contentWrite(ctx, repoDir, id, { ops, message }) {
     env,
     indexFiles: [INDEX_FILE],
     ops,
+    lazyFetch,
+    overlap,
     index: (dir) => { refreshIndex(dir, env); refreshDeployIgnores(dir, env); },
   });
-  return { ...res, ...where };
+  return overlap ? res.then((r) => ({ ...r, ...where })) : { ...res, ...where };
 }
 
 /** How a write result names where it went: `<branch>, pushed from the own clone` (+ the protected note). */

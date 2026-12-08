@@ -21,7 +21,7 @@ import { bashTargets, bashEdits } from './pre-tool-use.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { recordPublish, loadsProposal } from '../scripts/artifacts.mjs';
-import { shownFile, tmpOwner, syncResults, savedLine } from '../scripts/results.mjs';
+import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
 import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
@@ -217,7 +217,7 @@ export async function run(input, now = Date.now()) {
   let published = null;
   if (!input.agent_id) { try { published = recordPublish(ctx, input, now); } catch { /* the record never fails the hook */ } }
   // P-078: a work file shown to the operator (Artifact, html_preview) is a result of the held topic, saved at once.
-  const shown = !input.agent_id && input.hook_event_name !== 'PostToolUseFailure' ? saveShown(ctx, input, published, now) : null;
+  const shown = !input.agent_id && input.hook_event_name !== 'PostToolUseFailure' ? await saveShown(ctx, input, published, now) : null;
   settleCall(ctx, input.tool_use_id, changedFiles(input), input.hook_event_name !== 'PostToolUseFailure' && input.tool_response?.interrupted !== true);
   // report-143e7cdb: what this thread leaves in a scratch/ is its own; another thread's recursive rm of the dir asks (P-018).
   // The work files are in the topic home (a brain in layout 2, D-0056), isSessionWorkPath.
@@ -239,7 +239,7 @@ export async function run(input, now = Date.now()) {
  * P-078: the work file an Artifact publish or html_preview showed to the operator goes into the results of the topic the
  * thread holds (bound to its source, scripts/results.mjs). One line of what was saved, or null; a failure never fails the hook.
  */
-export function saveShown(ctx, input, url = null, now = Date.now()) {
+export async function saveShown(ctx, input, url = null, now = Date.now()) {
   if (!ctx.brainDir || !ctx.thread) return null;
   const file = shownFile(input);
   if (!file || !tmpOwner(ctx.brainDir, file)) return null;
@@ -247,10 +247,16 @@ export function saveShown(ctx, input, url = null, now = Date.now()) {
     const topic = heldTopics(ctx.brainDir, ctx.thread).find((t) => !isMainTopic(t));
     if (!topic) return null;
     const via = input.tool_name === 'Artifact' ? 'artifact' : 'preview';
-    const res = syncResults(ctx.brainDir, topic.id, { policy: ctx.policy, extra: [{ abs: file, via, url }], now });
-    if (!res.ops.length) return null;
-    brainWrite(ctx, { ops: res.ops, internal: true, sync: false, message: `save result ${res.saved.map((s) => s.name).join(', ') || 'bindings'} (${via}, P-078)` });
-    return savedLine(topic.id, res);
+    const res = syncResults(ctx.brainDir, topic.id, { ctx, policy: ctx.policy, extra: [{ abs: file, via, url }], now });
+    if (!hasWrites(res)) return null;
+    const message = `save result ${res.saved.map((s) => s.name).join(', ') || 'bindings'} (${via}, P-078)`;
+    // The result into the repo of the project of the topic first (its commit), the binding into the brain while it is pushed.
+    const repo = startRepoResults(ctx, [{ id: topic.id, res }], { message });
+    if (repo.failed.size) return `result not saved (P-078): ${[...repo.failed.values()][0]}`;
+    if (res.ops.length) brainWrite(ctx, { ops: res.ops, internal: true, sync: false, message });
+    const pushed = await repo.done;
+    if (pushed.failed.size) return `result not saved (P-078): ${[...pushed.failed.values()][0]}`;
+    return [savedLine(topic.id, res), ...pushed.notes].filter(Boolean).join('; ');
   } catch (err) {
     return `result not saved (P-078): ${String(err.message).split('\n')[0]}`;
   }

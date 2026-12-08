@@ -6,7 +6,7 @@
 // The brain itself is no such repo: its checkout is the clone of the workflow (O8), brainWrite keeps writing it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, toPosix, dropStaleGitLocks } from './util.mjs';
+import { git, gitRetry, gitRemote, gitRemoteStart, toPosix, dropStaleGitLocks } from './util.mjs';
 import { WORKTREES_DIR, mainCheckout } from './config.mjs';
 import { withLock } from './brain.mjs';
 
@@ -85,19 +85,32 @@ function resetClone(dir, branch, from = branch) {
  * 4.6); the push creates it. Returns { committed, sha, pushed, branch, clone, notes }. Throws, with nothing written, when origin cannot be read, the
  * commit is refused, the push fails for another reason than a newer commit, or another file conflicts (question to the
  * operator).
+ * Two options serve the results of a topic (scripts/results.mjs; operator 2026-12-08: no feature at the cost of the
+ * speed of a turn), whose ops are whole files of one holder:
+ *   lazyFetch: the write starts on the origin the clone knows and pulls only when origin refuses the push (one exchange
+ *     with origin, not two). Not for a write that reads the clone first (`derived`, ops that check what exists).
+ *   overlap: the first push runs as a promise and the call returns a promise of the result, so the caller writes the brain
+ *     meanwhile. The local commit is made before the call returns (the data before the brain record that names it), and
+ *     the lock of the clone is held until the push ends (another write would reset the clone and drop the commit).
  */
-export function cloneWrite(repoDir, { branch, base = null, ops, message, env = {}, index = null, indexFiles = [], attempts = 3, derived = false, name = path.basename(mainCheckout(repoDir)) }) {
+export function cloneWrite(repoDir, { branch, base = null, ops, message, env = {}, index = null, indexFiles = [], attempts = 3, derived = false, lazyFetch = false, overlap = false, name = path.basename(mainCheckout(repoDir)) }) {
   const dir = ownCloneDir(repoDir);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  return withLock(path.join(path.dirname(dir), `${CLONE_DIR}.lock`), () => cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index, indexFiles, attempts, derived, name }), `own clone of ${name} is busy`);
+  return withLock(path.join(path.dirname(dir), `${CLONE_DIR}.lock`), () => cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index, indexFiles, attempts, derived, lazyFetch, overlap, name }), `own clone of ${name} is busy`);
 }
 
-function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index, indexFiles, attempts, derived, name }) {
+/**
+ * A write that origin did not take (no connection, a refusal after every attempt): `remote` on the error. The same write
+ * tried again at once ends the same way and waits again (gitRemote), so a caller with a second way does not take it.
+ */
+const remoteError = (message) => Object.assign(new Error(message), { remote: true });
+
+function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index, indexFiles, attempts, derived, lazyFetch, overlap, name }) {
   ensureClone(repoDir, dir, name);
   const fetch = () => gitRemote(['fetch', '--quiet', '--prune', 'origin'], { cwd: dir });
-  let f = fetch();
-  if (!f.ok) throw new Error(`${name}: pull from origin failed, nothing written: ${firstLine(f.stderr)}`);
   const onOrigin = (b) => git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${b}`], { cwd: dir }).ok;
+  let f = lazyFetch && onOrigin(branch) ? null : fetch();
+  if (f && !f.ok) throw remoteError(`${name}: pull from origin failed, nothing written: ${firstLine(f.stderr)}`);
   // The start of the write: the branch on origin, else (a new branch) its base on origin.
   const start = () => (onOrigin(branch) ? branch : base && onOrigin(base) ? base : null);
   if (!start()) throw new Error(`${name}: branch ${base && !onOrigin(branch) ? base : branch} is not on origin, nothing written (push it first: git -C ${toPosix(repoDir)} push origin ${base && !onOrigin(branch) ? base : branch})`);
@@ -137,49 +150,57 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
   const add = gitRetry(['add', '-A', '--', ...rels], { cwd: dir, env });
   if (!add.ok) { drop(); throw new Error(`${name}: git add failed: ${firstLine(add.stderr)}`); }
   try { if (index) index(dir); } catch (err) { drop(); throw err; }
-  if (git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) return result;
+  if (git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) {
+    // Origin holds the content already. The checkout follows the clone all the same (on this disk, no note): a reader of
+    // origin/<branch> of the checkout (results.mjs) that missed the last write would plan the same write again each turn.
+    fastForwardCheckout(repoDir, branch, dir);
+    return overlap ? Promise.resolve(result) : result;
+  }
   const commit = gitRetry(['commit', '--quiet', '-m', message], { cwd: dir, env });
   if (!commit.ok) { drop(); throw new Error(`commit into ${name} (${branch}) failed, nothing written: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}`); }
   result.committed = true;
-  for (let attempt = 0; ; attempt++) {
-    const push = gitRemote(['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { cwd: dir, env });
-    if (push.ok) break;
-    if (!PUSH_REJECTED.test(push.stderr) || attempt + 1 >= attempts) {
-      drop();
-      throw new Error(`${name}: push to origin ${branch} failed${attempt ? ` after ${attempt + 1} attempts` : ''}, nothing written: ${firstLine(push.stderr)}`);
-    }
-    // A newer commit on origin: pull again (rebase onto it) and try once more.
-    f = fetch();
-    if (!f.ok) { drop(); throw new Error(`${name}: pull after a refused push failed, nothing written: ${firstLine(f.stderr)}`); }
-    const renv = { ...env, GIT_EDITOR: 'true' };
-    let rebase = gitRetry(['rebase', '--quiet', `origin/${start()}`], { cwd: dir, env: renv });
-    for (let step = 0; !rebase.ok && step < 20; step++) {
-      const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: dir }).stdout.split('\n').filter(Boolean);
-      const other = unmerged.filter((u) => !indexFiles.includes(u));
-      if (!unmerged.length || other.length) {
-        git(['rebase', '--abort'], { cwd: dir });
+  const pushArgs = ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`];
+  const finish = (first) => {
+    for (let attempt = 0, push = first; ; attempt++, push = gitRemote(pushArgs, { cwd: dir, env })) {
+      if (push.ok) break;
+      if (!PUSH_REJECTED.test(push.stderr) || attempt + 1 >= attempts) {
         drop();
-        if (!unmerged.length) throw new Error(`${name}: pull after a refused push failed, nothing written: ${firstLine(rebase.stderr)}`);
-        throw new Error(`${name} (${branch}): ${other.join(', ')} changed on origin meanwhile as well; save does not merge another file (spec 4.1): ask the operator which version holds, then save again; nothing written`);
+        throw remoteError(`${name}: push to origin ${branch} failed${attempt ? ` after ${attempt + 1} attempts` : ''}, nothing written: ${firstLine(push.stderr)}`);
       }
-      // The generated index is written again from the merged files, never merged by lines.
-      if (index) index(dir);
-      result.notes.push(`${unmerged.join(', ')}: conflict with origin, generated again`);
-      const empty = git(['diff', '--cached', '--quiet'], { cwd: dir }).ok;
-      rebase = gitRetry(['rebase', empty ? '--skip' : '--continue'], { cwd: dir, env: renv });
+      // A newer commit on origin: pull again (rebase onto it) and try once more.
+      f = fetch();
+      if (!f.ok) { drop(); throw remoteError(`${name}: pull after a refused push failed, nothing written: ${firstLine(f.stderr)}`); }
+      const renv = { ...env, GIT_EDITOR: 'true' };
+      let rebase = gitRetry(['rebase', '--quiet', `origin/${start()}`], { cwd: dir, env: renv });
+      for (let step = 0; !rebase.ok && step < 20; step++) {
+        const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: dir }).stdout.split('\n').filter(Boolean);
+        const other = unmerged.filter((u) => !indexFiles.includes(u));
+        if (!unmerged.length || other.length) {
+          git(['rebase', '--abort'], { cwd: dir });
+          drop();
+          if (!unmerged.length) throw new Error(`${name}: pull after a refused push failed, nothing written: ${firstLine(rebase.stderr)}`);
+          throw new Error(`${name} (${branch}): ${other.join(', ')} changed on origin meanwhile as well; save does not merge another file (spec 4.1): ask the operator which version holds, then save again; nothing written`);
+        }
+        // The generated index is written again from the merged files, never merged by lines.
+        if (index) index(dir);
+        result.notes.push(`${unmerged.join(', ')}: conflict with origin, generated again`);
+        const empty = git(['diff', '--cached', '--quiet'], { cwd: dir }).ok;
+        rebase = gitRetry(['rebase', empty ? '--skip' : '--continue'], { cwd: dir, env: renv });
+      }
+      if (!rebase.ok) { git(['rebase', '--abort'], { cwd: dir }); drop(); throw new Error(`${name}: rebase onto origin failed, nothing written: ${firstLine(rebase.stderr)}`); }
+      // A rebase that merged the index by lines without a conflict: written again from the merged files.
+      if (index) {
+        index(dir);
+        if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) gitRetry(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
+      }
     }
-    if (!rebase.ok) { git(['rebase', '--abort'], { cwd: dir }); drop(); throw new Error(`${name}: rebase onto origin failed, nothing written: ${firstLine(rebase.stderr)}`); }
-    // A rebase that merged the index by lines without a conflict: written again from the merged files.
-    if (index) {
-      index(dir);
-      if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) gitRetry(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
-    }
-  }
-  result.pushed = true;
-  result.sha = git(['rev-parse', '--short', 'HEAD'], { cwd: dir }).stdout;
-  const ff = fastForwardCheckout(repoDir, branch);
-  if (ff) result.notes.push(ff);
-  return result;
+    result.pushed = true;
+    result.sha = git(['rev-parse', '--short', 'HEAD'], { cwd: dir }).stdout;
+    const ff = fastForwardCheckout(repoDir, branch, dir);
+    if (ff) result.notes.push(ff);
+    return result;
+  };
+  return overlap ? gitRemoteStart(pushArgs, { cwd: dir, env }).then(finish) : finish(gitRemote(pushArgs, { cwd: dir, env }));
 }
 
 /** Checkout (main or worktree) of the repo that has `branch` checked out, or null. */
@@ -199,10 +220,24 @@ function checkoutOf(repoDir, branch) {
  * on that branch is fast-forwarded when it has no change of its own, a local branch without a checkout is moved forward;
  * anything else stays as it is and the note says how to update it. Returns the note, or null when updated.
  */
-export function fastForwardCheckout(repoDir, branch) {
+export function fastForwardCheckout(repoDir, branch, clone = null, { fetched = false } = {}) {
   const main = mainCheckout(repoDir);
-  const fetch = gitRemote(['fetch', '--quiet', 'origin', branch], { cwd: main });
-  if (!fetch.ok) return `checkout ${toPosix(main)} not updated (fetch failed: ${firstLine(fetch.stderr)}); git pull there`;
+  // `clone`: the own clone that just pushed its HEAD to origin/<branch>. The checkout takes the commit from the clone
+  // (on this disk), not from origin: one exchange with origin less per write (operator 2026-12-08, speed). The ref of
+  // origin in the checkout moves only forward (a fetch of another program may have brought a newer commit meanwhile).
+  // The commit is named by its id, not by FETCH_HEAD: a fetch of another process in this checkout (a session start, a
+  // write of another thread) rewrites FETCH_HEAD between the two commands.
+  // `fetched`: the caller fetched origin/<branch> in the checkout already (target.mjs refreshResults).
+  const ref = `refs/remotes/origin/${branch}`;
+  const tip = clone ? git(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: clone }).stdout : '';
+  const local = tip ? git(['fetch', '--quiet', clone, 'HEAD'], { cwd: main }) : null;
+  if (local?.ok) {
+    const known = git(['rev-parse', '--verify', '--quiet', ref], { cwd: main }).ok;
+    if (!known || git(['merge-base', '--is-ancestor', ref, tip], { cwd: main }).ok) git(['update-ref', ref, tip], { cwd: main });
+  } else if (!fetched) {
+    const fetch = gitRemote(['fetch', '--quiet', 'origin', branch], { cwd: main });
+    if (!fetch.ok) return `checkout ${toPosix(main)} not updated (fetch failed: ${firstLine(fetch.stderr)}); git pull there`;
+  }
   const wt = checkoutOf(main, branch);
   if (!wt) {
     if (!git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: main }).ok) return null;
@@ -265,7 +300,7 @@ function cloneMergeLocked(repoDir, dir, { branch, from, message, env, index, ind
     }
   }
   const sha = git(['rev-parse', '--short', 'HEAD'], { cwd: dir }).stdout;
-  const ff = fastForwardCheckout(repoDir, branch);
+  const ff = fastForwardCheckout(repoDir, branch, dir);
   if (ff) notes.push(ff);
   return { merged: true, already: false, sha, notes };
 }

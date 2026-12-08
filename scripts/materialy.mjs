@@ -146,9 +146,10 @@ export function sourceAddDirOps(projectDir, topic, dir, { name = null, policy = 
  * `home` (topicHome): layout 2 temy/<topic>/<name>, layout 1 materialy/<topic>/<name> (results lie with the sources there).
  * The topic record, the handover and tmp/ are not a name of a result; an existing file is overwritten only with `replace`
  * (a new version of the same result, the old one stays in git history), never in layout 1, where results lie with sources.
- * Returns { rel (posix, relative to `home`), content (Buffer) }.
+ * `store`: the results of the topic in the repo of its project (scripts/results.mjs resultsHome): the name is checked and
+ * the path is given there. Returns { rel (posix, relative to `home`, or to the repo of the store), content (Buffer) }.
  */
-export function resultAddOp(home, topic, file, { name = null, policy = {}, replace = false } = {}) {
+export function resultAddOp(home, topic, file, { name = null, policy = {}, replace = false, store = null } = {}) {
   if (hasScratch(home)) {
     if (replace) throw new Error('--replace: iba v dátach 2.0 (v dátach 1 ležia výsledky pri zdrojoch, tie sa nemenia); zvoľ iné meno (--as <meno>)');
     return sourceAddOp(home, topic, file, { name, policy });
@@ -164,6 +165,10 @@ export function resultAddOp(home, topic, file, { name = null, policy = {}, repla
   const L = layoutOf(home);
   const base = name || path.basename(abs);
   if ([L.topicFile, L.handover, L.topicTmp].includes(base)) throw new Error(`${base}: meno patrí workflow témy, zvoľ iné (--as <meno>)`);
+  if (store) {
+    if (store.has(base) && !replace) throw new Error(`${store.label(base)} už existuje: novú verziu toho istého výsledku zapíš s --replace (stará ostane v histórii gitu), iný výsledok pod iným menom (--as <meno>)`);
+    return { rel: store.rel(base), content: fs.readFileSync(abs) };
+  }
   const target = dataPath(home, 'topics', topic, base);
   if (fs.existsSync(target)) {
     if (!replace) throw new Error(`${dataRel(home, 'topics', topic, base)} už existuje: novú verziu toho istého výsledku zapíš s --replace (stará ostane v histórii gitu), iný výsledok pod iným menom (--as <meno>)`);
@@ -233,6 +238,9 @@ export function topicResultsLabel(brainDir, projectDir, topic = null) {
   const t = topic || '<téma>';
   if (!home || hasScratch(home)) return `${materialyDir(home || projectDir)}/${t}/`;
   const inBrain = separateProject(brainDir, projectDir) && path.resolve(home) === path.resolve(brainDir);
+  // Operator 2026-12-08: the results of a topic lie in the repo of its project (results.mjs resultsHome; save.mjs result
+  // names the place it wrote to). The brain holds those of a topic without such a repo.
+  if (inBrain && hasData(projectDir, 'outputs')) return `${dataRel(projectDir, 'topics', t)}/ of the repo of its project`;
   return `${inBrain ? 'brain ' : ''}${dataRel(home, 'topics', t)}/`;
 }
 

@@ -10,7 +10,9 @@ import { cloneWrite, ownCloneDir } from './own-clone.mjs';
 import { checkBrainFile } from './brain-checks.mjs';
 import { LAYOUT, dataPath, dataRel, dataLayoutVersion, layoutFor, ROLE_REPO } from './layout.mjs';
 import { readTopicRecord, workTopic } from './topic-files.mjs';
-import { targetBranch, contentTarget } from './target.mjs';
+import { targetBranch, contentTarget, repoPublic } from './target.mjs';
+
+export { repoPublic };
 import { INDEX_FILE, refreshIndex, refreshDeployIgnores, formatDeployIgnores } from './data-index.mjs';
 
 /** Project knowledge folder in a repo (v3, D-0002): travels with the repo, never deployed. Layout 1; layout 2 is the repo root. */
@@ -294,14 +296,6 @@ export function checkKnowledgeFile(rel, content, policy, version = 1) {
   // Skills of a repo are agentic only (operator skills stay in brain): checked as skills/agentic/<name>/SKILL.md.
   const asBrain = sub === L.skills && r.length > sub.length ?[L.skills, 'agentic', r.slice(sub.length + 1)].join('/') : r;
   return errors.concat(checkBrainFile(asBrain, content, { policy, version, role: ROLE_REPO }).map((e) => e.replace(asBrain, r)));
-}
-
-/**
- * A code repo public on GitHub (`"visibility": "public"` in its .workflow.json, written by connect): its knowledge stays in
- * the private brain. save --repo would have pushed project records, decisions and deploy runbooks publicly (alice 2026-11-11).
- */
-export function repoPublic(dir) {
-  return readJson(path.join(dir, WORKFLOW_CONFIG), {})?.visibility === 'public';
 }
 
 /**

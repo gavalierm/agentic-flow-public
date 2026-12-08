@@ -11,7 +11,7 @@ import { brainWrite, readHolder, isHolderOf } from './brain.mjs';
 import { heldTopics, readTopic, topicRel } from './topic.mjs';
 import { isMainTopic } from './comms.mjs';
 import { handoverNextStep } from './brain-checks.mjs';
-import { syncResults, savedLine } from './results.mjs';
+import { syncResults, savedLine, hasWrites, writeRepoResults } from './results.mjs';
 import { scratchReminder } from './materialy.mjs';
 import { git, localTime } from './util.mjs';
 
@@ -48,11 +48,14 @@ export function snapshotTopic(ctx, id = null, now = Date.now()) {
     throw new Error(`snapshot: the handover of ${id} was ${savedAt ? `saved ${localTime(savedAt)}, before this turn` : 'not saved (never, or its last save did not finish)'}; save it first with all six sections (save.mjs handover ${id}: the task verbatim with the operator's standing instructions, Hotové with the facts that verify it, the exact Ďalší krok, the files, the questions, the tasks), then run topic.mjs snapshot ${id} again`);
   }
   const lines = [];
-  const res = syncResults(ctx.brainDir, id, { policy: ctx.policy, now });
-  if (res.ops.length) {
-    brainWrite(ctx, { ops: res.ops, internal: true, message: `snapshot ${id}: results (P-078)` });
+  const res = syncResults(ctx.brainDir, id, { ctx, policy: ctx.policy, now });
+  if (hasWrites(res)) {
+    const message = `snapshot ${id}: results (P-078)`;
+    const repo = writeRepoResults(ctx, [{ id, res }], { message });
+    if (repo.failed.size) throw new Error(`snapshot: the results of ${id} were not written into the repo of its project: ${repo.failed.get(id)}`);
+    if (res.ops.length) brainWrite(ctx, { ops: res.ops, internal: true, message });
     const line = savedLine(id, res);
-    if (line) lines.push(line);
+    lines.push(...[line, ...repo.notes].filter(Boolean));
   }
   if (res.dirs.length) lines.push(`not saved: the handover cites folder(s) of the work files ${res.dirs.map((d) => path.relative(ctx.brainDir, d)).join(', ')}; a folder is never saved: save what the next session needs (save.mjs result <file>) and name those files in the handover`);
   const scratch = scratchReminder(ctx.projectDir, Date.parse(topic.last_done || readHolder(ctx.brainDir, id)?.since || ''), id, ctx.brainDir);

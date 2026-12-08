@@ -31,7 +31,8 @@ test('triage by type: the list first; an unknown type and a new type without the
     assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Audit', '--class', 'ops']).status, 0);
     result(fx, 't1', 'analyza.md', '# Analýza\n\ntext\n');
     result(fx, 't1', 'beh.log', 'log\n');
-    assert.ok(fx.exists('topics/t1/analyza.md'));
+    // The results of a topic with a project repo lie in topics/<topic>/ of that repo (2026-12-08), not in the brain.
+    assert.ok(fx.onOrigin(fx.projectOrigin, 'main').includes('topics/t1/analyza.md') && !fx.exists('topics/t1/analyza.md'));
     let r = fx.run('done.mjs', DONE);
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /triage: topic t1 has 2 file\(s\)/);
@@ -53,6 +54,7 @@ test('triage by type: the list first; an unknown type and a new type without the
     assert.match(fx.showOrigin(fx.projectOrigin, 'main:vystupy/audity/analyza.md'), /^---\ntopic: t1\n---\n# Analýza/);
     assert.match(fx.showOrigin(fx.projectOrigin, 'main:INDEX.md'), /vystupy\/audity\/analyza\.md/);
     assert.ok(!fx.exists('topics/t1'), 'topics/t1/ ends');
+    assert.deepEqual(fx.onOrigin(fx.projectOrigin, 'main').filter((f) => f.startsWith('topics/')), [], 'the sorted results left topics/t1/ of the project repo');
     assert.ok(!gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD').includes('topics/t1/handover.md'));
     assert.ok(fs.existsSync(path.join(fx.project, 'vystupy', 'audity', 'analyza.md')), 'the checkout is fast-forwarded');
     // The next output of the type needs no question: the type exists now.

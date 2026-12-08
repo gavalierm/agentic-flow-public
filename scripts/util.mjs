@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -343,6 +343,37 @@ export function gitRemote(args, opts = {}, waits = [500, 1500, 3000]) {
     res = gitRetry(args, opts);
   }
   return res;
+}
+
+/**
+ * The first try of a `git push` as a promise of the result of git() (own-clone.mjs: the push of the results of a topic runs
+ * beside the push of the brain). It never rejects. A failure that is no refusal of origin is tried again by gitRemote
+ * (the shared connection, the waits), so the caller reads one result as from gitRemote. `retry: false` gives the result of
+ * the first try as it is (the fetch of a session start, which must not wait on the network).
+ */
+export function gitRemoteStart(args, opts = {}, { retry = true } = {}) {
+  const share = sshShareEnv(opts);
+  return new Promise((resolve) => {
+    const child = spawn('git', [...GIT_NO_QUOTE, ...args], {
+      cwd: opts.cwd,
+      env: { ...process.env, ...opts.env, ...share, GIT_TERMINAL_PROMPT: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: globalThis.workflowHookDeadline ? Math.max(1000, globalThis.workflowHookDeadline - Date.now()) : undefined,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    let ended = false;
+    const end = (status, error) => {
+      if (ended) return;
+      ended = true;
+      const res = { status, stdout: stdout.trim(), stderr: stderr.trim() || String(error?.message || ''), ok: status === 0, error };
+      resolve(res.ok || !retry || PUSH_REFUSED.test(res.stderr) ? res : gitRemote(args, opts));
+    };
+    child.on('error', (error) => end(null, error));
+    child.on('close', (status) => end(status));
+  });
 }
 
 /** Short ssh diagnosis for an auth failure: what the agent can check, not only "unpushed". */

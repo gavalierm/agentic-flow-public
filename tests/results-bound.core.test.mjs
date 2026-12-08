@@ -3,25 +3,36 @@
 // operator (Artifact, html_preview), cited by the handover or saved earlier under the same name are saved without a
 // command at the end of the turn; done --topic saves before the work files end and refuses while a handover cites a
 // folder of them; another open topic that cites them gets them saved into its own results, also when it names them by
-// a path from `tmp/`, a pattern or a bare name beside a cited file.
+// a path from `tmp/`, a pattern or a bare name beside a cited file. The results of a topic with a project repo lie in that
+// repo (2026-12-08): the close and the end of a turn write them there, and older ones move from the brain without a loss.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { domain3, gitq } from './layout-2-helpers.mjs';
-import { syncResults, citedWork } from '../scripts/results.mjs';
+import { syncResults, citedWork, resultsHome } from '../scripts/results.mjs';
+import { ownCloneDir } from '../scripts/own-clone.mjs';
+import { loadContext } from '../scripts/config.mjs';
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const tmp = (fx, id, rel) => path.join(fx.brain, 'topics', id, 'tmp', ...rel.split('/'));
 const inGit = (fx, rel) => gitq(fx.brain, 'show', `HEAD:${rel}`);
+// A result of a topic with a project repo: on origin of that repo.
+const inRepo = (fx, rel) => fx.showOrigin(fx.projectOrigin, `main:${rel}`).replace(/\n$/, '');
+const repoFiles = (fx) => fx.onOrigin(fx.projectOrigin, 'main').filter((f) => f.startsWith('topics/'));
 // A released end of the turn (the second attempt passes the protocol checks, spec 10.3): only the writes are tested.
 const stop = (fx) => fx.hook('stop.mjs', { stop_hook_active: true, last_assistant_message: 'ok\n\n**Stav:** hotovo' });
 const DONE = ['--topic', '--verified', 'observed', '--knowledge', 'nic nové'];
 
 test('a saved result follows its work file; shown, cited and older same-name work files are saved at the end of the turn', () => {
-  const fx = domain3({ defaultRepo: 'project', web: false });
+  const fx = domain3({ web: false });
   try {
     fx.thread();
+    // Only a human writes into the target branch of this project: the results of its topics stay in the brain, as those
+    // of a topic without a project repo do.
+    const cfg = path.join(fx.project, '.workflow.json');
+    fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), target_protected: true }));
     assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Parametre', '--class', 'ops']).status, 0);
     // save.mjs result from the work files binds the result to its source.
     write(tmp(fx, 't1', 'register.json'), '{"types":1}\n');
@@ -98,15 +109,16 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.doesNotMatch(r.stderr, /_pomocne|prazdny/, 'an empty cited folder and the helper folder end nothing');
     assert.match(r.stderr, /the handover of a1 cites the folder topics\/a1\/tmp\/nazvoslovie\/ \(2 file\(s\)\)/);
     assert.ok(fs.existsSync(tmp(fx, 'a1', 'nazvoslovie/raw.json')), 'nothing of the work files is removed');
-    assert.equal(inGit(fx, 'topics/b1/podklady.md'), '# Podklady', 'the work file b1 cites is saved into b1 before a1 ends');
+    assert.equal(inRepo(fx, 'topics/b1/podklady.md'), '# Podklady', 'the work file b1 cites is saved into b1 before a1 ends');
     // A report 2026-12-08 (a cancelled topic took them with it): b1 cites work files of a1 the way a1 named them: a path
     // from `tmp/`, a bare name beside a cited file and a pattern. A pattern of a whole folder is the folder.
-    for (const [name, text] of [['data-web.json', '{"web":1}'], ['crops.mjs', '// crops'], ['tint.mjs', '// tint'], ['m1.png', 'png']]) assert.equal(inGit(fx, `topics/b1/${name}`), text, `${name} is saved into b1`);
-    assert.ok(!fx.exists('topics/b1/poznamka.txt'), 'a file the pattern does not match is not saved');
+    for (const [name, text] of [['data-web.json', '{"web":1}'], ['crops.mjs', '// crops'], ['tint.mjs', '// tint'], ['m1.png', 'png']]) assert.equal(inRepo(fx, `topics/b1/${name}`), text, `${name} is saved into b1`);
+    assert.ok(!repoFiles(fx).includes('topics/b1/poznamka.txt'), 'a file the pattern does not match is not saved');
     assert.deepEqual(citedWork(fx.brain, 'b1', 'merania tmp/merania/*', { or: 'a1' }), { files: [], dirs: [tmp(fx, 'a1', 'merania')] });
-    assert.ok(!fx.exists('topics/b1/SKILL-navrh.md') && !fx.exists('topics/b1/skill-navrh.md'), 'nothing else of b1 is synced by the close of a1');
+    assert.ok(!repoFiles(fx).some((f) => /skill-navrh/i.test(f)), 'nothing else of b1 is synced by the close of a1');
+    assert.deepEqual(gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'topics/b1').split('\n'), ['topics/b1/.tema.json', 'topics/b1/handover.md'], 'the brain holds the record and the handover, no result');
     // b1's own sync saves it under a name by P-049.
-    const b1 = syncResults(fx.brain, 'b1', {});
+    const b1 = syncResults(fx.brain, 'b1', { ctx: loadContext({ project: fx.project }) });
     assert.deepEqual(b1.saved.map((x) => x.name), ['skill-navrh.md']);
     // The manager saves what is needed and rewrites the handover: the close goes on.
     assert.equal(fx.run('save.mjs', ['result', tmp(fx, 'a1', 'nazvoslovie/podklady.md'), '--topic', 'a1']).status, 0);
@@ -115,4 +127,56 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /\? podklady\.md/, 'the saved result goes to the triage');
   } finally { fx.cleanup(); }
+});
+
+test('results of a topic with a project repo: the end of a turn writes them into the repo, older ones move from the brain in two syncs, a failed write loses nothing', () => {
+  const fx = domain3({ defaultRepo: 'project', web: false });
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-other-'));
+  try {
+    fx.thread();
+    assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Parametre', '--class', 'ops']).status, 0);
+    // Results saved before 2026-12-08 lie in the topic folder of the brain, in git; one is bound to its work file.
+    write(path.join(fx.brain, 'topics', 't1', 'stary.md'), '# starý\n');
+    write(path.join(fx.brain, 'topics', 't1', 'data', 'vnorene.json'), '{"a":1}\n');
+    gitq(fx.brain, 'add', '-A'); gitq(fx.brain, 'commit', '-q', '--no-verify', '-m', 'older results'); gitq(fx.brain, 'push', '-q', 'origin', 'HEAD');
+    write(tmp(fx, 't1', 'stranka.html'), '<p>v1</p>\n');
+    fx.hook('post-tool-use.mjs', { hook_event_name: 'PostToolUse', tool_name: 'Artifact', tool_input: { file_path: tmp(fx, 't1', 'stranka.html') }, tool_response: 'published https://claude.ai/artifact/AbC123' });
+    assert.equal(inRepo(fx, 'topics/t1/stranka.html'), '<p>v1</p>', 'the shown page is saved at once, into the project repo');
+    assert.equal(fx.json('topics/t1/.tema.json').results['stranka.html'].from, 'topics/t1/tmp/stranka.html', 'the binding stays in the brain');
+    assert.ok(!fx.exists('topics/t1/stranka.html'), 'no copy of the result in the brain');
+    // First sync: the older results are copied into the repo and stay in the brain until the repo is read back.
+    assert.equal(inRepo(fx, 'topics/t1/stary.md'), '# starý');
+    assert.equal(inRepo(fx, 'topics/t1/data/vnorene.json'), '{"a":1}');
+    assert.ok(fx.exists('topics/t1/stary.md'), 'the brain copy stays until origin of the repo holds the result');
+    // A write the repo refuses (a hook of origin) loses nothing and removes nothing from the brain.
+    write(tmp(fx, 't1', 'stranka.html'), '<p>v2</p>\n');
+    const refuse = path.join(fx.projectOrigin, 'hooks', 'pre-receive');
+    fs.writeFileSync(refuse, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    stop(fx);
+    assert.ok(fx.exists('topics/t1/tmp/stranka.html'));
+    fs.rmSync(refuse);
+    assert.equal(inRepo(fx, 'topics/t1/stranka.html'), '<p>v1</p>');
+    // Next end of a turn: the changed source goes into the repo, the moved results leave the brain (their history stays).
+    stop(fx);
+    assert.equal(inRepo(fx, 'topics/t1/stranka.html'), '<p>v2</p>', 'the result follows its work file in the repo');
+    assert.deepEqual(gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'topics/t1').split('\n'), ['topics/t1/.tema.json', 'topics/t1/handover.md'].filter((f) => fx.exists(f)), 'the brain keeps the index of the topic only');
+    assert.deepEqual(repoFiles(fx), ['topics/t1/data/vnorene.json', 'topics/t1/stary.md', 'topics/t1/stranka.html']);
+    assert.equal(gitq(fx.brain, 'status', '--porcelain', '--untracked-files=no'), '');
+    assert.ok(fs.existsSync(path.join(fx.project, 'topics', 't1', 'stranka.html')), 'the checkout of the project shows the result');
+    assert.equal(gitq(ownCloneDir(fx.project), 'status', '--porcelain'), '', 'the own clone holds nothing of its own');
+    // An unchanged turn writes nothing into the repo.
+    const head = gitq(fx.projectOrigin, 'rev-parse', 'main');
+    stop(fx);
+    assert.equal(gitq(fx.projectOrigin, 'rev-parse', 'main'), head);
+    // Another machine saved a result of the topic: the session start pulls the brain and brings the repo of the project too.
+    gitq(other, 'clone', '-q', fx.projectOrigin, 'repo');
+    write(path.join(other, 'repo', 'topics', 't1', 'iny-stroj.md'), 'x\n');
+    gitq(path.join(other, 'repo'), 'add', '-A');
+    const who = (key) => `${key}=${gitq(fx.project, 'config', key)}`;
+    gitq(path.join(other, 'repo'), '-c', who('user.name'), '-c', who('user.email'), 'commit', '-q', '--no-verify', '-m', 'a result of another machine');
+    gitq(path.join(other, 'repo'), 'push', '-q', 'origin', 'HEAD:main');
+    fx.hook('session-start.mjs', { source: 'resume' });
+    assert.ok(fs.existsSync(path.join(fx.project, 'topics', 't1', 'iny-stroj.md')), 'the checkout shows the result of the other machine');
+    assert.ok(resultsHome(loadContext({ project: fx.project }), 't1').has('iny-stroj.md'), 'and the planner reads it');
+  } finally { fx.cleanup(); fs.rmSync(other, { recursive: true, force: true }); }
 });

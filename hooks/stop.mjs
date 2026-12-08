@@ -33,7 +33,7 @@ import { unpushedCount, brainSync, oldestUnpushedAgeMs } from '../scripts/brain.
 import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
-import { syncResults, savedLine } from '../scripts/results.mjs';
+import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE, HANDOVER_BLOCK_EXAMPLE } from '../scripts/protocol.mjs';
 import { handoverQuestions, handoverTasks } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
@@ -321,29 +321,40 @@ export async function run(input) {
   // P-078: the results bound to their work files follow them (a changed source is copied over its result) and the work
   // files shown to the operator or cited by the handover are saved, in the commit of the topic state.
   const synced = work.map((t) => {
-    try { return { id: t.id, res: syncResults(ctx.brainDir, t.id, { policy: ctx.policy, now }) }; }
+    try { return { id: t.id, res: syncResults(ctx.brainDir, t.id, { ctx, policy: ctx.policy, now }) }; }
     catch (err) { signals.push(`results of ${t.id} not synced: ${err.message.split('\n')[0]}`); return null; }
-  }).filter((x) => x && x.res.ops.length);
+  }).filter((x) => x && hasWrites(x.res));
   const lost = new Set();
   if (updates.length || synced.length) {
     const locks = verifyLocks(ctx, [...new Set([...updates.map((u) => u.id), ...synced.map((x) => x.id)])]);
     for (const l of locks.lost) lost.add(l.id);
     if (locks.lost.length) signals.push(LOCK_LOST_LINE(locks.lost));
     const write = updates.filter((u) => !lost.has(u.id));
-    const results = synced.filter((x) => !lost.has(x.id));
+    const kept = synced.filter((x) => !lost.has(x.id));
+    const resultsMessage = (list) => `results ${list.map((x) => `${x.id}: ${x.res.saved.map((r) => r.name).join(', ') || 'bindings'}`).join('; ')} (P-078)`;
+    // Results of a topic with a project repo go into that repo (scripts/results.mjs): its commit is made here, before the
+    // commit of the brain that names them, and its push runs while the brain is written and pushed (two exchanges with
+    // origin at once, not one after the other). A refused commit leaves the bindings of that topic unwritten.
+    const repo = startRepoResults(ctx, kept, { message: resultsMessage(kept.filter((x) => x.res.repo?.ops.length)) });
+    for (const [id, why] of repo.failed) signals.push(`results of ${id} not saved into the repo of its project (P-078): ${why}`);
+    const results = kept.filter((x) => !repo.failed.has(x.id));
     let ops = [];
     try { ops = write.map((u) => fieldsOp(ctx.brainDir, u.id, { turn: u.patch })); } catch (err) { signals.push(`topic state not written: ${err.message.split('\n')[0]}`); }
     const stateOps = [...ops];
     const stateMessage = write.length ? `turn ${write.map((u) => `${u.id} ${u.patch.state || 'state'}`).join(', ')}` : null;
     ops.push(...results.flatMap((x) => x.res.ops));
-    const message = [stateMessage, results.length ? `results ${results.map((x) => `${x.id}: ${x.res.saved.map((r) => r.name).join(', ') || 'bindings'}`).join('; ')} (P-078)` : null].filter(Boolean).join('; ');
+    const inBrain = results.filter((x) => x.res.ops.length);
+    const message = [stateMessage, inBrain.length ? resultsMessage(inBrain) : null].filter(Boolean).join('; ');
     // A result the brain refuses (a work file named against P-049, a project 2026-11-18: ~10 turns without logs and topic
     // state) never takes the logs and the state with it: they are written without the results, the refusal is a step.
-    const failed = results.length ? flush(ops, ops.length ? message : null, { retry: true }) : (flush(ops, ops.length ? message : null), null);
+    const failed = inBrain.length ? flush(ops, ops.length ? message : null, { retry: true }) : (flush(ops, ops.length ? message : null), null);
+    const pushed = await repo.done;
+    for (const [id, why] of pushed.failed) signals.push(`results of ${id} not pushed into the repo of its project (P-078): ${why}; the work files stay and the next turn writes them again`);
+    signals.push(...pushed.notes);
     if (failed) {
-      signals.push(`results of ${results.map((x) => x.id).join(', ')} not saved (P-078): ${failed}. Fix it in this turn: correct the work file the line names (a name: english lowercase, no spaces, then cite the new name in the handover with save.mjs handover; a content: as the line says); the logs and the topic state are written, the end of the next turn saves the result`);
+      signals.push(`results of ${inBrain.map((x) => x.id).join(', ')} not saved (P-078): ${failed}. Fix it in this turn: correct the work file the line names (a name: english lowercase, no spaces, then cite the new name in the handover with save.mjs handover; a content: as the line says); the logs and the topic state are written, the end of the next turn saves the result`);
       flush(stateOps, stateOps.length ? stateMessage : null);
-    } else for (const x of results) { const line = savedLine(x.id, x.res); if (line) signals.push(line); }
+    } else for (const x of results.filter((r) => !pushed.failed.has(r.id))) { const line = savedLine(x.id, x.res); if (line) signals.push(line); }
   } else flush();
   tidyWork(ctx, work, { waiting: reply.state === WAITING, now, signals });
   // Topics whose work ended close by themselves: a detached sweep of the brain, at most once in some hours (auto-close.mjs).

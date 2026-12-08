@@ -378,6 +378,8 @@ export function dataMapLines(ctx) {
   // Worker conclusions in zavery/ exist only where the topic home keeps documents (layout 2); layout 3 has none.
   const work = hasData(home, 'docs') ? 'handover, .tema.json, súbory práce, závery pracovníkov v zavery/' : 'handover, .tema.json, výsledky práce';
   const triaged = inBrain && !same ? ' (hotové výsledky témy sem presunie triáž pri done --topic)' : '';
+  // Operator 2026-12-08: the results of a topic lie in the repo of its project (scripts/results.mjs), the brain keeps its index.
+  const resultsIn = inBrain && !same && hasData(proj, 'outputs') ? `; výsledky práce témy tohto projektu ležia v ${at(P, proj, 'topics', t)} (zapíše ich save.mjs result a koniec ťahu, ručne nie; brain drží ich väzby)` : '';
   const outputs = hasData(proj, 'outputs')
     ? `výstupy podľa typu ${at(P, proj, 'outputs', '<typ>')} (téma v hlavičke súboru)${triaged}`
     : hasData(proj, 'docs') ? `dokumenty ${at(P, proj, 'docs')}${triaged}` : 'dokumenty: brain ich nemá, idú do cieľového repa témy';
@@ -386,7 +388,7 @@ export function dataMapLines(ctx) {
     `- zdroje (súbory zvonka, nemenia sa): ${hasData(proj, 'materialy') ? at(P, proj, 'materialy', '<téma>') : 'brain ich nemá, idú do cieľového repa témy'}`,
     hasScratch(proj) && !inBrain
       ? `- práca témy: handover ${brain ? at('brain', brain, 'topics', t) : 'bez brainu'}, výsledky práce ${at(P, proj, 'materialy', t)}`
-      : `- práca témy (${work}): ${brain ? at('brain', brain, 'topics', t) : at(P, proj, 'topics', t)}`,
+      : `- práca témy (${work}): ${brain ? at('brain', brain, 'topics', t) : at(P, proj, 'topics', t)}${resultsIn}`,
     // The helper folder is named here, where an agent reads the path (it was named only by the line of a folder over the
     // size limit); `work-dir.mjs --helper` gives it for the topic the thread holds then. Topic main is not emptied.
     `- pracovné súbory (mimo gitu, ${same || inBrain ? 'v brainu' : 'v repe projektu'}): ${toPosix(workDir(ctx))}/${hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? '' : `; jednorazový skript a výstup jedného kroku do ${HELPER_DIR}/ v priečinku témy (\`work-dir.mjs --helper\`; koniec ťahu ho zmaže, v téme main nie)`}`,

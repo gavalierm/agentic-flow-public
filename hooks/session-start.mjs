@@ -10,7 +10,8 @@ import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
-import { brainPull, brainPullNote, brainPullRefusal } from '../scripts/brain.mjs';
+import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy } from '../scripts/brain.mjs';
+import { startResultsRefresh } from '../scripts/target.mjs';
 import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote } from '../scripts/update.mjs';
 import { PLUGIN_ROOT } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
@@ -24,7 +25,7 @@ import { indexBootLine } from '../scripts/data-index.mjs';
 
 export const HOOK_META = { event: 'SessionStart', class: 'boot', limit: '9500 chars', principles: ['P-021', 'P-022', 'P-024', 'P-026', 'P-038'] };
 
-export function run(input) {
+export async function run(input) {
   const startedAt = Date.now();
   let ctx;
   try {
@@ -33,8 +34,13 @@ export function run(input) {
     return contextOutput('SessionStart', `## Workflow\nworkflow: cannot load context (${err.message})`);
   }
   exportProjectDir(ctx.projectDir);
+  // The results of the held topics lie in the repos of their projects: their fetch starts here and runs beside the brain
+  // pull (child processes; the pull below is synchronous), so the start waits for the slower exchange, not for both.
+  // The topics are the ones the brain names before the pull: a topic that arrives with the pull is fetched by its claim.
+  const refresh = heldResults(ctx);
   // Several machines on one brain (P-040): pull first, so rules, indexes and holders of the boot are current.
   const pull = pullBrain(ctx);
+  const resultNotes = await refresh;
   if (pull?.pulled) {
     try { ctx = loadContext({ project: ctx.projectDir, requireBrain: false }); } catch { /* keep the context loaded before the pull */ }
   }
@@ -48,7 +54,7 @@ export function run(input) {
   const stale = brainPullRefusal(pull, ctx.brainDir);
   const refusal = stale || layoutGuard(ctx);
   if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.`);
-  const notes = [brainPullNote(pull), pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
+  const notes = [brainPullNote(pull), ...resultNotes, pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
@@ -95,6 +101,11 @@ export function indexLines(ctx) {
 /** `.mcp.json` servers whose `${VAR}` stays literal (scripts/mcp-env.mjs, report-ef63d010); never fails the boot. */
 export function projectMcpEnv(ctx, env = process.env) {
   try { return mcpEnvNote(ctx.projectDir, env); } catch { return null; }
+}
+
+/** The fetch of the results repos of the topics this thread holds (target.mjs startResultsRefresh); never fails the boot. */
+function heldResults(ctx) {
+  try { return ctx.brainDir && ctx.thread ? startResultsRefresh(ctx, topicsHeldBy(ctx.brainDir, ctx.thread)).catch(() => []) : Promise.resolve([]); } catch { return Promise.resolve([]); }
 }
 
 export function pullBrain(ctx) {
@@ -198,7 +209,7 @@ export function exportProjectDir(projectDir, envFile = process.env.CLAUDE_ENV_FI
 
 if (isMain(import.meta.url)) {
   try {
-    emit(run(readHookInput()));
+    emit(await run(readHookInput()));
   } catch (err) {
     emit(contextOutput('SessionStart', `## Workflow\nworkflow: session-start failed (${err.message})`));
   }

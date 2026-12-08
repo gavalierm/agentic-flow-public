@@ -76,7 +76,7 @@ import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { originUrl } from '../scripts/own-clone.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote } from '../scripts/notes.mjs';
-import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/results.mjs';
+import { resultsActive, tmpOwner, readBindings, stalePages, resultsHome, writeRepoResults } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
@@ -1648,17 +1648,29 @@ function saveResult(ctx) {
   const bindings = bound ? readBindings(home, id) : {};
   const target = name || path.basename(path.resolve(file));
   const same = !!owner && bindings[target]?.from === owner.from;
-  const { rel, content } = resultAddOp(home, id, file, { name, policy: ctx.policy, replace: args.replace === true || same });
-  const ops = [{ path: rel, content }];
+  // The results of a topic with a project repo lie in that repo (scripts/results.mjs); the binding stays in the brain.
+  const store = bound ? resultsHome(ctx, id) : null;
+  const inRepo = !!store?.repo;
+  const { rel, content } = resultAddOp(home, id, file, { name, policy: ctx.policy, replace: args.replace === true || same, store: inRepo ? store : null });
+  const ops = inRepo ? [] : [{ path: rel, content }];
   if (bound) {
     const base = path.posix.basename(rel);
     const prev = bindings[base];
     const next = owner ? { from: owner.from, via: prev?.from === owner.from ? prev.via : 'save', ...(prev?.from === owner.from && prev.url ? { url: prev.url } : {}), at: prev?.from === owner.from ? prev.at : nowIso() } : { from: null, via: 'manual', at: nowIso() };
     if (JSON.stringify(prev) !== JSON.stringify(next)) ops.push(fieldsOp(home, id, { results: { ...bindings, [base]: next } }));
   }
-  const res = brainWrite(inBrain ? ctx : { brainDir: home, thread: ctx.thread, policy: ctx.policy }, { ops, message: `save result ${rel}`, sync: inBrain, presynced: !!ctx.presynced });
-  const shown = inBrain && path.resolve(home) !== path.resolve(ctx.projectDir) ? `brain ${rel}` : rel;
-  out(formatWriteResult(res, [shown, ...(hasDataIndex(home) ? ['INDEX.md'] : [])]));
+  if (inRepo) {
+    // The data first, then the record of the brain that names it.
+    const w = writeRepoResults(ctx, [{ id, res: { ops, repo: { ...store.repo, ops: [{ path: rel, content }] } } }], { message: `save result ${rel}` });
+    if (w.failed.size) fail(`save.mjs result: ${w.failed.get(id)}; nothing written`);
+    out(`written: ${store.repo.name}/${rel} (the repo of the project of topic ${id}, branch ${store.repo.branch}, pushed from the own clone of the workflow)`);
+    for (const note of w.notes) out(note);
+  }
+  if (ops.length) {
+    const res = brainWrite(inBrain ? ctx : { brainDir: home, thread: ctx.thread, policy: ctx.policy }, { ops, message: `save result ${rel}`, sync: inBrain, presynced: !!ctx.presynced });
+    const shown = inBrain && path.resolve(home) !== path.resolve(ctx.projectDir) ? `brain ${inRepo ? ops[0].path : rel}` : rel;
+    out(formatWriteResult(res, [shown, ...(hasDataIndex(home) && !inRepo ? ['INDEX.md'] : [])]));
+  }
   if (owner) out(`bound to ${owner.from}: its changes are saved at the end of each turn (P-078)`);
 }
 

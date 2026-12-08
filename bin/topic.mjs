@@ -32,6 +32,7 @@ import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines } from '../scripts/topic.mjs';
+import { refreshResults } from '../scripts/target.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
 import { topicLine } from '../scripts/index.mjs';
@@ -109,6 +110,8 @@ try {
     if (res.comms && !res.comms.ok && !res.comms.skipped) out(`comms: topic not registered (${res.comms.reason})`);
     // Spec 4.2.3 (plan B5): a takeover compares "Hotové" with the pushed topic branch and task branches.
     if (res.holder?.took_over_from) for (const l of takeoverLines(ctx, id)) out(l);
+    // The results of the topic lie in the repo of its project: a topic claimed from another machine brings them now.
+    if (!res.already && !res.modeChanged) for (const l of refreshResults(ctx, [id])) out(l);
     const topic = readTopic(ctx.brainDir, id);
     if (topic?.kind === 'code' && !args['no-copy']) {
       const copy = ensureCodeCopy(ctx, id);

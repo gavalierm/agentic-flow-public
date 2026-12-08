@@ -2,7 +2,7 @@
 
 Dáta workflow pre jednu doménu (P-024), dáta 2.1 (`"data_layout": "2.1"` v `policy.json`, flow v2, špecifikácia kap. 4). Názvy priečinkov sú anglické. Zapisujú sem iba skripty workflow (`save`, `topic`, `done`, hooky logov) cez `brain.mjs`; ručný zápis odmietne pre-commit hook (P-040). Cesty logických miest vypíše štart session v bloku „Dáta tohto repa“.
 
-- `topics/<topic>/`: celá téma: `.tema.json` (trieda, režim, cieľové repá, zámok v kľúči `holder`, stav), `handover.md` a výsledky práce témy (v gite, v jazyku repa projektu); `topics/<topic>/tmp/` sú pracovné súbory mimo gitu, lokálne a pominuteľné. `topics/<x>` píše iba jej manažér (zámok), ostatné priečinky sú spoločné.
+- `topics/<topic>/`: celá téma: `.tema.json` (trieda, režim, cieľové repá, zámok v kľúči `holder`, stav), `handover.md` a výsledky práce témy, ktorá nemá repo projektu (v gite, v jazyku repa projektu; výsledky témy s repom projektu ležia v `topics/<topic>/` toho repa, brain drží ich väzby v `.tema.json`); `topics/<topic>/tmp/` sú pracovné súbory mimo gitu, lokálne a pominuteľné. `topics/<x>` píše iba jej manažér (zámok), ostatné priečinky sú spoločné.
 - `memory/`: fakty o neľudských subjektoch (1 súbor = 1 subjekt); fakty o ľuďoch patria do `osoby/` repa operátora.
 - `decisions/`: voľby (jedna vec = jeden súbor s frontmatter `key`, P-031).
 - `rules/`, `skills/operator/`, `skills/agentic/`: poučenia domény (skilly agenta s `origin: error | routine`, P-032).

@@ -41,9 +41,9 @@ import { bellContinuation } from '../scripts/waker.mjs';
 import { asList } from '../scripts/frontmatter.mjs';
 import { PROJECT_KNOWLEDGE, REPO_HANDOVER } from '../scripts/repo-knowledge.mjs';
 import { scratchReminder, citedScratch, topicResultsLabel } from '../scripts/materialy.mjs';
-import { resultsActive, syncResults, citedWork, tmpOwner, savedLine, countFiles } from '../scripts/results.mjs';
+import { resultsActive, syncResults, citedWork, tmpOwner, savedLine, countFiles, hasWrites, writeRepoResults, resultsHome } from '../scripts/results.mjs';
 import { readTopics } from '../scripts/records.mjs';
-import { topicFiles, handoverTask, confirmRefusal, bellRefusal, ownStepRequested, removeTopicTmp, parseTypeTriage, typeTriageListing, UNCLEAR, NEW_TYPE } from '../scripts/triage.mjs';
+import { handoverTask, confirmRefusal, bellRefusal, ownStepRequested, removeTopicTmp, parseTypeTriage, typeTriageListing, UNCLEAR, NEW_TYPE } from '../scripts/triage.mjs';
 import { hasTypeTriage, targetRepos, targetRepoDir, targetBranch, targetProtected, topicBranch, contentBranch, contentWrite, contentWhere, outputTypes, withTopicHeader, onOrigin, mergedInto, mergeRequest } from '../scripts/target.mjs';
 import { cloneMerge, fastForwardCheckout } from '../scripts/own-clone.mjs';
 import { forkOf, forkOwner, followUpstream } from '../scripts/fork.mjs';
@@ -349,8 +349,8 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
   const writes = [];
   const dirs = [];
   if (own) {
-    const res = syncResults(ctx.brainDir, id, { policy: ctx.policy });
-    if (res.ops.length) writes.push({ id, res });
+    const res = syncResults(ctx.brainDir, id, { ctx, policy: ctx.policy });
+    if (hasWrites(res)) writes.push({ id, res });
     for (const d of res.dirs.filter(mine)) dirs.push({ by: id, dir: d });
   }
   for (const t of readTopics(ctx.brainDir).filter((x) => x.id !== id && x.state !== 'closed')) {
@@ -359,13 +359,18 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
     for (const d of cited.dirs.filter(mine)) dirs.push({ by: t.id, dir: d });
     const files = cited.files.filter(mine);
     if (!files.length) continue;
-    const res = syncResults(ctx.brainDir, t.id, { policy: ctx.policy, handover: t.handover, extra: files.map((abs) => ({ abs, via: 'handover' })), onlyExtra: true });
-    if (res.ops.length) writes.push({ id: t.id, res });
+    const res = syncResults(ctx.brainDir, t.id, { ctx, policy: ctx.policy, handover: t.handover, extra: files.map((abs) => ({ abs, via: 'handover' })), onlyExtra: true });
+    if (hasWrites(res)) writes.push({ id: t.id, res });
   }
   if (writes.length) {
-    const res = brainWrite(ctx, { ops: writes.flatMap((w) => w.res.ops), internal: true, message: `done --topic ${id}: results saved from the work files before they end (P-078)` });
-    out(formatWriteResult(res, writes.flatMap((w) => w.res.saved.map((s) => topicRel(ctx.brainDir, w.id, null) + '/' + s.name))));
+    const message = `done --topic ${id}: results saved from the work files before they end (P-078)`;
+    // The results of a topic with a project repo go into that repo first; a failure stops the close (the work files end with it).
+    const repo = writeRepoResults(ctx, writes, { message });
+    if (repo.failed.size) fail(`done --topic ${id} refused: ${[...repo.failed].map(([t, why]) => `the results of ${t} were not written into the repo of its project (${why})`).join('; ')}; nothing removed, the work files stay. Settle what the line names, then done --topic again (P-078)`);
+    const ops = writes.flatMap((w) => w.res.ops);
+    if (ops.length) out(formatWriteResult(brainWrite(ctx, { ops, internal: true, message }), [...new Set(ops.map((op) => op.path))]));
     for (const w of writes) { const line = savedLine(w.id, w.res); if (line) out(line); }
+    for (const note of repo.notes) out(note);
   }
   // A cited folder without a file has nothing that ends with the topic: no refusal (report-3223e224, 2026-12-08: the
   // handover of another topic named `tmp/_pomocne/` of its own, and the closed topic had an empty folder of that name).
@@ -639,7 +644,7 @@ function removeCopies(ctx, id, topic, names, keepBranch = new Set()) {
 }
 
 /** Triage of layout 3 (spec 5): { listing } | { plan, moves } | { none } ; refusals fail with nothing written. */
-function typeTriage(ctx, id, files, main) {
+function typeTriage(ctx, id, files, main, home) {
   if (!files.length) {
     if (args.triage !== undefined) fail(`--triage: topic ${id} has no files outside tmp/; run done --topic without --triage`);
     return { none: true, moves: [], drop: [] };
@@ -660,7 +665,6 @@ function typeTriage(ctx, id, files, main) {
     const refusal = confirmRefusal(ctx.brainDir, ctx.thread, `done --topic --triage (new type ${plan.newTypes.join(', ')})`);
     if (refusal) fail(`${refusal}\nA new type of outputs is the operator's choice (spec 5.3): propose ${plan.newTypes.map((t) => `vystupy/${t}/`).join(', ')} in the dialog; nothing written, nothing moved, the topic stays open`);
   }
-  const base = topicRel(ctx.brainDir, id);
   // Only a plan with outputs needs the target repo's outputs (a brain of data 2.1 has none; all lines "zanikne" failed there).
   const root = plan.outputs.length ? dataRel(main.dir, 'outputs') : null;
   const targets = new Map();
@@ -669,19 +673,24 @@ function typeTriage(ctx, id, files, main) {
     const to = `${root}/${o.type}/${path.posix.basename(o.rel)}`;
     if (targets.has(to)) fail(`--triage: nothing written: ${o.rel} and ${targets.get(to)} both go to ${to}; rename one in the topic first`);
     targets.set(to, o.rel);
-    const raw = fs.readFileSync(path.join(ctx.brainDir, ...base.split('/'), ...o.rel.split('/')));
+    const raw = home.read(o.rel);
+    if (!raw) fail(`--triage: nothing written: ${home.label(o.rel)} cannot be read`);
     const { content, header } = withTopicHeader(o.rel, raw, id);
-    moves.push({ rel: o.rel, from: `${base}/${o.rel}`, to, content, header, type: o.type, isNew: o.isNew });
+    moves.push({ rel: o.rel, from: home.label(o.rel), to, content, header, type: o.type, isNew: o.isNew });
   }
   return { plan, moves, drop: plan.drop };
 }
 
-/** Write the outputs of the triage into the main target repo (its target branch, or topic/<id>--obsah when protected). */
-function writeOutputs(ctx, id, main, moves) {
-  if (!moves.length) return null;
+/**
+ * Write the outputs of the triage into the main target repo (its target branch, or topic/<id>--obsah when protected).
+ * `leave`: the sorted results of the topic that lie in this repo (topics/<id>/, scripts/results.mjs) leave it in the same
+ * commit: an output is moved, a file that ends is removed (the history of git keeps it).
+ */
+function writeOutputs(ctx, id, main, moves, leave = []) {
+  if (!moves.length && !leave.length) return null;
   const res = contentWrite(ctx, main.dir, id, {
-    message: `done --topic ${id}: outputs of the topic (${moves.map((m) => m.to).join(', ').slice(0, 200)})`,
-    ops: (clone) => moves.flatMap((m) => {
+    message: moves.length ? `done --topic ${id}: outputs of the topic (${moves.map((m) => m.to).join(', ').slice(0, 200)})` : `done --topic ${id}: results of the topic end (${leave.length} file(s))`,
+    ops: (clone) => [...moves.flatMap((m) => {
       const abs = path.join(clone, ...m.to.split('/'));
       if (fs.existsSync(abs)) {
         // A rerun (a merge failed before) finds its own output there: unchanged, nothing to write.
@@ -689,7 +698,7 @@ function writeOutputs(ctx, id, main, moves) {
         throw new Error(`${main.name}/${m.to} exists already with other content; rename ${m.from} in the topic, or ask the operator which version holds (a conflict in content, spec 4.1)`);
       }
       return [{ path: m.to, content: m.content }];
-    }),
+    }), ...leave.map((rel) => ({ path: rel, remove: true }))],
   });
   return res;
 }
@@ -698,24 +707,33 @@ function doneTopic3(ctx, id, topic, knowledge) {
   const holder = readHolder(ctx.brainDir, id);
   const targets = targetRepos(ctx, topic);
   const mainDir = targets.main ? targetRepoDir(ctx, targets.main) : null;
-  const main = targets.main ? (mainDir ? { name: targets.main, dir: mainDir } : { name: targets.main, error: `target repo ${targets.main} is not on this machine` }) : { error: `topic ${id} has no target repo (no repos in .tema.json, no default_repo in the policy of the domain brain, spec 4.5)` };
-  const files = topicFiles(ctx.brainDir, id);
-  const triage = typeTriage(ctx, id, files, main);
+  // The files of the topic: its results where they lie (the repo of its project, else the brain; scripts/results.mjs).
+  const home = resultsHome(ctx, id);
+  // A topic whose results lie in the repo of its project sorts them into the outputs of that repo, also when its record
+  // names no target repo (the project it was created in).
+  const main = targets.main ? (mainDir ? { name: targets.main, dir: mainDir } : { name: targets.main, error: `target repo ${targets.main} is not on this machine` })
+    : home.repo ? { name: home.repo.name, dir: home.repo.dir }
+      : { error: `topic ${id} has no target repo (no repos in .tema.json, no default_repo in the policy of the domain brain, spec 4.5)` };
+  const files = home.files();
+  const triage = typeTriage(ctx, id, files, main, home);
   if (triage.listing) { out(triage.listing); return; }
   const base = topicRel(ctx.brainDir, id);
+  const sorted = [...triage.moves.map((m) => m.rel), ...triage.drop];
   // 1. Outputs into the main target repo first: a refused write leaves the brain as it is (the files stay in the topic).
   let written = null;
-  try { written = writeOutputs(ctx, id, main, triage.moves); }
+  try { written = writeOutputs(ctx, id, main, triage.moves, home.repo ? sorted.filter((r) => home.inRepo(r)).map((r) => home.rel(r)) : []); }
   catch (err) { fail(`done --topic ${id}: writing the outputs into ${main.name} failed, nothing written into brain (the topic stays open with its files): ${err.message}`); }
-  if (written) out(`outputs: ${triage.moves.map((m) => `${m.from} -> ${main.name}/${m.to}${m.header ? '' : ' (not markdown: no topic header)'}`).join(', ')} [${contentWhere(written)}]`);
+  if (written && triage.moves.length) out(`outputs: ${triage.moves.map((m) => `${m.from} -> ${main.name}/${m.to}${m.header ? '' : ' (not markdown: no topic header)'}`).join(', ')} [${contentWhere(written)}]`);
   const triageDone = [
     ...triage.moves.map((m) => `triáž: ${m.from} -> ${main.name}/${m.to}${m.isNew ? ` (nový typ ${m.type}, schválil operátor)` : ''}`),
-    ...(triage.drop.length ? [`triáž: zanikne ${triage.drop.map((r) => `${base}/${r}`).join(', ')}`] : []),
+    ...(triage.drop.length ? [`triáž: zanikne ${triage.drop.map((r) => home.label(r)).join(', ')}`] : []),
   ];
   // 2. The topic branches per target repo (spec 4.1).
   const settled = settleRepos(ctx, id, topic, targets.list);
   for (const line of settled.lines) out(line);
-  const removals = [...triage.moves.map((m) => ({ path: m.from, remove: true })), ...triage.drop.map((r) => ({ path: `${base}/${r}`, remove: true }))];
+  // The sorted files leave the topic folder of the brain (a result of a project repo left it in the commit above).
+  const inBrain = home.repo ? home.brain : home;
+  const removals = sorted.filter((r) => inBrain.has(r)).map((r) => ({ path: `${base}/${r}`, remove: true }));
   if (settled.failures.length || settled.requests.length) {
     // The topic stays open: the sorted files leave it (they are in the target repo or end), the handover says what is left.
     const handover = { path: topicRel(ctx.brainDir, id, 'handover'), content: openHandover(ctx, id, { done: triageDone, files: triage.moves.map((m) => `${main.name}/${m.to}`), failures: settled.failures, requests: settled.requests }) };
@@ -772,6 +790,13 @@ function cancelTopic3(ctx, id, topic) {
   }
   for (const line of removeCopies(ctx, id, topic, targets.list, local)) out(line);
   const base = topicRel(ctx.brainDir, id);
+  // The results of the topic in the repo of its project end with it, as topics/<id>/ of the brain does.
+  const home = resultsHome(ctx, id);
+  const there = home.repo ? home.files().filter((r) => home.inRepo(r)) : [];
+  if (there.length) {
+    try { out(`cancel: ${there.length} result(s) of the topic removed from ${home.label()} [${contentWhere(contentWrite(ctx, home.repo.dir, id, { ops: [{ path: home.rel('').replace(/\/$/, ''), remove: true }], message: `done --topic --cancel ${id}: results of the topic end` }))}]`); }
+    catch (err) { fail(`done --topic --cancel ${id}: the results of the topic in ${home.label()} were not removed, nothing removed in brain: ${err.message}`); }
+  }
   const res = brainWrite(ctx, { ops: [{ path: base, remove: true }], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` });
   out(formatWriteResult(res, [`${base}/`]));
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed`);
