@@ -88,7 +88,8 @@ try {
         process.stdout.write(`${brainDir}: ${formatWriteResult(res, [rel])}\n`);
       } catch (err) { failed++; process.stdout.write(`${brainDir}: ${err.message}\n`); }
     }
-    process.stdout.write(`workflow_version ${want}: the install switches at the next session start (or /clear)${args.all ? '' : '; other brains on this machine: brain.mjs pin --all'}\n`);
+    // A run that wrote nothing (every brain refused: the rights gate, P-052) announces no switch.
+    if (failed < brains.length) process.stdout.write(`workflow_version ${want}: the install switches at the next session start (or /clear)${args.all ? '' : '; other brains on this machine: brain.mjs pin --all'}\n`);
     if (failed) process.exit(1);
   } else if (cmd === 'maintainer') {
     // flow-public#21: policy.maintainer (the issue repo of error.mjs report) had no writer; a hand edit of policy.json is

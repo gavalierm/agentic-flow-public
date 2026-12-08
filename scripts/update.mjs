@@ -84,6 +84,19 @@ export function pinValue(version, { min = PIN_MIN } = {}) {
 }
 
 /**
+ * Two pins that select the same release: "latest" is the newest release of the installed major version, the same as the
+ * pin "N" of that major (operator 2026-12-08: a brain without a pin reported a conflict with a brain pinned "2" while
+ * both ran the same release; the record compared the words).
+ */
+export function samePin(a, b, root) {
+  if (String(a) === String(b)) return true;
+  const cur = git(['describe', '--tags', '--exact-match', '--match', 'v*'], { cwd: root });
+  const installed = cur.ok && semver(cur.stdout).length ? major(cur.stdout) : null;
+  const of = (p) => (String(p) === 'latest' ? installed : majorPin(p));
+  return installed !== null && of(a) !== null && of(a) === of(b);
+}
+
+/**
  * One install serves every project on the machine, the pin lives in each brain (issue flow-public#2).
  * `~/.config/agentic-flow/pin.json` records which brain set the clone and the pin each brain on this machine had last
  * time (null: no pin); `brain.mjs pin --all` uses the same list.

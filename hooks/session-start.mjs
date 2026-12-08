@@ -11,7 +11,7 @@ import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
 import { brainPull, brainPullNote, brainPullRefusal } from '../scripts/brain.mjs';
-import { pinClone, pinFile, readPins, newerReleases, upgradeNote } from '../scripts/update.mjs';
+import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote } from '../scripts/update.mjs';
 import { PLUGIN_ROOT } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
 import { catalogBoot } from '../scripts/catalog/hooks.mjs';
@@ -110,7 +110,7 @@ export function pullBrain(ctx) {
 export function pinWorkflow(ctx, root = PLUGIN_ROOT, env = process.env) {
   const want = ctx.policy?.workflow_version || 'latest';
   const src = ctx.policy?.workflow_version ? 'brain policy workflow_version' : 'default workflow_version latest (no pin in the brain policy)';
-  const conflict = pinConflict(ctx, String(want), env, src);
+  const conflict = pinConflict(ctx, String(want), env, src, root);
   if (conflict) return conflict;
   let r;
   try { r = pinClone(root, want); } catch (err) { r = { status: 'failed', reason: err.message }; }
@@ -135,7 +135,7 @@ function brainKey(ctx) {
   try { return fs.realpathSync(ctx.brainDir); } catch { return ctx.brainDir; }
 }
 
-export function pinConflict(ctx, want, env = process.env, src = 'brain policy workflow_version') {
+export function pinConflict(ctx, want, env = process.env, src = 'brain policy workflow_version', root = PLUGIN_ROOT) {
   if (!ctx.brainDir) return null;
   const pins = readPins(env);
   const brain = brainKey(ctx);
@@ -143,7 +143,7 @@ export function pinConflict(ctx, want, env = process.env, src = 'brain policy wo
   // A brain recorded without a pin (null, before the default became "latest") follows the newest release.
   const prev = pins.brains?.[brain] === null ? 'latest' : pins.brains?.[brain];
   const changed = prev !== undefined && prev !== want;
-  if (!owner || owner === brain || changed || pins.clone.version === want || !fs.existsSync(owner)) return null;
+  if (!owner || owner === brain || changed || samePin(pins.clone.version, want, root) || !fs.existsSync(owner)) return null;
   recordPin(ctx, want, env, false);
   return `workflow not switched to ${want} (${src}): brain ${owner} pins ${pins.clone.version} and this machine has one install for all projects; set the same workflow_version in every brain on this machine: brain.mjs pin <version> --all (tell the operator) (P-040)`;
 }
