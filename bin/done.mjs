@@ -367,9 +367,12 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
     out(formatWriteResult(res, writes.flatMap((w) => w.res.saved.map((s) => topicRel(ctx.brainDir, w.id, null) + '/' + s.name))));
     for (const w of writes) { const line = savedLine(w.id, w.res); if (line) out(line); }
   }
-  if (dirs.length) {
+  // A cited folder without a file has nothing that ends with the topic: no refusal (report-3223e224, 2026-12-08: the
+  // handover of another topic named `tmp/_pomocne/` of its own, and the closed topic had an empty folder of that name).
+  const full = dirs.map((d) => ({ ...d, n: countFiles(d.dir) })).filter((d) => d.n > 0);
+  if (full.length) {
     const rel = (abs) => path.relative(ctx.brainDir, abs).split(path.sep).join('/');
-    fail(`done --topic ${id} refused: ${dirs.map((d) => `the handover of ${d.by} cites the folder ${rel(d.dir)}/ (${countFiles(d.dir)} file(s))`).join('; ')}. The work files of ${id} end with the topic (outside git): save what of the folder is needed (save.mjs result <file> --topic <that topic>; a file from outside: save.mjs source), then rewrite the line of the handover to the saved files (save.mjs handover <topic> --done-replace "..": the whole Hotové; --done only adds), or remove the line when nothing of the folder is needed; then done --topic again (P-078, P-018)`);
+    fail(`done --topic ${id} refused: ${full.map((d) => `the handover of ${d.by} cites the folder ${rel(d.dir)}/ (${d.n} file(s))`).join('; ')}. The work files of ${id} end with the topic (outside git): save what of the folder is needed (save.mjs result <file> --topic <that topic>; a file from outside: save.mjs source), then rewrite the line of the handover to the saved files (save.mjs handover <topic> --done-replace "..": the whole Hotové; --done only adds), or remove the line when nothing of the folder is needed; then done --topic again (P-078, P-018)`);
   }
 }
 
