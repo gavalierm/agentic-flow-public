@@ -53,9 +53,35 @@ function pathBar(view) {
   const last = steps[steps.length - 1];
   const shown = steps.length > 5 ? [...steps.slice(0, 2), null, ...steps.slice(-2)] : steps;
   const step = (x) => (!x ? '<span class="crumb gap">…</span>' : x === last ? `<span class="crumb on${x.cls || ''}">${esc(x.label)}</span>` : `<button class="crumb${x.cls || ''}" ${x.attrs} title="Hore na: ${esc(x.label)}">${esc(x.short || x.label)}</button>`);
-  return `<nav class="path" aria-label="Cesta">${steps.length > 1 ? '<button class="crumb-up" data-act="up" title="O úroveň vyššie (Esc)" aria-label="O úroveň vyššie">←</button>' : ''}${shown.map(step).join('<i>›</i>')}</nav>`;
+  return `<nav class="path" aria-label="Cesta">${steps.length > 1 ? `<button class="crumb-up" data-act="up" title="${esc(`Späť o úroveň vyššie: ${steps[steps.length - 2].label} (Esc)`)}">← Späť</button>` : ''}${shown.map(step).join('<i>›</i>')}</nav>`;
 }
 const viewTitle = (label) => pathBar(label);
+/**
+ * The nodes beside the node of the page, in the order their parent shows them: the nodes of the same kind under the
+ * node before it on the path (the records of a kind, of a topic, of a project or joined to a record; the topics of the
+ * queue, of a project or of the brain; the kinds; the projects). { keys, at }.
+ */
+function siblings() {
+  const n = S.view === 'now' && S.focus ? nodeOf(S.focus) : null;
+  if (!n) return { keys: [], at: -1 };
+  const p = S.trail.length > 1 ? nodeOf(S.trail[S.trail.length - 2]) : null;
+  const up = (kind) => (p && p.kind === kind ? p : null);
+  const byDate = (list) => [...list].sort((a, b) => b.date - a.date);
+  let keys = [];
+  if (n.kind === 'kind') keys = KTYPES.map((k) => `k:${k.id}`);
+  else if (n.kind === 'repo') keys = (M.domains.find((d) => d.domain === n.domain) || { repos: [] }).repos.map((x) => x.key);
+  else if (n.kind === 'topic') keys = (up('queue') ? queueOf(M, null) : up('repo') ? [...p.p.topics].sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at) : openTopics(n.domain).sort((a, b) => b.at - a.at)).map((t) => t.key);
+  else if (n.kind === 'rec') keys = (up('rec') ? [...(M.linksOut.get(p.r.ref) || []), ...(M.linksIn.get(p.r.ref) || [])] : byDate(up('topic') ? M.know.filter((r) => r.brain === p.t.brain && r.topic === p.t.id) : up('repo') ? p.p.know : inDomain(M.know, S.domain).filter((r) => r.type === n.r.type))).map((r) => `r:${r.ref}`);
+  keys = [...new Set(keys)].filter((k) => nodeOf(k));
+  return { keys, at: keys.indexOf(S.focus) };
+}
+/** The buttons to the node before and after the node of the page, with its place among them; '' for a node alone. */
+function sideNav() {
+  const { keys, at } = siblings();
+  if (at < 0 || keys.length < 2) return '';
+  const btn = (dir, word, text) => { const k = keys[at + dir]; return `<button class="sib" data-act="side" data-dir="${dir}"${k ? ` title="${esc(`${word}: ${nodeOf(k).label} (kláves ${dir < 0 ? '←' : '→'})`)}"` : ' disabled'} aria-label="${word}">${text}</button>`; };
+  return `<span class="sibs">${btn(-1, 'Predošlý', '‹<span> Predošlý</span>')}<span class="pos" title="Poradie medzi položkami tej istej úrovne">${at + 1} / ${keys.length}</span>${btn(1, 'Ďalší', '<span>Ďalší </span>›')}</span>`;
+}
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
   const you = queueOf(M, S.domain).length;
@@ -245,7 +271,7 @@ function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
   const n = S.focus ? nodeOf(S.focus) : null;
   const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'queue' ? brainQueue(W, H) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
-  return `<div class="crumbs">${pathBar()}<span class="hint">${n ? 'Klik na list: hlbšie · <kbd>Esc</kbd> vyššie' : S.domain ? '<i class="lg-pend"></i>rozhodnutie čaká na teba · <i class="lg-kin"></i>téma už rozhodla' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
+  return `<div class="crumbs">${pathBar()}${sideNav()}<span class="hint">${n ? 'Klik na list: hlbšie · <kbd>←</kbd> <kbd>→</kbd> vedľajší · <kbd>Esc</kbd> späť' : S.domain ? '<i class="lg-pend"></i>rozhodnutie čaká na teba · <i class="lg-kin"></i>téma už rozhodla' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
       <span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${S.enter ? ` enter${S.rise ? ' rise' : ''}` : ''}" style="height:${stage.height}px">${stage.html}</div>`;
 }
@@ -473,7 +499,7 @@ function detailScan(key) {
   const kin = p.items.filter((x) => x.g === i.g && x !== i).sort((a, b) => b.b - a.b);
   const kv = [['veľkosť', `${bytes(i.b)} (${Math.round((i.b / total) * 100)} % brainu)`], i.r ? ['projekt', esc(i.r)] : null, i.n ? ['súbory', String(i.n)] : null, i.st ? ['stav témy', esc(i.st)] : null,
     i.p ? ['miesto', `<code>${esc(i.p)}</code>`] : null].filter(Boolean);
-  return `<div class="d-head"><div class="row1"><i class="kdot c-${i.c}"></i><span class="tag proj-tag">${esc(p.domain)}</span><span class="tag">${cls.label}</span><button class="d-close" data-act="close" title="Zavrieť (Esc)">Esc ×</button></div>
+  return `<div class="d-head"><div class="row1"><i class="kdot c-${i.c}"></i><span class="tag proj-tag">${esc(p.domain)}</span><span class="tag">${cls.label}</span><button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
       <h2>${esc(i.g)}</h2><div class="sub">${esc(i.l)}</div></div>
     <div class="d-sec"><div class="sc-pill" style="--cc:var(--c-${i.c.toLowerCase()})"><i class="c-${i.c}"></i>${cls.label} · ${cls.verdict}</div><div>${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : cls.what)}</div>
       ${i.act ? `<div style="margin-top:6px"><b>Krok:</b> ${esc(i.act)}. <span class="dim">Board iba číta: krok urobí vlákno témy.</span></div>` : ''}</div>
@@ -513,13 +539,13 @@ function textBlock(ref) {
 }
 const recLink = (r) => `<button data-act="rec" data-ref="${esc(r.ref)}"><i class="kdot ${r.type}"></i>${recTexts(r, 'id', 'tt', 26)}</button>`;
 /** From the text of a thing into the brain: the thing as the centre, what it is joined to around it. */
-const diveBtn = (key) => (S.view === 'now' && S.focus === key ? '' : `<button class="d-dive" data-act="focus" data-key="${esc(key)}" title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
+const diveBtn = (key) => (S.view === 'now' && S.focus === key ? sideNav() : `<button class="d-dive" data-act="focus" data-key="${esc(key)}" title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
 function detailTopic(t) {
   const th = t.thread;
   const decisions = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
   const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
   const sec = (title, items, cls = '') => (items.length ? `<div class="d-sec ${cls}"><h4>${title}</h4><ul>${items.map((x) => `<li>${mdInline(x)}</li>`).join('')}</ul></div>` : '');
-  return `<div class="d-head"><div class="row1"><i class="dot ${t.stuck.length ? 'stuck' : t.lane}"></i><span class="tag proj-tag">${esc(t.domain)}</span><span class="tag">${esc(LANE[t.lane].label)}</span>${diveBtn(t.key)}<button class="d-close" data-act="close" title="Zavrieť (Esc)">Esc ×</button></div>
+  return `<div class="d-head"><div class="row1"><i class="dot ${t.stuck.length ? 'stuck' : t.lane}"></i><span class="tag proj-tag">${esc(t.domain)}</span><span class="tag">${esc(LANE[t.lane].label)}</span>${diveBtn(t.key)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
       <h2>${esc(t.label)}</h2><div class="sub">${esc(t.title ? t.subject : '')}</div></div>
     <div class="d-sec"><div class="thread"><div class="ti"><b>${esc(th ? th.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno')}</b><span>${esc(th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '')}</span></div>${threadGo(th, 'Otvoriť vlákno →')}</div></div>
     ${sec('Zaseknuté', t.stuck, 'bad')}${sec('Otázky na teba', t.questions, 'hot')}${sec('Úlohy pre teba', t.tasks, 'hot')}${sec('Ďalší krok', t.next)}
@@ -544,7 +570,7 @@ function detailRec(r) {
     r.origin ? ['pôvod', esc(r.origin)] : null, r.owner ? ['vlastník', esc(r.owner)] : null,
     r.topic ? ['téma', M.byKey.has(topicKey) ? `<button data-act="topic" data-key="${esc(topicKey)}" style="color:var(--accent)">${esc(r.topic)}</button>` : `${esc(r.topic)} <span class="dim">(uzavretá)</span>`] : null,
     isNote && r.reason ? ['dôvod', esc(r.reason)] : null].filter(Boolean);
-  return `<div class="d-head"><div class="row1"><i class="kdot ${r.type}"></i><span class="tag proj-tag">${esc(r.domain)}</span><span class="tag">${esc(isNote ? 'zápisok' : KTYPE[r.type].one)}</span>${diveBtn(`r:${r.ref}`)}<button class="d-close" data-act="close" title="Zavrieť (Esc)">Esc ×</button></div>
+  return `<div class="d-head"><div class="row1"><i class="kdot ${r.type}"></i><span class="tag proj-tag">${esc(r.domain)}</span><span class="tag">${esc(isNote ? 'zápisok' : KTYPE[r.type].one)}</span>${diveBtn(`r:${r.ref}`)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
       <h2>${esc(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id)}</h2><div class="sub">${esc(r.type === 'decision' || isNote ? '' : r.title)}</div></div>
     <div class="d-sec"><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>
     ${out.length ? `<div class="d-sec"><h4>Odkazuje na (${out.length})</h4><div class="linklist">${out.map(recLink).join('')}</div></div>` : ''}
@@ -563,7 +589,8 @@ const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
   <dt>slová</dt><dd><b>brain</b> je brain jednej domény: drží poznanie, témy a zápisky pre všetky jej repá; <b>projekt</b> je jedno repo domény, môže mať vlastné poznanie (<code>.brain/</code> v repe); <b>poznanie</b> sú rozhodnutia, pamäť a skilly</dd>
   <dt>klik v mozgu</dt><dd>ponor o úroveň hlbšie: brain, projekt, téma, druh poznania, záznam a jeho väzby; stred otvorí detail alebo zoznam</dd>
   <dt>brain</dt><dd>gule sú poznanie brainu a jeho projektov, vľavo sú projekty a disk, vpravo témy v pohybe; krúžok mimo gule Rozhodnutia je otázka, ktorá čaká na tvoje rozhodnutie, bodka v guli sú rozhodnutia, ktoré téma už urobila</dd>
-  <dt>cesta hore</dt><dd>ukazuje, kde si; klik na krok cesty alebo <kbd>←</kbd> ťa vynorí</dd>
+  <dt>cesta hore</dt><dd>ukazuje, kde si; klik na krok cesty alebo <b>← Späť</b> ťa vynorí o úroveň vyššie</dd>
+  <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>predošlá a ďalšia položka tej istej úrovne v mozgu (ďalší skill, ďalšia téma), bez návratu hore; rovnako tlačidlá <b>‹ Predošlý</b> a <b>Ďalší ›</b> pri ceste a v detaile</dd>
   <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>hľadať a skočiť na tému, záznam, brain, projekt alebo pohľad</dd>
   <dt><kbd>j</kbd> <kbd>k</kbd> <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>ďalšia a predošlá položka zoznamu</dd>
   <dt><kbd>Enter</kbd></dt><dd>otvoriť detail položky</dd>

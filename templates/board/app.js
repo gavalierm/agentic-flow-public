@@ -193,6 +193,22 @@ function goUp() {
   render();
   return true;
 }
+/**
+ * A step to the node beside the node of the page (views.js siblings). The path keeps its depth, so the way up stays;
+ * the detail that was open for the node opens for the next one. False when there is no node on that side.
+ */
+function stepSide(dir) {
+  const { keys, at } = siblings(), key = keys[at + dir];
+  if (at < 0 || !key) return false;
+  const open = S.sel && S.focus === (S.sel.type === 'rec' ? `r:${S.sel.key}` : S.sel.key);
+  S.trail = [...S.trail.slice(0, -1), key];
+  trailTop();
+  const n = nodeOf(key);
+  if (open && !S.sel && n.kind === 'rec') { S.sel = { type: 'rec', key: n.r.ref }; loadText(n.r.ref); }
+  if (open && n.kind === 'topic') S.sel = { type: 'topic', key };
+  writeHash(); render();
+  return true;
+}
 function select(type, key) {
   S.sel = type ? { type, key } : null;
   if (type === 'rec') loadText(key);
@@ -253,6 +269,7 @@ const ACTIONS = {
   home: () => brainTop(true),
   proj: () => brainTop(false),
   up: () => goUp(),
+  side: (d) => stepSide(Number(d.dir)),
   know: (d) => { S.ktype = d.type || null; if (d.q !== undefined) S.kq = d.q; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
@@ -361,6 +378,7 @@ document.addEventListener('keydown', (ev) => {
   if (view) { setView(view.id); return; }
   if (ev.key === '/') { ev.preventDefault(); openPalette(); }
   else if (ev.key === '?') toggleHelp($('#help').hidden);
+  else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { if (stepSide(ev.key === 'ArrowLeft' ? -1 : 1)) ev.preventDefault(); }
   else if (ev.key === 'j' || ev.key === 'ArrowDown') { ev.preventDefault(); moveCursor(1); }
   else if (ev.key === 'k' || ev.key === 'ArrowUp') { ev.preventDefault(); moveCursor(-1); }
   else if (ev.key === 'o' || ev.key === 'O') openThread(ev.key === 'O');
