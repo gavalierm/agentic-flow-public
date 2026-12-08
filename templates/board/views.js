@@ -165,6 +165,17 @@ function repoLeaf(p) {
     tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, p.know.length ? `vlastné poznanie: ${kindCounts(p.know)}` : 'vlastné poznanie nemá, jeho záznamy sú v braine', p.worktrees ? plural(p.worktrees, 'worktree témy', 'worktree tém', 'worktree tém') : '', 'Klikni: témy, poznanie a dáta projektu') };
 }
 
+/**
+ * The parts of a brain, for its pie on the page of the whole brain: its knowledge by kind, its open notes and its open
+ * topics. The order is fixed and is not the order of KTYPES: two parts beside each other have colours that differ
+ * also for a colour-blind eye (checked 2026-12-08; skill and note beside each other do not).
+ */
+const PARTS = [{ id: 'decision', icon: KIND_ICON.decision }, { id: 'skill', icon: KIND_ICON.skill }, { id: 'memory', icon: KIND_ICON.memory }, { id: 'note', icon: KIND_ICON.note, label: 'Zápisky' }, { id: 'topic', icon: 'hash', label: 'Témy' }]
+  .map((p) => ({ ...p, label: p.label || KTYPE[p.id].label, color: `var(--k-${p.id})` }));
+function brainParts(domain, topics) {
+  const know = inDomain(M.know, domain), n = { note: inDomain(M.notes, domain).filter((x) => x.state === 'open').length, topic: topics.length };
+  return PARTS.map((p) => ({ ...p, n: n[p.id] ?? know.filter((r) => r.type === p.id).length }));
+}
 /** The open topics of a place in a number and a line: what its head shows in the brain and over the list. */
 function topicsSum(T) {
   const idle = T.filter((t) => t.lane === 'idle').length, moving = T.length - idle;
@@ -175,16 +186,16 @@ function brainAll(W, H) {
   const nodes = M.domains.map((d) => {
     const T = openTopics(d.domain).sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at);
     const n = (lane) => T.filter((t) => t.lane === lane).length;
-    const you = n('you'), run = n('run'), lead = leadLane(T);
+    const you = n('you'), run = n('run'), lead = leadLane(T), parts = brainParts(d.domain, T);
     return {
-      id: d.domain, name: d.domain, tint: d.tint, n: T.length || '', size: T.length, pips: LANES.filter((l) => n(l.id)).map((l) => `<i class="b-${l.id}">${icon(LANE_ICON[l.id])}${n(l.id)}</i>`).join(''), color: lead ? `var(--${lead})` : 'var(--line-3)',
+      id: d.domain, name: d.domain, tint: d.tint, parts, size: sumOf(parts.map((p) => p.n)), mark: LANE_ICON[lead] || 'check', pips: LANES.filter((l) => n(l.id)).map((l) => `<i class="b-${l.id}">${icon(LANE_ICON[l.id])}${n(l.id)}</i>`).join(''), color: lead ? `var(--${lead})` : 'var(--line-3)',
       note: d.repos.length ? plural(d.repos.length, 'projekt', 'projekty', 'projektov') : '',
       flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: `data-act="domain" data-domain="${esc(d.domain)}"`,
-      tip: tip(d.domain, T.length ? LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ') : 'žiadna otvorená téma', kindCounts(inDomain(M.know, d.domain)), d.repos.length ? `projekty: ${d.repos.map((p) => p.name).join(', ')}` : ''),
+      tip: tip(d.domain, T.length ? `témy: ${LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ')}` : 'žiadna otvorená téma', parts.filter((p) => p.n).map((p) => `${p.n} ${p.label.toLowerCase()}`).join(' · '), d.repos.length ? `projekty: ${d.repos.map((p) => p.name).join(', ')}` : ''),
     };
   });
   const items = sumOf(queue.map((t) => t.needs));
-  return { height: H, html: brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } }) };
+  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
 }
 function brainQueue(W, H) {
   const queue = queueOf(M, null);
@@ -301,8 +312,8 @@ function viewNow() {
   const n = S.focus ? nodeOf(S.focus) : null;
   const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'queue' ? brainQueue(W, H) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
   // The way is in the stage (the nodes behind the page); the bar over it holds the key of the stage and the lanes.
-  const hint = n ? 'Klik na list: hlbšie · uzol nad stredom: späť · <kbd>←</kbd> <kbd>→</kbd> vedľajší' : S.domain ? `${icon('question', 'b-you')}rozhodnutie čaká na teba · ${icon('decision')}téma už rozhodla · <kbd>←</kbd> <kbd>→</kbd> vedľajší brain` : 'Klikni na oblasť, ktorá ťa zaujíma';
-  return `<div class="stage-bar"><span class="hint">${hint}</span><span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
+  const hint = n ? 'Klik na list: hlbšie · uzol nad stredom: späť · <kbd>←</kbd> <kbd>→</kbd> vedľajší' : S.domain ? `${icon('question', 'b-you')}rozhodnutie čaká na teba · ${icon('decision')}téma už rozhodla · <kbd>←</kbd> <kbd>→</kbd> vedľajší brain` : `Brain je koláč svojich častí:${PARTS.map((p) => `<span>${icon(p.icon, `k-${p.id}`, p.label)}<i>${p.label.toLowerCase()}</i></span>`).join('')}`;
+  return `<div class="stage-bar"><span class="hint${n || S.domain ? '' : ' key'}">${hint}</span><span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${enterCls()}" style="height:${stage.height}px">${stage.html}</div>`;
 }
 
@@ -619,6 +630,8 @@ const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
   <dt>slová</dt><dd><b>brain</b> je brain jednej domény: drží poznanie, témy a zápisky pre všetky jej repá; <b>projekt</b> je jedno repo domény, môže mať vlastné poznanie (<code>.brain/</code> v repe); <b>poznanie</b> sú rozhodnutia, pamäť a skilly</dd>
   <dt>ikony stavu</dt><dd class="ic-key">${LANES.map((l) => `<span>${laneIcon(l.id)}${l.label.toLowerCase()}</span>`).join('')}<span>${laneIcon('stuck')}zaseknuté</span></dd>
   <dt>ikony poznania</dt><dd class="ic-key">${KTYPES.map((k) => `<span>${kindIcon(k.id)}${k.one}</span>`).join('')}<span>${kindIcon('note')}zápisok</span><span>${icon('question', 'b-you')}otázka na teba</span><span>${icon('task', 'b-you')}úloha pre teba</span></dd>
+  <dt>koláč brainu</dt><dd>na úvodnej stránke je každý brain prstenec lalokov: lalok je časť brainu a jeho šírka je podiel časti na záznamoch brainu; veľkosť prstenca rastie s počtom záznamov; ikona v strede je stav tém brainu</dd>
+  <dt>časti brainu</dt><dd class="ic-key">${PARTS.map((p) => `<span>${icon(p.icon, `k-${p.id}`)}${p.label.toLowerCase()}</span>`).join('')}</dd>
   <dt>klik v mozgu</dt><dd>ponor o úroveň hlbšie: brain, projekt, téma, druh poznania, záznam a jeho väzby; stred otvorí detail alebo zoznam</dd>
   <dt>brain</dt><dd>gule sú poznanie brainu a jeho projektov, vľavo sú projekty a disk, vpravo témy v pohybe; otáznik mimo gule Rozhodnutia je otázka, ktorá čaká na tvoje rozhodnutie, smerovník v guli sú rozhodnutia, ktoré téma už urobila</dd>
   <dt>cesta späť</dt><dd>rovnaká na každej stránke: rozmazaný uzol vľavo hore je miesto, z ktorého si prišiel, a linka z neho vedie do stránky; klik naň ťa vynorí. Za ním sa do diaľky zmenšujú vyššie úrovne, klik sa vynorí až tam. V mozgu je cesta nad stredom, v zozname v jeho hlavičke</dd>

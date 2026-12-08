@@ -94,9 +94,40 @@ function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0, link
 }
 
 /** An area as an orb: its number inside, its name under it (`icon` before the name, `pips` what moves in it as icons with counts, `sub` a line of text, `note` what it holds). */
+/**
+ * The parts of a brain as a pie in the shape of a brain (operator 2026-12-08: "a number that says nothing is useless:
+ * a pie, in a brain design, of all its parts"): a ring of lobes, a lobe a part ({ label, n, color }), its angle the
+ * share of the part, its outer edge in folds. A part that is there is seen: it has PIE.min of the ring at least. The
+ * gap between two lobes has the same width at both edges. `r` is the radius of the mark, `name` whose parts they are;
+ * the middle is free for the state of the brain. A lobe says its part and share under the pointer.
+ */
+const PIE = { out: .88, in: .44, fold: .4, bulge: .7, min: .07 };
+function brainPie(parts, r, name) {
+  const list = parts.filter((p) => p.n > 0), total = sumOf(list.map((p) => p.n));
+  if (!total) return '';
+  const raw = list.map((p) => Math.max(PIE.min, p.n / total)), sum = sumOf(raw);
+  const ro = r * PIE.out, ri = r * PIE.in, line = Math.max(.8, r * .03), gap = list.length > 1 ? Math.max(1.4, r * .05) : 0;
+  const at = (rad, a) => `${f1(r + Math.cos(a) * rad)} ${f1(r + Math.sin(a) * rad)}`;
+  let a = -Math.PI / 2, lobes = '';
+  list.forEach((p, i) => {
+    const span = (raw[i] / sum) * 2 * Math.PI, a0 = a, a1 = a + span, mid = a + span / 2;
+    a = a1;
+    const o0 = a0 + Math.asin(gap / ro), o1 = a1 - Math.asin(gap / ro), i0 = Math.min(mid, a0 + Math.asin(gap / ri)), i1 = Math.max(mid, a1 - Math.asin(gap / ri));
+    // The outer edge: a fold a PIE.fold of the angle, each one an arc with a smaller radius than the ring, so it bulges out.
+    const folds = Math.max(1, Math.round((o1 - o0) / PIE.fold)), step = (o1 - o0) / folds, rb = f1(2 * ro * Math.sin(step / 2) * PIE.bulge);
+    let d = `M${at(ro, o0)}`;
+    for (let j = 1; j <= folds; j++) d += `A${rb} ${rb} 0 0 1 ${at(ro, o0 + step * j)}`;
+    // The inner edge in two arcs: one arc of a whole ring has no direction.
+    d += `L${at(ri, i1)}A${f1(ri)} ${f1(ri)} 0 0 0 ${at(ri, (i0 + i1) / 2)}A${f1(ri)} ${f1(ri)} 0 0 0 ${at(ri, i0)}Z`;
+    lobes += `<path class="pl" style="color:${p.color}" stroke-width="${f1(line)}" d="${d}" data-tip="${tip(`${name}: ${p.label.toLowerCase()}`, `${p.n} z ${total} záznamov (${Math.max(1, Math.round((p.n / total) * 100))} %)`, 'Klikni: brain')}"/>`;
+  });
+  return `<svg class="pie" viewBox="0 0 ${f1(r * 2)} ${f1(r * 2)}" aria-hidden="true">${lobes}<circle class="ph" cx="${f1(r)}" cy="${f1(r)}" r="${f1(ri - gap - line)}"/></svg>`;
+}
+/** An area of the brain: an orb with its count, or (with `parts`) the pie of its parts with `mark`, the icon of its state, in the middle. */
 function orbNode(nd, x, y, r, i, sub = true) {
+  const pie = nd.parts ? brainPie(nd.parts, r, nd.name) : '';
   return `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i}">
-      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${nd.icon ? icon(nd.icon) : ''}${esc(nd.name)}</b>${nd.pips ? `<span class="pips">${nd.pips}</span>` : ''}${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}${nd.note && sub ? `<span class="onote">${esc(nd.note)}</span>` : ''}</span></button></div>`;
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav>${pie ? `<span class="orb lobes">${pie}${nd.mark ? icon(nd.mark) : ''}</span>` : `<span class="orb"><b>${nd.n ?? ''}</b></span>`}<span class="olabel"><b>${nd.icon ? icon(nd.icon) : ''}${esc(nd.name)}</b>${nd.pips ? `<span class="pips">${nd.pips}</span>` : ''}${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}${nd.note && sub ? `<span class="onote">${esc(nd.note)}</span>` : ''}</span></button></div>`;
 }
 /** Height of a leaf: two lines with `sub`, else `lines` lines of the text. */
 const leafHeight = (l) => (l.sub ? 46 : 12 + 19 * (l.lines || 1));
@@ -116,35 +147,50 @@ function leafMark(l, box, color, i, W) {
  *   nodes  [{ id, name, pips, note, n, size, color, flow, weight, attrs, tip }]
  * An area keeps its place for good (the place comes from its position in the list), so the eye learns where it is.
  */
-function brainOrbs({ W, H, center, nodes }) {
-  const small = W < 620;
-  const k = Math.max(.6, Math.min(1.08, Math.min(W, H) / 700));
-  const cx = W / 2, cy = H / 2 - 8, rc = 66 * k, maxR = 54 * k;
-  const rx = Math.max(rc + 60, W / 2 - maxR - (small ? 12 : 50)), ry = Math.max(rc + 70, H / 2 - maxR - 56);
-  const n = nodes.length, two = n > 6 && !small;
+function brainOrbs({ W, H: pageH, center, nodes }) {
+  const small = W < 620, n = nodes.length;
+  const k = Math.max(.6, Math.min(1.08, Math.min(W, pageH) / 700));
+  // The middle holds an icon, a number and a line of text: it is not smaller than they need.
+  const rc = Math.max(46, 66 * k), maxR = 54 * k;
+  // A narrow page has no room for a ring of names: the middle is on top and the areas go down under it,
+  // left and right in turn (the page scrolls).
+  const PITCH = 70, top = rc * 2 + 80;
+  const H = small ? Math.max(pageH, top + (n - 1) * PITCH + maxR + 70) : pageH;
+  const cx = W / 2, cy = small ? rc + 18 : H / 2 - 8;
+  const rx = Math.max(rc + 60, W / 2 - maxR - 50), ry = Math.max(rc + 70, H / 2 - maxR - 56);
+  const two = n > 6;
   const placed = nodes.map((nd, i) => {
-    const h = hash32(nd.id);
-    // A narrow page puts the first area on the top: two areas beside each other there have no room for their names.
-    const a = -Math.PI / 2 + ((i + (small ? 0 : .5)) / n) * 2 * Math.PI + ((h % 100) / 100 - .5) * (Math.PI / n) * .5;
-    const f = two ? (i % 2 ? .64 : 1) : small ? (n > 5 && i % 2 ? .72 : 1) : .88;
-    const r = nd.size ? Math.min(maxR, (25 + 8 * Math.sqrt(nd.size)) * k) : 21 * k;
+    // `size` is the number of the records of the brain: the radius grows with its root.
+    const r = nd.size ? Math.min(maxR, (24 + 2.1 * Math.sqrt(nd.size)) * k) : 21 * k;
+    if (small) return { ...nd, r, x: cx + (i % 2 ? 1 : -1) * W * .24, y: top + i * PITCH };
+    const a = -Math.PI / 2 + ((i + .5) / n) * 2 * Math.PI + ((hash32(nd.id) % 100) / 100 - .5) * (Math.PI / n) * .5;
+    const f = two ? (i % 2 ? .64 : 1) : .88;
     return { ...nd, r, x: cx + Math.cos(a) * rx * f, y: cy + Math.sin(a) * ry * f };
   });
   let links = '', html = '';
   placed.forEach((nd, i) => {
     const { x, y, r } = nd;
-    // The name is under the orb: an arrow that goes down starts under the name, not across it.
-    const down = cy - y > Math.abs(cx - x);
-    const core = { x: cx, y: cy, r: rc + 6 }, orb = down ? { x, y: y + r + 48 + (nd.note && !small ? 16 : 0), r: 3 } : { x, y, r: r + 8 };
-    // An arrow goes around the other areas: of the bends it may take, the one the farthest from their orbs and names.
-    const others = placed.filter((o) => o !== nd).flatMap((o) => [{ x: o.x, y: o.y, r: o.r + 16 }, { x: o.x, y: o.y + o.r + 26, r: 46 }]);
-    const free = (c) => Math.min(...[.2, .35, .5, .65, .8].map((t) => { const p = c.at(t); return Math.min(...others.map((o) => Math.hypot(p.x - o.x, p.y - o.y) - o.r)); }));
-    const c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(30, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
+    let c;
+    if (small) {
+      // The areas of a narrow page join one trunk under the middle: no line goes across a name.
+      const sx = x + (x < cx ? r + 8 : -r - 8), ey = cy + rc + 8, jy = Math.max(ey, y - 44), into = nd.flow === 'in';
+      const turn = `Q${f1(cx)} ${f1(y)} `;
+      c = into ? { d: `M${f1(sx)} ${f1(y)}${turn}${f1(cx)} ${f1(jy)}L${f1(cx)} ${f1(ey)}`, head: `translate(${f1(cx)} ${f1(ey)}) rotate(-90)` }
+        : { d: `M${f1(cx)} ${f1(ey)}L${f1(cx)} ${f1(jy)}${turn}${f1(sx)} ${f1(y)}`, head: `translate(${f1(sx)} ${f1(y)}) rotate(${x < cx ? 180 : 0})` };
+    } else {
+      // The name is under the orb: an arrow that goes down starts under the name, not across it.
+      const down = cy - y > Math.abs(cx - x);
+      const core = { x: cx, y: cy, r: rc + 6 }, orb = down ? { x, y: y + r + 48 + (nd.note ? 16 : 0), r: 3 } : { x, y, r: r + 8 };
+      // An arrow goes around the other areas: of the bends it may take, the one the farthest from their orbs and names.
+      const others = placed.filter((o) => o !== nd).flatMap((o) => [{ x: o.x, y: o.y, r: o.r + 16 }, { x: o.x, y: o.y + o.r + 26, r: 46 }]);
+      const free = (c) => Math.min(...[.2, .35, .5, .65, .8].map((t) => { const p = c.at(t); return Math.min(...others.map((o) => Math.hypot(p.x - o.x, p.y - o.y) - o.r)); }));
+      c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(30, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
+    }
     links += linkPath(c.d, { color: nd.color, width: Math.min(4, 1.2 + (nd.weight || 0) * .35), flow: nd.flow ? 'fwd' : null, head: nd.flow ? c.head : null, i });
     html += orbNode(nd, x, y, r, i + 1, !small);
   });
-  return `<svg class="blinks" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${links}</svg>
-    <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}">${center.icon ? icon(center.icon) : ''}<b>${center.n}</b><span>${esc(center.label)}</span></button></div>${html}`;
+  return { height: H, html: `<svg class="blinks" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${links}</svg>
+    <div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="core" style="--r:${f1(rc)}px;--c:${center.color}" ${center.attrs} data-tip="${center.tip}">${center.icon ? icon(center.icon) : ''}<b>${center.n}</b><span>${esc(center.label)}</span></button></div>${html}` };
 }
 
 /**
