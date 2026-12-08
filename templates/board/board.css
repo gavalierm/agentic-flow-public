@@ -19,7 +19,7 @@
      fill of a quiet control and one ground under the pointer. */
   --r-s: 7px; --r-m: 12px; --r-l: 18px;
   --glass: rgba(13, 22, 32, .72); --hair: rgba(255, 255, 255, .07); --hair-2: rgba(255, 255, 255, .04);
-  --fill: rgba(255, 255, 255, .04); --hover: rgba(20, 34, 49, .75);
+  --fill: rgba(255, 255, 255, .04); --hover: rgba(20, 34, 49, .75); --node: #0b151e;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -36,6 +36,51 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
+/* ---- Shared parts: one rule for each look that repeats. A part below sets only what is its own. ---- */
+/* A text of one line: it ends with … at the edge of its box. */
+.pick-btn > span, .pick-row > span:first-of-type, .card-top .title, .card-foot .th, .line .t, .bar > :first-child, .punch .pn, .cell b, .tm-head span, .ev .kd, .ev .tx, .thread .ti b, .linklist .tt, .pi .t, .nb, .stage-bar .hint, .leaf .ls, .ghost .gl b, .chead .ct span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A text of a few lines: the part sets how many (-webkit-line-clamp). */
+.row .sub, .nitem .pv, .tcore b, .tcore > span, .leaf .lt { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+/* A small fact (a time, a key, a size) in the mono font; quiet where it is not the point of the row. */
+.mono, .live, .card-top .age, .card-foot, .line .m, .bar .num, .punch, .bar.slim > :first-child, .matrix, .map-hint, .ev .tm, .kv dt, .thread .ti span, .linklist .id, .palette-foot, .sibs .pos, .ghost .gl span { font: 11px var(--mono); }
+.card-top .age, .card-foot, .line .m, .bar.slim > :first-child, .map-hint, .ev .tm, .kv dt, .thread .ti span, .palette-foot, .ghost .gl span { color: var(--text-3); }
+.live, .bar .num, .punch .num, .linklist .id, .sibs .pos { color: var(--text-2); }
+/* A short word in capitals: a tag, the kind of an event, the kind of a found thing. */
+.tag, .ev .kd, .pi .k { font: 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+/* Round ends: a control, a count and a head that lies in the space. */
+.isle, .brand, .pick-btn, .tab, .tab .n, .search, .kpi, .chip, .go, .btn, .d-dive, .d-close, .sib, .sc-pill, .sc-strip button, .leaf .ln, .chead { border-radius: 999px; }
+/* A quiet button with a line around it: the way into a thread or into the brain, close, an act of a panel. */
+.go, .btn, .d-dive, .d-close { padding: 3px 10px; border: 1px solid var(--line-2); font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.go, .d-dive, .d-close { margin-left: auto; }
+.go, .d-dive { color: var(--accent); }
+.d-dive, .go:hover, .btn:hover, .d-close:hover { border-color: var(--accent); }
+.btn:hover, .d-close:hover { color: var(--text); }
+.go:hover, .d-dive:hover { background: var(--accent-2); text-decoration: none; }
+/* A count on a control: dark digits on the colour of what it counts. */
+.tab .n, .leaf .ln { flex: none; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; font: 700 10px/1 var(--sans); color: var(--bg); }
+/* The ground under the pointer and the ground of the chosen one: a row of a list, a control of the top bar, a link, a
+   node of the space. The chosen ground is after the ground of the pointer: a chosen row keeps it under the pointer. */
+.kpi:hover, .line:hover, .row:hover, .nitem:hover, .bar:hover, .ev:hover { background: var(--panel-2); }
+.row.sel, .line.sel, .nitem.sel, .finding.sel, .bar.on, .brand:hover, .pick-btn:hover, .pick-row:hover, .pick-row:focus-visible, .search:hover, .help-btn:hover, .linklist button:hover, .linklist a:hover { background: var(--panel-3); }
+.sc-key:hover, .finding[data-act]:hover { background: var(--fill); }
+.leaf:hover, .leaf:focus-visible, .leaf.hot, .bcap:hover, .bcap:focus-visible, .chead:hover, .chead:focus-visible { background: var(--hover); outline: none; }
+/* The sizes of an icon inside a part, and an icon in the colour of its node. */
+.chip .ic, .legend .ic, .linklist .ic, .tm-head .ic, .bhead .ic, .stage-bar .hint .ic { width: 14px; height: 14px; }
+.tab .ic, .kpi .ic, .oname .ic, .leaf > .ic { width: 15px; height: 15px; }
+.pips .ic, .kin .ic { width: 13px; height: 13px; }
+.kpi .ic, .linklist .ic, .bhead .ic { align-self: center; }
+.oname .ic, .leaf > .ic { color: var(--c); }
+/* A key: marks with a word each, in a row that wraps. */
+.legend, .ic-key { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.legend span, .ic-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* A sheet that floats over the space: the islands of the top bar and the detail. */
+.isle, .detail { border: 1px solid var(--hair); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); backdrop-filter: blur(14px); }
+/* A text that lies in the space over lines: the page behind it is cleared. */
+.olabel, .oname, .ghost .gl { text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
+/* The dark inside of a mark that lies on a line. */
+.tcore > .ic, .pend, .kin { background: var(--node); }
+.ph { fill: var(--node); }
+
 /* A chosen brain is felt: its light fills the page and its name stands behind it. The light under a text stays at 13 %
    of the tint or less (the layers, the inner shadow and the name together): above it a grey or a coloured text falls under 4.5:1
    with a light tint (lime, yellow). */
@@ -46,52 +91,45 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .app { position: relative; height: 100%; display: grid; grid-template: "top top" 62px "main detail" minmax(0, 1fr) / minmax(0, 1fr) auto; }
 /* The top bar is three islands that float over the page: where I am (the brain), what I look at (the view), tools. */
 .top { grid-area: top; position: relative; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px; padding: 8px 16px 0; min-width: 0; }
-.isle { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--hair); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); backdrop-filter: blur(14px); }
+.isle { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px; background: var(--glass); }
 /* An island is its own layer (the blur): the first one goes over the others, its menu opens over them. */
 .top > .isle:first-child { justify-self: start; position: relative; z-index: 2; }
 .top > .isle:last-child { justify-self: end; }
-.brand { flex: none; display: flex; align-items: center; gap: 9px; padding: 8px 12px 8px 10px; border-radius: 999px; font: 600 12px var(--mono); letter-spacing: .18em; white-space: nowrap; color: var(--text); }
-.brand:hover { background: var(--panel-3); }
+.brand { flex: none; display: flex; align-items: center; gap: 9px; padding: 8px 12px 8px 10px; font: 600 12px var(--mono); letter-spacing: .18em; white-space: nowrap; color: var(--text); }
 .brand-mark { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent), inset 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent); transition: scale .15s; }
 .brand:hover .brand-mark { scale: 1.2; }
 .pick { position: relative; min-width: 0; }
-.pick-btn { display: flex; align-items: center; gap: 8px; max-width: 250px; padding: 6px 13px 6px 11px; border-radius: 999px; font: 600 15px var(--sans); color: var(--text); background: var(--fill); }
+.pick-btn { display: flex; align-items: center; gap: 8px; max-width: 250px; padding: 6px 13px 6px 11px; font: 600 15px var(--sans); color: var(--text); background: var(--fill); }
 .pick-btn::after { content: ''; flex: none; margin: 4px 0 0 2px; border: 4px solid transparent; border-top-color: currentColor; opacity: .7; }
 #pick-ic { flex: none; display: grid; color: var(--text-3); }
-.pick-btn > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pick-btn:hover { background: var(--panel-3); }
 .pick.on .pick-btn { color: var(--accent); background: var(--accent-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 20%, transparent); }
 .pick.on #pick-ic { color: var(--accent); }
 .pick-menu { position: absolute; left: -4px; top: calc(100% + 12px); z-index: 40; display: grid; gap: 2px; min-width: 300px; max-width: calc(100vw - 24px); max-height: min(72vh, 580px); overflow: auto; padding: 6px; border-radius: var(--r-l); background: rgba(9, 16, 24, .97); border: 1px solid var(--line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); animation: fade .14s ease-out; }
 .pick-menu[hidden] { display: none; }
 .pick-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--r-m); text-align: left; color: var(--text); }
-.pick-row:hover, .pick-row:focus-visible { background: var(--panel-3); outline: none; }
+.pick-row:focus-visible { outline: none; }
 .pick-row.all { margin-bottom: 5px; }
 /* A brain is the ring of the board in its own colour. */
 .pick-row > .ic { color: var(--c); }
 .pick-row.on { background: color-mix(in srgb, var(--c) 12%, #071019); color: var(--c); }
-.pick-row > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.pick-row > span:first-of-type { flex: 1; font-weight: 500; }
 .pick-foot { padding: 8px 12px 4px; font-size: 11px; color: var(--text-3); }
 .tabs { gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.tab { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; color: var(--text-2); white-space: nowrap; transition: background .15s, color .15s; }
+.tab { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 14px; color: var(--text-2); white-space: nowrap; transition: background .15s, color .15s; }
 .tab:hover { background: var(--fill); color: var(--text); }
 .tab.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
-.tab .ic { width: 15px; height: 15px; }
 .tab.on .ic { color: var(--accent); }
-.tab .n { min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font: 700 10px/1 var(--sans); color: var(--bg); background: var(--you); }
-.search { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 12px; border-radius: 999px; color: var(--text-3); white-space: nowrap; }
-.search:hover { background: var(--panel-3); color: var(--text); }
+.tab .n { background: var(--you); }
+.search { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 12px; color: var(--text-3); white-space: nowrap; }
+.search:hover, .help-btn:hover { color: var(--text); }
 .help-btn { flex: none; width: 30px; height: 30px; border-radius: 50%; color: var(--text-3); }
-.help-btn:hover { background: var(--panel-3); color: var(--text); }
 .kpis { display: flex; gap: 2px; min-width: 0; }
-.kpi { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
-.kpi .ic { align-self: center; width: 15px; height: 15px; }
+.kpi { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; white-space: nowrap; }
 .kpi.you { color: var(--you); } .kpi.run { color: var(--run); } .kpi.wait { color: var(--wait); } .kpi.idle { color: var(--idle); }
-.kpi:hover { background: var(--panel-2); }
 .kpi b { font: 600 14px var(--sans); }
 .kpi span { font-size: 12px; color: var(--text-2); }
 .kpi.zero b { color: var(--text-3); }
-.live { flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px 0 6px; font: 11px var(--mono); color: var(--text-2); white-space: nowrap; }
+.live { flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px 0 6px; white-space: nowrap; }
 #live-ic { display: grid; color: var(--text-3); }
 .live.on #live-ic { color: var(--good); animation: blink 2.4s infinite; }
 .live.off #live-ic { color: var(--stuck); }
@@ -106,15 +144,13 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 /* The counts of the lanes of a brain: an icon and a number each. */
 .pips { display: flex; gap: 9px; font: 600 12px var(--sans); }
 .pips > * { display: inline-flex; align-items: center; gap: 3px; font-style: normal; }
-.pips .ic { width: 13px; height: 13px; }
 /* One style of a label: the head of a panel, of a group, of a branch, of a column and of a part of the detail. */
 .panel > h3, .group-row td, .feed-day, .d-sec > h4, .table th, .help-box h3, .bhead { font: 600 11px var(--sans); letter-spacing: .09em; text-transform: uppercase; }
 .b-you { color: var(--you); } .b-run { color: var(--run); } .b-wait { color: var(--wait); } .b-idle { color: var(--idle); } .b-stuck { color: var(--stuck); } .dim { color: var(--text-3); }
 
 .main { grid-area: main; overflow: auto; padding: 16px 20px; outline: none; min-width: 0; container: main / inline-size; }
 .view-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--hair); border-radius: 999px; font-size: 12px; color: var(--text-2); background: var(--fill); white-space: nowrap; }
-.chip .ic { width: 14px; height: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--hair); font-size: 12px; color: var(--text-2); background: var(--fill); white-space: nowrap; }
 .chip:hover { border-color: var(--line-3); color: var(--text); }
 .chip.on { border-color: var(--accent); color: var(--text); background: var(--accent-2); }
 .chip b { font-weight: 600; }
@@ -124,32 +160,31 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .panel > h3 .n { color: var(--text); }
 .panel > h3 .right { margin-left: auto; font-weight: 400; letter-spacing: .04em; text-transform: none; color: var(--text-3); }
 .panel-body { padding: 12px 16px; }
+.panel-body.rows { padding: 6px 0; }
+/* Panels one under the other in a place, and boxes one under the other in a column. */
+.place > .panel + .panel { margin-top: 16px; }
+.col { display: grid; gap: 12px; }
 .empty { padding: 22px 16px; color: var(--text-3); text-align: center; }
 
 .row.flash { animation: flash 2.4s ease-out; }
 @keyframes flash { 0% { background: color-mix(in srgb, var(--accent) 28%, transparent); } 100% { background: transparent; } }
 .card-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.card-top .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.card-top .age { margin-left: auto; font: 11px var(--mono); color: var(--text-3); white-space: nowrap; }
-.tag { font: 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--r-s); border: 1px solid var(--line-2); color: var(--text-2); white-space: nowrap; }
+.card-top .title { font-weight: 600; }
+.card-top .age { margin-left: auto; white-space: nowrap; }
+.tag { padding: 1px 6px; border-radius: var(--r-s); border: 1px solid var(--line-2); color: var(--text-2); }
 .tag.proj-tag { color: var(--text); background: var(--panel-3); }
-.card-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; font: 11px var(--mono); color: var(--text-3); min-width: 0; }
-.card-foot .th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.go { margin-left: auto; white-space: nowrap; padding: 3px 10px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--accent); font-size: 12px; }
-.go:hover { border-color: var(--accent); background: var(--accent-2); text-decoration: none; }
+.card-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
 .line { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); min-width: 0; }
 .line:last-child { border-bottom: 0; }
-.line:hover { background: var(--panel-2); }
-.line .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line .m { font: 11px var(--mono); color: var(--text-3); white-space: nowrap; }
+.line .t { flex: 1; }
+.line .m { white-space: nowrap; }
 .line .m.key { color: var(--text-2); }
 .line .m.late { color: var(--stuck); }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 16px 12px; font-size: 12px; color: var(--text-2); }
-.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend { padding: 8px 16px 12px; font-size: 12px; color: var(--text-2); }
+.view-head .legend { padding: 0; }
 /* The key of the map: its marks are the shapes the canvas draws (a circle a topic, a square a record). */
 .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .legend i.sq { border-radius: 2px; }
-.legend .ic { width: 14px; height: 14px; }
 
 /* tables */
 .table { width: 100%; border-collapse: collapse; }
@@ -158,10 +193,8 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .table td { padding: 10px 12px; border-bottom: 1px solid var(--hair-2); vertical-align: top; }
 .row td > .ic { display: block; margin-top: 2px; }
 .row { cursor: pointer; }
-.row:hover { background: var(--panel-2); }
-.row.sel { background: var(--panel-3); }
 .row .id { font: 12px var(--mono); color: var(--text); }
-.row .sub { color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .sub { color: var(--text-2); -webkit-line-clamp: 2; }
 .row .num { font: 12px var(--mono); white-space: nowrap; text-align: right; }
 .row td.nowrap { white-space: nowrap; }
 .group-row td { padding: 14px 12px 6px; color: var(--text-2); border-bottom: 1px solid var(--hair); }
@@ -171,16 +204,14 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 /* notes, knowledge */
 .split { display: grid; gap: 16px; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); align-items: start; }
 .nitem { display: block; width: 100%; text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--hair-2); }
-.nitem:hover { background: var(--panel-2); }
-.nitem.sel { background: var(--panel-3); }
-.nitem .pv { color: var(--text-2); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nitem .pv { color: var(--text-2); margin-top: 3px; -webkit-line-clamp: 2; }
 .field { width: 100%; padding: 9px 14px; font: 14px var(--sans); color: var(--text); background: var(--fill); border: 1px solid var(--line-2); border-radius: var(--r-m); outline: none; }
 .field:focus { border-color: var(--accent); }
-.matrix { width: 100%; border-collapse: collapse; font: 11px var(--mono); }
+.matrix { width: 100%; border-collapse: collapse; }
 .matrix th { font-weight: 400; color: var(--text-3); text-align: right; padding: 3px 6px; }
 .matrix th:first-child, .matrix td:first-child { text-align: left; color: var(--text-2); }
 .matrix td { text-align: right; padding: 3px 6px; border-top: 1px solid var(--line); }
-.matrix button { font: inherit; color: inherit; }
+.matrix button { font: inherit; color: inherit; text-align: inherit; }
 .matrix button:hover { color: var(--accent); }
 /* The chosen row: the text of the page on the tinted ground, like a chip that is on (4.5:1). */
 .matrix tr.on td { background: var(--accent-2); color: var(--text); }
@@ -188,22 +219,32 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .matrix tr.on td:first-child button { font-weight: 600; }
 .chart svg { display: block; width: 100%; height: auto; }
 .axis { font: 10px var(--mono); fill: var(--text-3); }
+/* Writes by day: a row a brain, a cell a day; the more writes, the more of the accent in the cell (one hue). */
+.punch { display: grid; grid-template-columns: minmax(0, 160px) repeat(var(--days), minmax(0, 1fr)) 62px; gap: 2px; align-items: center; }
+.punch i { height: 22px; border-radius: 3px; background: color-mix(in srgb, var(--accent) var(--v), var(--panel-2)); }
+.punch i:hover { outline: 1px solid var(--accent); }
+.punch .pn { color: var(--text-2); padding-right: 10px; }
+.punch .num { text-align: right; }
+.punch .pd { padding-top: 4px; text-align: center; color: var(--text-3); }
+.punch .pd.off { opacity: .5; }
 
 /* scan */
 .scan-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr); align-items: start; }
 .bar { display: grid; grid-template-columns: 118px minmax(0, 1fr) 70px; gap: 8px; align-items: center; width: 100%; padding: 6px 16px; text-align: left; }
-.bar:hover { background: var(--panel-2); }
-.bar.on { background: var(--panel-3); }
+/* A meter (parts.js meter): `slim` a short name and a small number, `wide` a long name, `in` a row in a padded box. */
+.bar.slim { grid-template-columns: 76px minmax(0, 1fr) 28px; }
+.bar.wide { grid-template-columns: minmax(0, 160px) minmax(0, 1fr) 62px; }
+.bar.in { padding: 3px 0; }
 .bar .stack { display: flex; height: 14px; gap: 2px; }
 .bar .stack i { display: block; height: 100%; min-width: 2px; border-radius: 2px; }
-.bar .num { font: 11px var(--mono); text-align: right; color: var(--text-2); }
+.bar .num { text-align: right; }
 .treemap { position: relative; width: 100%; aspect-ratio: 16 / 9; }
 /* A fill of a class is light: its text is dark (white had 2.8:1 to 3.7:1). The grey class (O) and a dimmed cell are dark: white. */
 .cell { position: absolute; overflow: hidden; padding: 6px 8px; font: 11px/1.3 var(--sans); color: var(--bg); }
 .cell.c-O, .cell.rest { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .45); }
 /* The gap between two cells is the page itself: a clear edge clipped out of the fill, no line (the fill is set by .c-*). */
 .treemap .cell { border: 1.5px solid transparent; border-radius: var(--r-s); background-clip: padding-box; background-image: linear-gradient(165deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 55%); transition: filter .12s; }
-.cell b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cell b { display: block; font-weight: 600; }
 .cell.tiny { padding: 0; border-radius: 4px; }
 .cell[data-act] { cursor: pointer; }
 .cell[data-act]:hover, .cell:focus-visible { filter: brightness(1.14); outline: none; z-index: 1; }
@@ -218,31 +259,26 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .tm-head { position: absolute; left: 6px; right: 6px; top: 2px; height: 20px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
 .tm-head:hover { color: var(--text-2); }
 .tm-head b { font-weight: 600; color: var(--text); }
-.tm-head .ic { width: 14px; height: 14px; }
-.tm-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The answer of the scan: one bar of the project and the classes as its key, with air around. No boxes. */
 .sc-sum { margin: 26px 2px 30px; }
 .sc-strip { display: flex; gap: 3px; height: 14px; }
-.sc-strip button { flex: 1 0 8px; border-radius: 999px; transition: opacity .15s, filter .12s; }
+.sc-strip button { flex: 1 0 8px; transition: opacity .15s, filter .12s; }
 .sc-strip button:hover { filter: brightness(1.15); }
 .sc-strip button.off { opacity: .22; }
 .sc-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
 .sc-key { display: grid; gap: 2px; align-content: start; padding: 12px 14px; text-align: left; border-radius: var(--r-m); min-width: 0; transition: background .12s; }
-.sc-key:hover { background: var(--fill); }
 .sc-key.on { background: color-mix(in srgb, var(--cc) 16%, transparent); }
 .sc-key .k { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); }
 .sc-key > b { font: 600 28px/1.15 var(--sans); letter-spacing: -.02em; }
 .sc-key.zero > b { color: var(--text-3); }
 .sc-key .v { font-size: 13px; color: var(--text); }
 .sc-key .n { font-size: 12px; color: var(--text-3); }
-.sc-pill { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 10px; padding: 4px 11px; border-radius: 999px; background: color-mix(in srgb, var(--cc) 18%, transparent); font-size: 12px; }
+.sc-pill { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 10px; padding: 4px 11px; background: color-mix(in srgb, var(--cc) 18%, transparent); font-size: 12px; }
 .c-V { background: var(--c-v); } .c-L { background: var(--c-l); } .c-S { background: var(--c-s); } .c-B { background: var(--c-b); } .c-O { background: var(--c-o); }
 .finding { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; margin: 2px 6px; padding: 10px 12px; border-radius: var(--r-m); transition: background .12s; }
 .finding:first-of-type { margin-top: 6px; } .finding:last-child { margin-bottom: 6px; }
 .finding > .ic { margin-top: 2px; }
 .finding[data-act] { cursor: pointer; }
-.finding[data-act]:hover { background: var(--fill); }
-.finding.sel { background: var(--panel-3); }
 .finding .fl { margin-left: 8px; color: var(--text-2); }
 .finding .why { font-size: 12px; color: var(--text-3); }
 .finding .size { font: 600 13px var(--sans); white-space: nowrap; text-align: right; }
@@ -251,33 +287,26 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .map-wrap { position: relative; height: calc(100vh - 150px); min-height: 380px; }
 .map-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 .map-wrap canvas.drag { cursor: grabbing; }
-.map-hint { position: absolute; left: 10px; bottom: 8px; font: 11px var(--mono); color: var(--text-3); pointer-events: none; }
+.map-hint { position: absolute; left: 10px; bottom: 8px; pointer-events: none; }
 
 /* feed */
 .feed-day { padding: 14px 16px 6px; color: var(--text-3); }
 .ev { display: grid; grid-template-columns: 44px 86px minmax(0, 1fr); gap: 8px; width: 100%; padding: 6px 16px; text-align: left; align-items: baseline; }
-.ev:hover { background: var(--panel-2); }
 .ev.c { grid-template-columns: 38px minmax(0, 1fr); }
-.ev .tm { font: 11px var(--mono); color: var(--text-3); }
-.ev .kd { font: 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ev .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .kd { color: var(--text-2); }
 .ev .tx b { font-weight: 600; }
 .ev .tx span { color: var(--text-2); }
 
 /* detail */
 /* The detail is a sheet that floats over the space, like the islands of the top bar; it comes in from its side. */
-.detail { grid-area: detail; width: min(470px, 42vw); margin: 10px 12px 12px 0; border: 1px solid var(--hair); border-radius: var(--r-l); background: rgba(11, 19, 27, .88); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); backdrop-filter: blur(14px); overflow-y: auto; animation: sheet .26s cubic-bezier(.2, .8, .3, 1); }
+.detail { grid-area: detail; width: min(470px, 42vw); margin: 10px 12px 12px 0; border-radius: var(--r-l); background: rgba(11, 19, 27, .88); overflow-y: auto; animation: sheet .26s cubic-bezier(.2, .8, .3, 1); }
 @keyframes sheet { from { opacity: 0; translate: 28px 0; } }
 .detail[hidden] { display: none; }
 .d-head { position: sticky; top: 0; z-index: 2; padding: 16px 18px 14px; background: #0e1822; border-bottom: 1px solid var(--hair); }
 .d-head .row1 { display: flex; align-items: center; gap: 7px; }
 .d-head h2 { margin: 8px 0 2px; font: 600 17px/1.3 var(--sans); overflow-wrap: anywhere; }
 .d-head .sub { color: var(--text-2); }
-.d-dive { margin-left: auto; padding: 3px 10px; border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; color: var(--accent); }
-.d-dive:hover { background: var(--accent-2); }
 .d-dive + .d-close { margin-left: 0; }
-.d-close { margin-left: auto; padding: 3px 10px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 12px; color: var(--text-2); }
-.d-close:hover { border-color: var(--accent); color: var(--text); }
 .d-sec { padding: 14px 18px; border-bottom: 1px solid var(--hair-2); }
 .d-sec > h4 { margin: 0 0 8px; color: var(--text-3); }
 .d-sec.hot { background: rgba(251, 179, 21, .07); }
@@ -285,18 +314,16 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .d-sec.bad { background: rgba(235, 98, 99, .08); }
 .d-sec ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 3px 8px; font-size: 12px; }
-.kv dt { color: var(--text-3); font: 11px var(--mono); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv button { color: var(--accent); }
+.d-sec .more { margin-top: 8px; }
 .thread { display: flex; align-items: center; gap: 8px; }
 .thread .ti { min-width: 0; flex: 1; }
-.thread .ti b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread .ti span { font: 11px var(--mono); color: var(--text-3); }
+.thread .ti b { display: block; }
 .linklist { display: grid; gap: 2px; }
 .linklist button, .linklist a { display: flex; gap: 7px; align-items: baseline; text-align: left; padding: 4px 6px; border-radius: var(--r-s); color: var(--text); min-width: 0; }
-.linklist .ic { align-self: center; width: 14px; height: 14px; }
-.linklist button:hover, .linklist a:hover { background: var(--panel-3); text-decoration: none; }
-.linklist .id { font: 11px var(--mono); color: var(--text-2); white-space: nowrap; }
-.linklist .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linklist a:hover { text-decoration: none; }
+.linklist .id { white-space: nowrap; }
 .md { font-size: 13px; overflow-wrap: anywhere; }
 .md h1, .md h2, .md h3, .md h4 { margin: 14px 0 5px; font: 600 12px var(--mono); letter-spacing: .08em; color: var(--accent); }
 .md p { margin: 5px 0; }
@@ -308,8 +335,6 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--line-3); color: var(--text-2); }
 .md table { border-collapse: collapse; margin: 6px 0; display: block; overflow-x: auto; }
 .md td, .md th { border: 1px solid var(--line-2); padding: 3px 6px; text-align: left; }
-.btn { padding: 4px 12px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.btn:hover { border-color: var(--accent); color: var(--text); }
 
 /* overlays */
 .palette, .help { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: center; align-items: flex-start; padding-top: 11vh; background: rgba(3, 6, 10, .6); backdrop-filter: blur(6px); }
@@ -320,20 +345,18 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .pi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 14px; text-align: left; min-width: 0; }
 .pi.on { background: var(--accent-2); }
 .pi.on .k { color: var(--text); }
-.pi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pi .k { font: 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
-.palette-foot { display: flex; gap: 16px; padding: 7px 14px; border-top: 1px solid var(--line-2); font: 11px var(--mono); color: var(--text-3); }
+.pi .t { flex: 1; }
+.pi .k { color: var(--text-3); }
+.palette-foot { display: flex; gap: 16px; padding: 7px 14px; border-top: 1px solid var(--line-2); }
 .help-box { padding: 18px 20px; max-height: 80vh; overflow-y: auto; }
 .help-box h3 { margin: 0 0 12px; color: var(--text-2); }
 .help-box dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 0; }
 .help-box dd { margin: 0; color: var(--text-2); }
-.ic-key { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.ic-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .tip { position: fixed; z-index: 40; max-width: 340px; padding: 8px 11px; background: #02060a; border: 1px solid var(--line-3); border-radius: var(--r-m); font-size: 12px; pointer-events: none; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); }
 .tip[hidden] { display: none; }
 .tip b { display: block; } .tip > span { color: var(--text-2); }
 /* A name with hyphens in one piece (util.js escNb); one longer than its box ends with … instead of a break. */
-.nb { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.nb { display: inline-block; max-width: 100%; vertical-align: bottom; }
 .err { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50; padding: 8px 10px; background: #2a0d0f; border: 1px solid var(--stuck); border-radius: var(--r-m); font: 12px var(--mono); white-space: pre-wrap; }
 .err[hidden] { display: none; }
 .err.info { background: var(--accent-2); border-color: var(--accent); font-family: inherit; }
@@ -343,8 +366,8 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 /* The bar over the stage: the key of the stage and the lanes. The way is in the stage itself (.ghost). */
 .stage-bar { display: flex; align-items: center; gap: 6px; height: 34px; margin-bottom: 12px; min-width: 0; }
 .stage-bar .kpis { flex: none; }
-.stage-bar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-size: 12px; white-space: nowrap; }
-.stage-bar .hint .ic { width: 14px; height: 14px; margin-right: 5px; }
+.stage-bar .hint { color: var(--text-3); font-size: 12px; }
+.stage-bar .hint .ic { margin-right: 5px; }
 /* The key of the pie of a brain: an icon in the colour of the part and its name. */
 .stage-bar .hint.key span { margin-left: 12px; }
 .stage-bar .hint.key i { font-style: normal; color: var(--text-2); }
@@ -357,10 +380,10 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .wl.flow { width: 46px; height: 4px; margin: 0 10px; background: radial-gradient(circle, var(--c) 0 1.3px, transparent 1.9px) 0 50% / 12px 4px repeat-x, linear-gradient(color-mix(in srgb, var(--c) 34%, transparent) 0 0) 0 50% / 100% 1.5px no-repeat; animation: wl 1.1s linear infinite; }
 @keyframes wl { to { background-position: 12px 50%, 0 50%; } }
 /* The detail of a node: to the node before and after it. In the brain the way is in space (.ghost), not in the bar. */
-.sib { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 999px; color: var(--text); font-weight: 600; white-space: nowrap; background: var(--fill); }
+.sib { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-3); color: var(--text); font-weight: 600; white-space: nowrap; background: var(--fill); }
 .sib:not(:disabled):hover { border-color: var(--accent); background: var(--accent-2); }
 .sibs { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
-.sibs .pos { padding: 0 4px; font: 11px var(--mono); color: var(--text-2); white-space: nowrap; }
+.sibs .pos { padding: 0 4px; white-space: nowrap; }
 .sib:disabled { border-color: var(--line); color: var(--text-3); background: none; cursor: default; }
 .d-head .sibs { margin-left: auto; }
 .d-head .sibs + .d-close { margin-left: 0; }
@@ -375,56 +398,59 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 @keyframes flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
 .bnode { position: absolute; width: 0; height: 0; }
 .area { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.orb { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--t, #1d3348) 42%, #1d3348), #0b151e 72%); border: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent);
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 7%, transparent), 0 0 36px color-mix(in srgb, var(--c) 26%, transparent), inset 0 0 20px rgba(0, 0, 0, .5); transition: scale .18s, box-shadow .18s; }
+/* One light for every round node of the brain (operator 2026-12-08: "the glows differ and do not use the tints of the
+   brains; under the pointer a node must light up, not get darker"): `--g` is the colour of the light, the tint of a
+   brain (--t) or else the colour of the node (--c); --ring is the ring around the node and --shine how it shines.
+   Under the pointer the same light is stronger and nothing around gets darker. */
+.orb, .core, .tcore { --g: var(--t, var(--c)); --ring: color-mix(in srgb, var(--g) 7%, transparent); --shine: color-mix(in srgb, var(--g) 30%, transparent); --light: 0 0 0 calc(var(--r) * .16) var(--ring), 0 0 calc(var(--r) * 1.1) var(--shine);
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--t, #22364a) 42%, #22364a), var(--node) 72%); box-shadow: var(--light); transition: scale .18s, box-shadow .18s; }
+.area:hover .orb, .area:focus-visible .orb, .core:hover, .core:focus-visible, .tcore:hover, .tcore:focus-visible { --ring: color-mix(in srgb, var(--g) 14%, transparent); --shine: color-mix(in srgb, var(--g) 52%, transparent); }
+/* A round node lies around its point: --r is its radius. The middle of a place has a thicker edge than an orb. */
+.orb, .core { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; display: grid; }
+.core, .tcore { place-content: center; justify-items: center; border: 2px solid color-mix(in srgb, var(--c) 78%, transparent); }
+.orb { place-items: center; border: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent); box-shadow: var(--light), inset 0 0 20px rgba(0, 0, 0, .5); }
 .orb b { font: 600 min(calc(var(--r) * .62), 58px) var(--sans); color: var(--text); }
-.area:hover .orb, .area:focus-visible .orb { scale: 1.07; box-shadow: 0 0 0 9px color-mix(in srgb, var(--c) 13%, transparent), 0 0 50px color-mix(in srgb, var(--c) 46%, transparent), inset 0 0 20px rgba(0, 0, 0, .5); }
+.area:hover .orb, .area:focus-visible .orb { scale: 1.07; }
 .area:focus-visible, .core:focus-visible, .tcore:focus-visible { outline: none; }
 /* A brain on the page of the whole brain is the pie of its parts (viz.js brainPie): a ring of lobes in the colours of
-   the parts. Its middle holds the state of its topics: the ring there is the colour of the brain, the icon and the
-   glow the colour of the lane that leads. */
+   the parts. Its middle holds the state of its topics: the ring there and the light are the colour of the brain, the
+   icon the colour of the lane that leads. */
 .orb.lobes, .area:hover .orb.lobes, .area:focus-visible .orb.lobes { background: none; border: 0; box-shadow: none; }
-.pie { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 calc(var(--r) * .3) color-mix(in srgb, var(--c) 30%, transparent)); transition: filter .18s; }
-.area:hover .pie, .area:focus-visible .pie { filter: drop-shadow(0 0 calc(var(--r) * .4) color-mix(in srgb, var(--c) 55%, transparent)); }
+.pie { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 calc(var(--r) * .4) var(--shine)); transition: filter .18s; }
 /* A lobe is of the same glass as an orb: a dark fill of its colour and a bright edge. */
-.pl { fill: color-mix(in srgb, currentColor 62%, #0a131b); stroke: currentColor; stroke-linejoin: round; transition: opacity .15s; }
-.pie:hover .pl:not(:hover) { opacity: .45; }
-.ph { fill: #0b151e; stroke: var(--t, var(--line-3)); stroke-width: 1.5; }
+.pl { fill: color-mix(in srgb, currentColor 62%, var(--node)); stroke: currentColor; stroke-linejoin: round; transition: fill .15s; }
+/* The lobe under the pointer lights up; the others stay as they are. */
+.pl:hover { fill: color-mix(in srgb, currentColor 86%, #fff); }
+.ph { stroke: var(--t, var(--line-3)); stroke-width: 1.5; }
 .orb.lobes > .ic { position: relative; width: clamp(11px, calc(var(--r) * .4), 22px); height: clamp(11px, calc(var(--r) * .4), 22px); color: var(--c); pointer-events: none; }
 .area.quiet .orb { border-color: var(--line-2); box-shadow: none; opacity: .8; }
-.olabel { position: absolute; left: 0; top: calc(var(--r) + 9px); translate: -50% 0; display: grid; justify-items: center; white-space: nowrap; line-height: 1.3; text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
-.oname { position: absolute; left: 0; bottom: calc(var(--r) + 9px); translate: -50% 0; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600; line-height: 1.3; text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
-.oname .ic { width: 15px; height: 15px; color: var(--c); }
+.olabel { position: absolute; left: 0; top: calc(var(--r) + 9px); translate: -50% 0; display: grid; justify-items: center; white-space: nowrap; line-height: 1.3; }
+.oname { position: absolute; left: 0; bottom: calc(var(--r) + 9px + var(--up, 0px)); translate: -50% 0; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600; line-height: 1.3; }
 .olabel span { font-size: 12px; }
 .olabel .onote { color: var(--text-3); }
 .area.quiet .oname { font-weight: 500; color: var(--text-2); }
-.core { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 3px;
-  background: radial-gradient(circle at 36% 28%, #25394e, #0a131b 72%); border: 2px solid color-mix(in srgb, var(--c) 80%, transparent);
-  box-shadow: 0 0 0 11px color-mix(in srgb, var(--c) 6%, transparent), 0 0 80px color-mix(in srgb, var(--c) 34%, transparent); transition: scale .18s; }
+.core { gap: 3px; }
 .core::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid var(--c); opacity: 0; animation: ripple 3.4s ease-out infinite; pointer-events: none; }
 @keyframes ripple { 0% { scale: 1; opacity: .5; } 100% { scale: 1.6; opacity: 0; } }
 .core b { font: 600 calc(var(--r) * .72) var(--sans); line-height: 1; color: var(--c); }
 .core .ic { width: calc(var(--r) * .3); height: calc(var(--r) * .3); color: var(--c); }
 .core span { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .core:hover, .core:focus-visible, .tcore:hover, .tcore:focus-visible { scale: 1.04; }
-.tcore { position: absolute; translate: -50% -50%; display: grid; place-content: center; justify-items: center; gap: 5px; padding: 14px 22px; text-align: center; border-radius: 46% 54% 52% 48% / 56% 48% 52% 44%;
-  background: radial-gradient(circle at 34% 26%, #22364a, #0a131b 74%); border: 2px solid color-mix(in srgb, var(--c) 78%, transparent);
-  box-shadow: 0 0 0 10px color-mix(in srgb, var(--c) 6%, transparent), 0 0 70px color-mix(in srgb, var(--c) 30%, transparent); transition: scale .18s; }
+/* The middle of a node page is a soft box, not a circle: --r gives its light the size of a large orb. */
+.tcore { --r: 62px; position: absolute; translate: -50% -50%; display: grid; gap: 5px; padding: 14px 22px; text-align: center; border-radius: 46% 54% 52% 48% / 56% 48% 52% 44%; }
 /* The icon of the node is a badge on its rim, where the line of the way runs in: it takes no room of the name. */
-.tcore > .ic { position: absolute; left: 50%; top: -14px; translate: -50% 0; width: 28px; height: 28px; padding: 5px; border-radius: 50%; color: var(--c); background: #0b151e; border: 1.5px solid color-mix(in srgb, var(--c) 78%, transparent); }
+.tcore > .ic { position: absolute; left: 50%; top: -14px; translate: -50% 0; width: 28px; height: 28px; padding: 5px; border-radius: 50%; color: var(--c); border: 1.5px solid color-mix(in srgb, var(--c) 78%, transparent); }
 .tcore.flat { border-radius: var(--r-l); }
 .tcore.flat b { -webkit-line-clamp: 1; }
 .tcore.flat > span { -webkit-line-clamp: 1; }
-.tcore b { font: 600 16px/1.25 var(--sans); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tcore > span { font-size: 12px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tcore b { font: 600 16px/1.25 var(--sans); -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.tcore > span { font-size: 12px; line-height: 1.3; color: var(--text-2); -webkit-line-clamp: 2; }
 /* A leaf has no box: an icon at the end of its line and a text. One on the left side has the icon last, at the line. */
 .leaf { position: absolute; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 4px; border-radius: var(--r-m); text-align: left; color: var(--text); transition: translate .15s, background .15s; }
 .leaf.r { flex-direction: row-reverse; padding: 0 4px 0 12px; }
-.leaf:hover, .leaf:focus-visible, .leaf.hot { background: var(--hover); translate: 3px 0; text-decoration: none; outline: none; }
+.leaf:hover, .leaf:focus-visible, .leaf.hot { translate: 3px 0; text-decoration: none; }
 .leaf.r:hover, .leaf.r:focus-visible { translate: -3px 0; }
-.leaf > .ic { width: 15px; height: 15px; color: var(--c); }
-.leaf .ln { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font: 700 10px/1 var(--sans); color: var(--bg); background: var(--c); }
+.leaf .ln { background: var(--c); }
 .leaf.two { align-items: flex-start; padding-top: 3px; }
 .leaf[style*="--t:"] .lt { color: var(--t); }
 .leaf.two > .ic { margin-top: 3.5px; }
@@ -432,17 +458,16 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .leaf .lb { flex: 1; min-width: 0; display: grid; }
 .leaf.r .lb { text-align: right; }
 .leaf.two .lt { display: block; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; font-weight: 600; }
-.leaf .ls { font-size: 12px; line-height: 18px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.leaf .lt { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; overflow-wrap: anywhere; }
+.leaf .ls { font-size: 12px; line-height: 18px; color: var(--text-2); }
+.leaf .lt { flex: 1; line-height: 19px; overflow-wrap: anywhere; }
 .leaf .lm { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 /* The way through the brain as nodes in space (viz.js brainTree nav): the node the page came from and the nodes before
    it, each farther one smaller and more blurred (--d), and the nodes beside the area. The orb is blurred, its name is
    not: a name stays readable (4.5:1). Under the pointer a node comes near: sharp and larger. */
 .ghost { position: absolute; z-index: 1; display: flex; align-items: center; gap: 10px; translate: calc(-1 * var(--r)) -50%; transform-origin: var(--r) 50%; text-align: left; color: var(--text-2); transition: scale .18s, color .18s; }
 .ghost > i { flex: none; width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--c) 72%, #fff), color-mix(in srgb, var(--c) 38%, var(--bg)) 72%); box-shadow: 0 0 calc(var(--r) * 1.5) color-mix(in srgb, var(--c) 50%, transparent); filter: blur(calc(var(--d) * 1.1px)); opacity: calc(1.06 - var(--d) * .16); transition: filter .18s, opacity .18s; }
-.ghost .gl { display: grid; min-width: 0; line-height: 1.25; text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
-.ghost .gl b { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: calc(15px - var(--d) * 1px); }
-.ghost .gl span { font: 11px var(--mono); color: var(--text-3); }
+.ghost .gl { display: grid; min-width: 0; line-height: 1.25; }
+.ghost .gl b { max-width: 170px; font-weight: 600; font-size: calc(15px - var(--d) * 1px); }
 .ghost:hover, .ghost:focus-visible { color: var(--text); scale: 1.14; outline: none; }
 .ghost:hover > i, .ghost:focus-visible > i { filter: none; opacity: 1; }
 .ghost.side { flex-direction: column; gap: 5px; translate: -50% calc(-1 * var(--r)); transform-origin: 50% var(--r); text-align: center; }
@@ -454,28 +479,24 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .ghost.inline { position: relative; flex: none; translate: none; transform-origin: 50% 50%; }
 .bhub { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--bg); border: 2px solid var(--c); }
 .bhead { position: absolute; height: 22px; display: flex; align-items: baseline; gap: 8px; padding: 0 6px; color: var(--c); white-space: nowrap; }
-.bhead .ic { align-self: center; width: 14px; height: 14px; }
 .bhead.r { justify-content: flex-end; }
 .bhead span { color: var(--text-3); letter-spacing: 0; text-transform: none; }
 /* the name of the lobes as a whole: it opens them as a list */
 .bcap { border-radius: var(--r-m); transition: background .15s; }
-.bcap:hover, .bcap:focus-visible { background: var(--hover); outline: none; }
 .bcap:hover span { color: var(--text); }
 /* a brain: a question that waits for the operator is outside the lobe of the decisions, a decision the topic already made is inside */
 .bp { fill: none; stroke-width: 1.4; stroke-dasharray: 3 5; stroke-linecap: round; opacity: .6; }
 .bl.hot, .bp.hot { opacity: 1; }
 .borbit { fill: none; stroke: var(--you); stroke-width: 1; stroke-dasharray: 1 6; stroke-linecap: round; opacity: .5; }
-.pend, .kin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; display: grid; place-items: center; background: #0b151e; transition: scale .15s; }
+.pend, .kin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; display: grid; place-items: center; transition: scale .15s; }
 .pend { color: var(--you); }
 .kin { color: var(--c); }
-.kin .ic { width: 13px; height: 13px; }
 .pend:hover, .pend.hot, .kin:hover, .kin.hot { scale: 1.4; }
-.chead { position: absolute; display: flex; align-items: center; gap: 14px; padding: 4px 16px 4px 4px; border-radius: 999px; text-align: left; transition: background .15s; }
-.chead:hover, .chead:focus-visible { background: var(--hover); outline: none; }
+.chead { position: absolute; display: flex; align-items: center; gap: 14px; padding: 4px 16px 4px 4px; text-align: left; transition: background .15s; }
 .chead .orb { position: relative; left: 0; top: 0; flex: none; }
 .chead .ct { display: grid; min-width: 0; line-height: 1.3; }
 .chead .ct b { font-weight: 600; font-size: 16px; }
-.chead .ct span { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chead .ct span { font-size: 12px; color: var(--text-2); }
 /* The list as the node of the page: the same head as the topics of a brain, with the icon of the view in its orb. */
 .chead.here { position: relative; min-width: 0; }
 .chead.here:hover { background: none; }

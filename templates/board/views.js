@@ -23,8 +23,10 @@ const SCAN_CLASS = Object.fromEntries(SCAN_CLASSES.map((c) => [c.id, c]));
 const scanIcon = (c, title = '') => icon(SCAN_CLASS[c].icon, `s-${c}`, title);
 /** The key of a scan item in the selection and in the address: project, class, group, label. */
 const scanKey = (domain, i) => [domain, i.c, i.g, i.l].join('|');
+/** Why a scan item has its class, as a sentence; `or` for an item with no reason. */
+const whyText = (i, or) => (i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : or);
 const selIs = (type, key) => S.sel && S.sel.type === type && S.sel.key === key;
-const projTag = (domain) => (domain && !S.domain ? `<span class="tag proj-tag">${esc(domain)}</span>` : '');
+const projTag = (domain) => (domain && !S.domain ? brainTag(domain) : '');
 const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}${th.settled ? ' · vybavené' : ''}${th.snoozed ? ' · odložené' : ''}${th.archived ? ' · archivované' : ''}` : '');
 // A thread opens in the app of T3 (`app`, no tab of the browser); with Shift, or with no such address, on the web (app.js goThread).
 const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
@@ -34,7 +36,7 @@ function renderKpis() {
   const T = inDomain(M.topics, S.domain);
   const you = T.filter((t) => t.lane === 'you'), items = sumOf(queueOf(M, S.domain).map((t) => t.needs));
   const run = inDomain(M.running, S.domain).length, wait = T.filter((t) => t.lane === 'wait').length, idle = T.filter((t) => t.lane === 'idle' && !t.main).length;
-  const k = (lane, n, label, title) => `<button class="kpi ${lane}${n ? '' : ' zero'}" data-act="lane" data-lane="${lane}" title="${esc(title)}">${icon(LANE_ICON[lane])}<b>${n}</b><span>${label}</span></button>`;
+  const k = (lane, n, label, title) => `<button class="kpi ${lane}${n ? '' : ' zero'}" ${act('lane', { lane })} title="${esc(title)}">${icon(LANE_ICON[lane])}<b>${n}</b><span>${label}</span></button>`;
   return k('you', you.length, 'na tebe', `${plural(you.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba, spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}`)
     + k('run', run, 'beží', 'vlákna, ktoré teraz pracujú')
     + k('wait', wait, 'čaká', 'témy, ktoré čakajú na alarm alebo udalosť')
@@ -83,9 +85,9 @@ function sides() {
  */
 function wayNav() {
   const steps = pathSteps(), behind = S.view === 'now' ? steps.slice(0, -1) : steps;
-  const ups = behind.reverse().map((s, j) => ({ label: s.label, color: s.color, attrs: `data-act="up" data-n="${j + 1}"`, tip: tip(s.label, j ? 'Klikni: vynoriť sa až sem' : 'Klikni: späť o úroveň vyššie (Esc)') }));
+  const ups = behind.reverse().map((s, j) => ({ label: s.label, color: s.color, attrs: act('up', { n: j + 1 }), tip: tip(s.label, j ? 'Klikni: vynoriť sa až sem' : 'Klikni: späť o úroveň vyššie (Esc)') }));
   const { keys, at, name } = sides();
-  const side = (dir) => (at >= 0 && keys[at + dir] !== undefined ? { label: name(keys[at + dir]), attrs: `data-act="side" data-dir="${dir}"`, tip: tip(name(keys[at + dir]), dir < 0 ? 'Predošlý na tejto úrovni (kláves ←)' : 'Ďalší na tejto úrovni (kláves →)') } : null);
+  const side = (dir) => (at >= 0 && keys[at + dir] !== undefined ? { label: name(keys[at + dir]), attrs: act('side', { dir }), tip: tip(name(keys[at + dir]), dir < 0 ? 'Predošlý na tejto úrovni (kláves ←)' : 'Ďalší na tejto úrovni (kláves →)') } : null);
   return { ups, prev: side(-1), next: side(1), pos: at >= 0 && keys.length > 1 ? `${at + 1} / ${keys.length}` : '' };
 }
 /**
@@ -96,26 +98,28 @@ function wayNav() {
 function placeHead(id, { n = '', sub = '', color = 'var(--accent)' } = {}) {
   const v = VIEWS.find((x) => x.id === id), ups = wayNav().ups.slice(0, TREE.up.length);
   const way = ups.map((g, d) => `${ghostNode(g, { r: TREE.up[d], d: d + 1, cls: d ? ' far' : '' })}<i class="wl${d ? ' far' : ' flow'}" style="--c:${g.color || 'var(--text-3)'}"></i>`).reverse().join('');
-  return `<div class="phead"><nav class="way" aria-label="Cesta späť">${way}</nav><div class="chead here" style="--c:${color};--r:21px"><span class="orb">${icon(v.icon)}</span><span class="ct"><b>${v.label}${n === '' ? '' : `<i>${n}</i>`}</b><span>${esc(sub)}</span></span></div></div>`;
+  return `<div class="phead"><nav class="way" aria-label="Cesta späť">${way}</nav>${headNode({ mark: icon(v.icon), name: `${v.label}${n === '' ? '' : `<i>${n}</i>`}`, sub, style: `--c:${color};--r:21px`, cls: ' here' })}</div>`;
 }
+/** The head of a view: the head of its place and, after it, the filters of the list (`rest`, markup). */
+const viewHead = (id, opts, rest = '') => `<div class="view-head">${placeHead(id, opts)}${rest}</div>`;
 /** How the page comes in (app.js placeMove): a dive from the small, a rise from the large, a step to the side from that side. */
 const enterCls = () => (S.enter ? ` enter${S.rise ? ' rise' : S.slide ? (S.slide < 0 ? ' from-l' : ' from-r') : ''}` : '');
 /** The buttons of the detail to the node before and after the node of the page, with its place among them; '' for a node alone. */
 function sideNav() {
   const { keys, at, name } = sides();
   if (at < 0 || keys.length < 2) return '';
-  const btn = (dir, word, text) => { const k = keys[at + dir]; return `<button class="sib" data-act="side" data-dir="${dir}"${k ? ` title="${esc(`${word}: ${name(k)} (kláves ${dir < 0 ? '←' : '→'})`)}"` : ' disabled'} aria-label="${word}">${text}</button>`; };
+  const btn = (dir, word, text) => { const k = keys[at + dir]; return `<button class="sib" ${act('side', { dir })}${k ? ` title="${esc(`${word}: ${name(k)} (kláves ${dir < 0 ? '←' : '→'})`)}"` : ' disabled'} aria-label="${word}">${text}</button>`; };
   return `<span class="sibs">${btn(-1, 'Predošlý', '‹<span> Predošlý</span>')}<span class="pos" title="Poradie medzi položkami tej istej úrovne">${at + 1} / ${keys.length}</span>${btn(1, 'Ďalší', '<span>Ďalší </span>›')}</span>`;
 }
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
   const you = queueOf(M, S.domain).length;
-  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" data-act="view" data-view="${v.id}" title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'now' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'now' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
+  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'now' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'now' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
 }
 /** The menu of the brains: a row a brain with what moves in it; the first row is the whole brain. */
 function renderPick() {
   const moving = LANES.filter((l) => l.id !== 'idle');
-  const row = (domain, name, d, cls = '') => `<button class="pick-row${(S.domain || null) === domain ? ' on' : ''}${cls}" role="option" aria-selected="${(S.domain || null) === domain}" data-act="pickd" data-domain="${esc(domain || '')}" style="--c:${d.tint || TINT_ALL}">${icon('ring')}<span>${esc(name)}</span><span class="pips">${moving.filter((l) => d[l.id]).map((l) => `<b class="b-${l.id}" title="${l.label}">${icon(LANE_ICON[l.id])}${d[l.id]}</b>`).join('')}</span></button>`;
+  const row = (domain, name, d, cls = '') => `<button class="pick-row${(S.domain || null) === domain ? ' on' : ''}${cls}" role="option" aria-selected="${(S.domain || null) === domain}" ${act('pickd', { domain: domain || '' })} style="--c:${d.tint || TINT_ALL}">${icon('ring')}<span>${esc(name)}</span><span class="pips">${moving.filter((l) => d[l.id]).map((l) => `<b class="b-${l.id}" title="${l.label}">${icon(LANE_ICON[l.id])}${d[l.id]}</b>`).join('')}</span></button>`;
   const all = Object.fromEntries(moving.map((l) => [l.id, sumOf(M.domains.map((d) => d[l.id]))]));
   return `${row(null, 'Všetky brainy', all, ' all')}${M.domains.map((d) => row(d.domain, d.domain, d)).join('')}<div class="pick-foot"><kbd>[</kbd> <kbd>]</kbd> predošlý a ďalší · <kbd>0</kbd> všetky</div>`;
 }
@@ -132,7 +136,11 @@ const laneVar = (t) => `var(--${laneOf(t)})`;
 const laneRank = { you: 0, run: 1, wait: 2, idle: 3 };
 const openTopics = (domain) => inDomain(M.topics, domain).filter((t) => !t.main || t.needs);
 const plain = (x) => String(x).replace(/[`*]/g, '');
-const needsText = (t) => plain(t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${t.questions[0]}` : t.tasks[0] ? `» ${t.tasks[0]}` : t.next[0] ? `→ ${t.next[0]}` : stateLine(t, M.now));
+/** What a topic holds next, the most pressing first: where it is stuck, a question, a task, its next step; '' for none. */
+const nextStep = (t) => (t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${t.questions[0]}` : t.tasks[0] ? `» ${t.tasks[0]}` : t.next[0] ? `→ ${t.next[0]}` : '');
+const needsText = (t) => plain(nextStep(t) || stateLine(t, M.now));
+/** The name of the thread that holds a topic. */
+const threadName = (t) => (t.thread ? t.thread.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno');
 /** A node of the brain a path can hold: the queue, a topic, a project (a repo of the brain), a kind of the knowledge (of the brain of the page), a record. */
 function nodeOf(key) {
   if (key === QUEUE) return { kind: 'queue', label: 'Čaká na teba', domain: null };
@@ -147,8 +155,8 @@ const recTexts = (r, keyCls, textCls, max) => (r.name === r.id
   ? `<span class="${textCls}"><b>${esc(r.name)}</b>${r.desc ? ` <span class="dim">${esc(r.desc)}</span>` : ''}</span>`
   : `<span class="${keyCls}">${esc(r.type === 'note' ? r.channel : r.id.length > max ? `${r.id.slice(0, max - 1)}…` : r.id)}</span><span class="${textCls}">${esc(r.title)}</span>`);
 /** A leaf of a record: a dive into the record and its links (a note has no links, it opens its text). */
-const recLeaf = (r) => ({ text: r.name, icon: KIND_ICON[r.type], sub: r.desc, meta: r.type === 'note' ? ago(r.at, M.now) : r.name !== r.id && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? `data-act="rec" data-ref="${esc(r.ref)}"` : `data-act="focus" data-key="r:${esc(r.ref)}"`, tip: tip(r.name, r.desc || r.id, r.author ? `autor: ${r.author}` : '', r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
-const topicLeaf = (t) => ({ text: t.label, icon: LANE_ICON[laneOf(t)], meta: t.needs ? plural(t.needs, 'položka', 'položky', 'položiek') : ago(t.updated, M.now), color: laneVar(t), attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, `${t.domain} · ${LANE[t.lane].label}`, needsText(t)) });
+const recLeaf = (r) => ({ text: r.name, icon: KIND_ICON[r.type], sub: r.desc, meta: r.type === 'note' ? ago(r.at, M.now) : r.name !== r.id && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? act('rec', { ref: r.ref }) : act('focus', { key: `r:${r.ref}` }), tip: tip(r.name, r.desc || r.id, r.author ? `autor: ${r.author}` : '', r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
+const topicLeaf = (t) => ({ text: t.label, icon: LANE_ICON[laneOf(t)], meta: t.needs ? plural(t.needs, 'položka', 'položky', 'položiek') : ago(t.updated, M.now), color: laneVar(t), attrs: act('focus', { key: t.key }), tip: tip(t.label, `${t.domain} · ${LANE[t.lane].label}`, needsText(t)) });
 /** At most LEAF_CAP leaves and one leaf that opens the rest as a list. */
 const capped = (leaves, moreAttrs, cap = LEAF_CAP) => (leaves.length > cap + 1 ? [...leaves.slice(0, cap), { text: `a ďalších ${leaves.length - cap} →`, icon: 'list', color: 'var(--text-3)', attrs: moreAttrs }] : leaves);
 /** The disk scan of a brain (null before the first scan), and of it the items of one project: its data, the code is not measured. */
@@ -161,7 +169,7 @@ const leadLane = (T) => (['you', 'run', 'wait', 'idle'].find((l) => T.some((t) =
 function repoLeaf(p) {
   const size = sumOf(repoItems(p).map((x) => x.b)), lead = leadLane(p.topics);
   const parts = [p.topics.length ? plural(p.topics.length, 'téma', 'témy', 'tém') : '', p.know.length ? plural(p.know.length, 'záznam', 'záznamy', 'záznamov') : '', size ? `dáta ${bytes(size)}` : ''].filter(Boolean);
-  return { text: p.name, icon: lead && lead !== 'idle' ? LANE_ICON[lead] : 'folder', tint: p.tint, sub: [lead && lead !== 'idle' ? LANE[lead].short : '', ...parts].filter(Boolean).join(' · ') || 'bez otvorenej témy', color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--line-3)', attrs: `data-act="focus" data-key="${esc(p.key)}"`,
+  return { text: p.name, icon: lead && lead !== 'idle' ? LANE_ICON[lead] : 'folder', tint: p.tint, sub: [lead && lead !== 'idle' ? LANE[lead].short : '', ...parts].filter(Boolean).join(' · ') || 'bez otvorenej témy', color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--line-3)', attrs: act('focus', { key: p.key }),
     tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, p.know.length ? `vlastné poznanie: ${kindCounts(p.know)}` : 'vlastné poznanie nemá, jeho záznamy sú v braine', p.worktrees ? plural(p.worktrees, 'worktree témy', 'worktree tém', 'worktree tém') : '', 'Klikni: témy, poznanie a dáta projektu') };
 }
 
@@ -190,20 +198,20 @@ function brainAll(W, H) {
     return {
       id: d.domain, name: d.domain, tint: d.tint, parts, size: sumOf(parts.map((p) => p.n)), mark: LANE_ICON[lead] || 'check', pips: LANES.filter((l) => n(l.id)).map((l) => `<i class="b-${l.id}">${icon(LANE_ICON[l.id])}${n(l.id)}</i>`).join(''), color: lead ? `var(--${lead})` : 'var(--line-3)',
       note: d.repos.length ? plural(d.repos.length, 'projekt', 'projekty', 'projektov') : '',
-      flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: `data-act="domain" data-domain="${esc(d.domain)}"`,
+      flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: act('domain', { domain: d.domain }),
       tip: tip(d.domain, T.length ? `témy: ${LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ')}` : 'žiadna otvorená téma', parts.filter((p) => p.n).map((p) => `${p.n} ${p.label.toLowerCase()}`).join(' · '), d.repos.length ? `projekty: ${d.repos.map((p) => p.name).join(', ')}` : ''),
     };
   });
   const items = sumOf(queue.map((t) => t.needs));
-  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: `data-act="focus" data-key="${QUEUE}"`, tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
+  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: act('focus', { key: QUEUE }), tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
 }
 function brainQueue(W, H) {
   const queue = queueOf(M, null);
   const branches = M.domains.map((d) => ({ d, T: queue.filter((t) => t.domain === d.domain) })).filter((x) => x.T.length).map(({ d, T }) => ({
     id: d.domain, label: d.domain, n: T.length, color: T.some((t) => t.stuck.length) ? 'var(--stuck)' : 'var(--you)', flow: 'in',
-    leaves: capped(T.map(topicLeaf), `data-act="domain" data-domain="${esc(d.domain)}"`),
+    leaves: capped(T.map(topicLeaf), act('domain', { domain: d.domain })),
   }));
-  return brainTree({ W, H, branches, nav: wayNav(), center: { title: 'Čaká na teba', icon: 'bell', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
+  return brainTree({ W, H, branches, nav: wayNav(), center: { title: 'Čaká na teba', icon: 'bell', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: act('lane', { lane: 'you' }), tip: 'Otvoriť ako zoznam' } });
 }
 /**
  * A brain (the brain of one domain): its knowledge as lobes, on one side what it is made of (its projects, the repos
@@ -215,10 +223,10 @@ function brainProject(domain, W, H) {
   const know = inDomain(M.know, domain), week = M.now - 7 * DAY;
   const lobes = KTYPES.map((k) => {
     const all = know.filter((r) => r.type === k.id), fresh = all.filter((r) => r.date > week).length;
-    return { id: k.id, icon: KIND_ICON[k.id], n: all.length, size: all.length, name: k.label, sub: fresh ? `+${fresh} za týždeň` : '', subColor: `var(--k-${k.id})`, color: `var(--k-${k.id})`, attrs: `data-act="focus" data-key="k:${k.id}"`, tip: tip(k.label, `${all.length} v braine${fresh ? ` · ${fresh} nových za týždeň` : ''}`, all.some((r) => r.repo) ? `z toho ${all.filter((r) => r.repo).length} v projektoch` : '', 'Klikni: najnovšie a najviac prepojené') };
+    return { id: k.id, icon: KIND_ICON[k.id], n: all.length, size: all.length, name: k.label, sub: fresh ? `+${fresh} za týždeň` : '', subColor: `var(--k-${k.id})`, color: `var(--k-${k.id})`, attrs: act('focus', { key: `k:${k.id}` }), tip: tip(k.label, `${all.length} v braine${fresh ? ` · ${fresh} nových za týždeň` : ''}`, all.some((r) => r.repo) ? `z toho ${all.filter((r) => r.repo).length} v projektoch` : '', 'Klikni: najnovšie a najviac prepojené') };
   }).filter((l, i) => !i || l.size);
   const notes = inDomain(M.notes, domain).filter((n) => n.state === 'open').sort((a, b) => b.at - a.at);
-  if (notes.length) lobes.push({ id: 'notes', icon: 'note', n: notes.length, size: notes.length, name: 'Zápisky', sub: `posledný ${ago(notes[0].at, M.now)}`, subColor: 'var(--text-2)', color: 'var(--k-note)', attrs: 'data-act="view" data-view="notes"', tip: tip('Zápisky', plural(notes.length, 'otvorený zápisok', 'otvorené zápisky', 'otvorených zápiskov'), 'Klikni: zoznam') });
+  if (notes.length) lobes.push({ id: 'notes', icon: 'note', n: notes.length, size: notes.length, name: 'Zápisky', sub: `posledný ${ago(notes[0].at, M.now)}`, subColor: 'var(--text-2)', color: 'var(--k-note)', attrs: act('view', { view: 'notes' }), tip: tip('Zápisky', plural(notes.length, 'otvorený zápisok', 'otvorené zápisky', 'otvorených zápiskov'), 'Klikni: zoznam') });
   const made = (t) => M.know.filter((r) => r.type === 'decision' && r.brain === t.brain && r.topic === t.id).length;
   const leaf = (t) => {
     const have = made(t), pend = t.questions.length, you = t.lane === 'you';
@@ -227,18 +235,18 @@ function brainProject(domain, W, H) {
       pendTip: tip(`${plural(pend, 'rozhodnutie čaká', 'rozhodnutia čakajú', 'rozhodnutí čaká')} na teba`, t.label, ...t.questions.slice(0, 2).map((q) => `? ${plain(q)}`)) };
   };
   const groups = LANES.filter((l) => l.id !== 'idle').map((l) => ({ id: l.id, label: l.label, hicon: LANE_ICON[l.id], color: `var(--${l.id})`, all: T.filter((t) => t.lane === l.id) })).filter((g) => g.all.length)
-    .map((g) => ({ ...g, n: g.all.length, leaves: capped(g.all.map(leaf), `data-act="lane" data-lane="${g.id}"`, g.id === 'you' ? 7 : 5) }));
+    .map((g) => ({ ...g, n: g.all.length, leaves: capped(g.all.map(leaf), act('lane', { lane: g.id }), g.id === 'you' ? 7 : 5) }));
   const sum = topicsSum(T), idle = sum.idle;
-  const quiet = idle ? [{ text: `${plural(idle, 'hotová', 'hotové', 'hotových')} →`, attrs: 'data-act="lane" data-lane="idle"', tip: tip('Hotové témy, ktoré ešte nie sú uzavreté') }] : [];
+  const quiet = idle ? [{ text: `${plural(idle, 'hotová', 'hotové', 'hotových')} →`, attrs: act('lane', { lane: 'idle' }), tip: tip('Hotové témy, ktoré ešte nie sú uzavreté') }] : [];
   const dom = M.domains.find((d) => d.domain === domain), disk = scanOf(domain);
   const side = [];
   if (dom && dom.repos.length) side.push({ id: 'repos', label: 'Projekty', color: 'var(--accent)', leaves: dom.repos.map(repoLeaf) });
   if (disk) {
     const size = (c) => sumOf(disk.items.filter((x) => !c || x.c === c).map((x) => x.b));
-    side.push({ id: 'disk', label: 'Disk', n: bytes(size()), color: 'var(--text-2)', leaves: SCAN_CLASSES.filter((c) => size(c.id)).map((c) => ({ text: c.label, icon: c.icon, meta: bytes(size(c.id)), color: `var(--c-${c.id.toLowerCase()})`, attrs: `data-act="scanview" data-c="${c.id}"`, tip: tip(`${c.label}: ${c.verdict}`, c.what, 'Klikni: sken disku, táto trieda') })) });
+    side.push({ id: 'disk', label: 'Disk', n: bytes(size()), color: 'var(--text-2)', leaves: SCAN_CLASSES.filter((c) => size(c.id)).map((c) => ({ text: c.label, icon: c.icon, meta: bytes(size(c.id)), color: `var(--c-${c.id.toLowerCase()})`, attrs: act('scanview', { c: c.id }), tip: tip(`${c.label}: ${c.verdict}`, c.what, 'Klikni: sken disku, táto trieda') })) });
   }
-  const cap = { label: 'Poznanie', n: `${plural(know.length, 'záznam', 'záznamy', 'záznamov')} →`, attrs: 'data-act="know" data-type=""', tip: tip('Poznanie brainu', 'Rozhodnutia, pamäť a skilly brainu a jeho projektov.', 'Klikni: zoznam s hľadaním') };
-  const head = { n: sum.n, name: 'Témy', sub: sum.sub, color: sum.moving ? 'var(--accent)' : 'var(--line-3)', attrs: 'data-act="view" data-view="topics"', tip: tip('Otvorené témy brainu', 'Klikni: všetky ako zoznam') };
+  const cap = { label: 'Poznanie', n: `${plural(know.length, 'záznam', 'záznamy', 'záznamov')} →`, attrs: act('know', { type: '' }), tip: tip('Poznanie brainu', 'Rozhodnutia, pamäť a skilly brainu a jeho projektov.', 'Klikni: zoznam s hľadaním') };
+  const head = { n: sum.n, name: 'Témy', sub: sum.sub, color: sum.moving ? 'var(--accent)' : 'var(--line-3)', attrs: act('view', { view: 'topics' }), tip: tip('Otvorené témy brainu', 'Klikni: všetky ako zoznam') };
   return brainLobes({ W, H, lobes, groups, quiet, head, side, cap, nav: wayNav(), calm: 'Nič nie je v pohybe.' });
 }
 /** A project of a brain (a repo of its domain): its open topics, the knowledge it keeps in itself, its data on the disk. */
@@ -249,17 +257,17 @@ function brainRepo(p, W, H) {
   // Both are shown, else "Rozhodnutia projektu 1" reads as "the project has one decision" (operator 2026-12-07).
   const shared = M.know.filter((r) => r.brain === p.brain && !r.repo);
   const branches = [
-    { id: 'topics', label: 'Otvorené témy', n: T.length, color: 'var(--accent)', leaves: capped(T.map(topicLeaf), 'data-act="view" data-view="topics"', 8) },
-    { id: 'brain', label: `Poznanie v braine ${p.domain}`, n: shared.length, color: 'var(--text-2)', leaves: KTYPES.map((k) => ({ k, n: shared.filter((r) => r.type === k.id).length })).filter((x) => x.n).map(({ k, n }) => ({ text: k.label, icon: KIND_ICON[k.id], meta: String(n), color: `var(--k-${k.id})`, attrs: `data-act="know" data-type="${k.id}" data-q=""`, tip: tip(`${k.label} v braine ${p.domain}`, 'Záznamy uložené v braine domény, spoločné pre jej projekty.', 'Klikni: zoznam') })) },
-    ...KTYPES.map((k) => ({ id: k.id, label: `${k.label} uložené v projekte`, n: p.counts[`${k.id === 'memory' ? k.id : `${k.id}s`}`], color: `var(--k-${k.id})`, leaves: capped(p.know.filter((r) => r.type === k.id).sort((a, b) => b.date - a.date).map(recLeaf), `data-act="know" data-type="${k.id}" data-q="${esc(p.name)}"`) })),
-    { id: 'disk', label: 'Dáta na disku', n: bytes(sumOf(items.map((x) => x.b))), color: 'var(--text-2)', leaves: capped(items.map((x) => ({ text: x.g === p.name ? x.l : `${x.g}: ${x.l}`, icon: SCAN_CLASS[x.c].icon, meta: bytes(x.b), color: `var(--c-${x.c.toLowerCase()})`, attrs: `data-act="scan" data-key="${esc(scanKey(p.domain, x))}"`, tip: tip(`${x.g}: ${x.l}`, `${bytes(x.b)} · ${SCAN_CLASS[x.c].label} (${SCAN_CLASS[x.c].verdict})`, 'Klikni: čo je vnútri') })), 'data-act="scanview" data-c=""', 8) },
+    { id: 'topics', label: 'Otvorené témy', n: T.length, color: 'var(--accent)', leaves: capped(T.map(topicLeaf), act('view', { view: 'topics' }), 8) },
+    { id: 'brain', label: `Poznanie v braine ${p.domain}`, n: shared.length, color: 'var(--text-2)', leaves: KTYPES.map((k) => ({ k, n: shared.filter((r) => r.type === k.id).length })).filter((x) => x.n).map(({ k, n }) => ({ text: k.label, icon: KIND_ICON[k.id], meta: String(n), color: `var(--k-${k.id})`, attrs: act('know', { type: k.id, q: '' }), tip: tip(`${k.label} v braine ${p.domain}`, 'Záznamy uložené v braine domény, spoločné pre jej projekty.', 'Klikni: zoznam') })) },
+    ...KTYPES.map((k) => ({ id: k.id, label: `${k.label} uložené v projekte`, n: p.counts[`${k.id === 'memory' ? k.id : `${k.id}s`}`], color: `var(--k-${k.id})`, leaves: capped(p.know.filter((r) => r.type === k.id).sort((a, b) => b.date - a.date).map(recLeaf), act('know', { type: k.id, q: p.name })) })),
+    { id: 'disk', label: 'Dáta na disku', n: bytes(sumOf(items.map((x) => x.b))), color: 'var(--text-2)', leaves: capped(items.map((x) => ({ text: x.g === p.name ? x.l : `${x.g}: ${x.l}`, icon: SCAN_CLASS[x.c].icon, meta: bytes(x.b), color: `var(--c-${x.c.toLowerCase()})`, attrs: act('scan', { key: scanKey(p.domain, x) }), tip: tip(`${x.g}: ${x.l}`, `${bytes(x.b)} · ${SCAN_CLASS[x.c].label} (${SCAN_CLASS[x.c].verdict})`, 'Klikni: čo je vnútri') })), act('scanview', { c: '' }), 8) },
   ].filter((b) => b.leaves.length);
   if (!branches.length) branches.push({ id: 'none', label: 'Projekt', n: '', color: 'var(--text-3)', leaves: [{ text: 'Žiadna otvorená téma, žiadne vlastné poznanie. Záznamy projektu sú v braine.', icon: 'folder', lines: 2 }] });
   return brainTree({ W, H, branches, nav: wayNav(), center: { title: p.name, icon: 'folder', sub: `projekt brainu ${p.domain}${p.worktrees ? ` · ${plural(p.worktrees, 'worktree', 'worktree', 'worktree')}` : ''}`, color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--accent)', tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, 'Kód projektu board nemeria ani nečíta.') } });
 }
 function brainTopic(t, W, H) {
   const cpl = leafChars(W);
-  const open = `data-act="topic" data-key="${esc(t.key)}"`;
+  const open = act('topic', { key: t.key });
   const texts = (list, max = 3) => list.map((x) => { const text = plain(x); return { text, lines: Math.max(1, Math.min(max, Math.ceil(text.length / cpl))), attrs: open, tip: tip(text) }; });
   const th = t.thread;
   const know = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
@@ -280,21 +288,21 @@ function brainTopic(t, W, H) {
 function brainKind(k, W, H) {
   const all = inDomain(M.know, S.domain).filter((r) => r.type === k.id);
   const links = (r) => (M.linksOut.get(r.ref) || []).length + (M.linksIn.get(r.ref) || []).length;
-  const list = `data-act="know" data-type="${k.id}"`, color = `var(--k-${k.id})`;
+  const list = act('know', { type: k.id }), color = `var(--k-${k.id})`;
   // Who added the records: the author on every leaf, and a branch of the authors (a leaf opens the list of one author).
   const authors = knowAuthors(all);
   const by = (r, meta) => [meta, r.author].filter(Boolean).join(' · ');
   const branches = [
     { id: 'new', label: 'Najnovšie', color, leaves: [...all].sort((a, b) => b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: by(r, r.date ? ago(r.date, M.now) : '') })) },
     { id: 'hubs', label: 'Najviac prepojené', color, leaves: all.filter((r) => links(r) > 1).sort((a, b) => links(b) - links(a) || b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: by(r, plural(links(r), 'väzba', 'väzby', 'väzieb')) })) },
-    { id: 'authors', label: authors.length === 1 ? 'Autor' : 'Autori', icon: 'person', n: authors.length, color: 'var(--text-2)', leaves: capped(authors.map((a) => ({ text: a, meta: plural(all.filter((r) => r.author === a).length, 'záznam', 'záznamy', 'záznamov'), color: 'var(--text-2)', attrs: `data-act="kauthor" data-author="${esc(a)}" data-type="${k.id}"`, tip: tip(a, `${k.label}, ktoré pridal tento autor`, 'Klikni: zoznam') })), list, 6) },
+    { id: 'authors', label: authors.length === 1 ? 'Autor' : 'Autori', icon: 'person', n: authors.length, color: 'var(--text-2)', leaves: capped(authors.map((a) => ({ text: a, meta: plural(all.filter((r) => r.author === a).length, 'záznam', 'záznamy', 'záznamov'), color: 'var(--text-2)', attrs: act('kauthor', { author: a, type: k.id }), tip: tip(a, `${k.label}, ktoré pridal tento autor`, 'Klikni: zoznam') })), list, 6) },
     { id: 'all', label: 'Všetko', icon: 'list', n: all.length, color: 'var(--text-3)', leaves: [{ text: `${k.label} ako zoznam s hľadaním`, meta: 'zoznam →', attrs: list }] },
   ].filter((b) => b.leaves.length);
   return brainTree({ W, H, branches, nav: wayNav(), center: { title: k.label, icon: KIND_ICON[k.id], sub: `${plural(all.length, 'záznam', 'záznamy', 'záznamov')}${S.domain ? ` · ${S.domain}` : ''}`, color, attrs: list, tip: 'Otvoriť ako zoznam' } });
 }
 /** A record of the knowledge and what it is joined to: a leaf is the next dive. */
 function brainRecord(r, W, H) {
-  const open = `data-act="rec" data-ref="${esc(r.ref)}"`, color = `var(--k-${r.type})`;
+  const open = act('rec', { ref: r.ref }), color = `var(--k-${r.type})`;
   const out = M.linksOut.get(r.ref) || [], inn = M.linksIn.get(r.ref) || [];
   const t = r.topic ? M.byKey.get(`${r.brain}/${r.topic}`) : null;
   const near = r.topic ? M.know.filter((x) => x !== r && x.brain === r.brain && x.topic === r.topic && !out.includes(x) && !inn.includes(x)).sort((a, b) => b.date - a.date) : [];
@@ -325,29 +333,24 @@ function viewTopics() {
   const col = S.tsort.col, dir = S.tsort.dir;
   const val = { lane: (t) => laneRank[t.lane] * 1e15 - t.at, topic: (t) => fold(t.label), at: (t) => -t.at, needs: (t) => -t.needs, act: (t) => -t.actN, domain: (t) => fold(t.domain) }[col] || ((t) => -t.at);
   rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || b.at - a.at; });
-  const th = (id, label, cls = '') => `<th class="${cls}${col === id ? ' on' : ''}" data-act="tsort" data-col="${id}">${label}${col === id ? (dir > 0 ? ' ↓' : ' ↑') : ''}</th>`;
+  const th = (id, label, cls = '') => `<th class="${cls}${col === id ? ' on' : ''}" ${act('tsort', { col: id })}>${label}${col === id ? (dir > 0 ? ' ↓' : ' ↑') : ''}</th>`;
   // A topic names its project when its brain has more than one.
   const multi = new Set(M.domains.filter((d) => d.repos.length > 1).map((d) => d.domain));
-  const row = (t) => {
-    const what = t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${t.questions[0]}` : t.tasks[0] ? `» ${t.tasks[0]}` : t.next[0] ? `→ ${t.next[0]}` : '';
-    return `<tr class="row${selIs('topic', t.key) ? ' sel' : ''}${S.flash.has(t.key) ? ' flash' : ''}" tabindex="0" data-act="topic" data-key="${esc(t.key)}" data-nav>
+  const row = (t) => `<tr class="row${selIs('topic', t.key) ? ' sel' : ''}${S.flash.has(t.key) ? ' flash' : ''}" tabindex="0" ${act('topic', { key: t.key })} data-nav>
       <td>${laneIcon(laneOf(t), t.stuck.length ? 'Zaseknuté' : LANE[t.lane].label)}</td>
       ${S.domain ? '' : `<td class="nowrap">${esc(t.domain)}</td>`}
-      <td><div class="id">${esc(t.id)}${t.main ? ' <span class="tag">main</span>' : ''}${t.project && multi.has(t.domain) ? ` <span class="tag" style="color:${repoTint(M, t.brain, t.project)}" title="projekt (repo) témy">${esc(t.project)}</span>` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
-      <td class="hide-s"><div class="sub" style="color:var(--${t.needs ? 'text' : 'text-2'})">${esc(what)}</div></td>
+      <td><div class="id">${esc(t.id)}${t.main ? ` ${tag('main')}` : ''}${t.project && multi.has(t.domain) ? ` ${tag(t.project, { color: repoTint(M, t.brain, t.project), title: 'projekt (repo) témy' })}` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
+      <td class="hide-s"><div class="sub" style="color:var(--${t.needs ? 'text' : 'text-2'})">${esc(nextStep(t))}</div></td>
       <td class="num">${t.needs ? `<span class="b-you">${t.needs}</span>` : '<span class="dim">–</span>'}</td>
       <td class="num" title="${esc(stamp(t.updated))}">${ago(t.updated, M.now)}</td>
       <td class="hide-s">${spark(t.act, { w: 70, h: 14, color: `var(--${t.lane})` })}</td>
-      <td class="nowrap hide-s"><span class="dim" style="font:11px var(--mono)">${esc(t.thread ? threadLine(t.thread) : stateLine(t, M.now))}</span></td></tr>`;
-  };
+      <td class="nowrap hide-s"><span class="dim mono">${esc(t.thread ? threadLine(t.thread) : stateLine(t, M.now))}</span></td></tr>`;
   let body = '';
   if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="8">${laneIcon(l.id)}${esc(l.label)} <span>${part.length}</span></td></tr>${part.map(row).join('')}`; }
   else body = rows.map(row).join('');
-  return `<div class="view-head">${placeHead('topics', topicsSum(all))}
-      <button class="chip${S.lane ? '' : ' on'}" data-act="lane" data-lane="">všetky otvorené<b>${all.length}</b></button>
-      ${LANES.map((l) => `<button class="chip${S.lane === l.id ? ' on' : ''}" data-act="lane" data-lane="${l.id}">${laneIcon(l.id)}${esc(l.label)}<b>${all.filter((t) => t.lane === l.id).length}</b></button>`).join('')}</div>
-    <section class="panel">${rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : '<div class="empty">Žiadna téma v tomto výbere.</div>'}</section>
-    ${free.length && !S.lane ? `<section class="panel" style="margin-top:16px"><h3>Vlákna bez témy <span class="n">${free.length}</span><span class="right">nevybavené v T3</span></h3>${free.slice(0, 12).map((x) => `<div class="line">${x.status === 'running' ? laneIcon('run', 'beží') : icon('chat', 'dim')}${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 12 ? `<div class="empty">a ďalších ${free.length - 12}</div>` : ''}</section>` : ''}`;
+  return viewHead('topics', topicsSum(all), chip('všetky otvorené', act('lane', { lane: '' }), { on: !S.lane, n: all.length }) + LANES.map((l) => chip(`${laneIcon(l.id)}${esc(l.label)}`, act('lane', { lane: l.id }), { on: S.lane === l.id, n: all.filter((t) => t.lane === l.id).length })).join(''))
+    + panel(rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : empty('Žiadna téma v tomto výbere.'))
+    + (free.length && !S.lane ? panel(`${free.slice(0, 12).map((x) => `<div class="line">${x.status === 'running' ? laneIcon('run', 'beží') : icon('chat', 'dim')}${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 12 ? empty(`a ďalších ${free.length - 12}`) : ''}`, { title: 'Vlákna bez témy', n: free.length, right: 'nevybavené v T3' }) : '');
 }
 
 /* ---- Zápisky ---- */
@@ -361,19 +364,17 @@ function viewNotes() {
   const ages = [['do 1 dňa', (d) => d <= DAY], ['do 7 dní', (d) => d > DAY && d <= 7 * DAY], ['do 30 dní', (d) => d > 7 * DAY && d <= 30 * DAY], ['staršie', (d) => d > 30 * DAY]].map(([label, f]) => [label, open.filter((x) => f(M.now - x.at)).length]);
   const maxAge = Math.max(1, ...ages.map((a) => a[1]));
   const states = [['open', 'Otvorené'], ['processed', 'Spracované'], ['rejected', 'Odmietnuté']];
-  return `<div class="view-head">${placeHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' })}${states.map(([id, label]) => `<button class="chip${S.noteState === id ? ' on' : ''}" data-act="notestate" data-state="${id}">${label}<b>${n(id)}</b></button>`).join('')}<button class="chip${S.noteState === 'all' ? ' on' : ''}" data-act="notestate" data-state="all">všetky<b>${all.length}</b></button></div>
+  return `${viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, [...states, ['all', 'všetky']].map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''))}
     <div class="split">
-      <div style="display:grid;gap:12px">
-        <section class="panel"><h3>Príliv a odliv <span class="right">8 týždňov</span></h3><div class="panel-body chart">${weekBars({ weeks, series: [{ name: 'nové zápisky', color: 'var(--k-note)', values: weekCounts(all.map((x) => x.at), weeks) }, { name: 'uzavreté zápisky', color: 'var(--idle)', values: weekCounts(all.filter((x) => x.state !== 'open').map((x) => x.closedAt), weeks) }] })}</div>
-          <div class="legend"><span>${icon('note', 'k-note')}nové</span><span>${icon('check', 'b-idle')}uzavreté</span></div></section>
-        <section class="panel"><h3>Vek otvorených <span class="n">${open.length}</span></h3><div class="panel-body">${ages.map(([label, c]) => `<div class="bar" style="grid-template-columns:76px minmax(0,1fr) 28px;padding:3px 0"><span class="dim" style="font:11px var(--mono)">${label}</span><span class="stack"><i style="width:${(c / maxAge) * 100}%;background:${c ? 'var(--k-note)' : 'transparent'}"></i></span><span class="num">${c}</span></div>`).join('')}</div></section>
-        <section class="panel"><h3>Kanály</h3><div class="panel-body">${channels.length ? `<table class="matrix"><tr><th>kanál</th><th>otv.</th><th>sprac.</th><th>odm.</th></tr>${channels.map((c) => { const mine = all.filter((x) => `${x.domain}/${x.channel}` === c); const k = (s) => mine.filter((x) => x.state === s).length; return `<tr><td>${esc(c)}</td><td>${k('open') ? `<span class="b-you">${k('open')}</span>` : 0}</td><td>${k('processed')}</td><td>${k('rejected')}</td></tr>`; }).join('')}</table>` : '<div class="empty">Žiadny kanál zápiskov.</div>'}</div></section>
+      <div class="col">
+        ${panel(inset(weekBars({ weeks, series: [{ name: 'nové zápisky', color: 'var(--k-note)', values: weekCounts(all.map((x) => x.at), weeks) }, { name: 'uzavreté zápisky', color: 'var(--idle)', values: weekCounts(all.filter((x) => x.state !== 'open').map((x) => x.closedAt), weeks) }] }), 'chart') + legend([`${icon('note', 'k-note')}nové`, `${icon('check', 'b-idle')}uzavreté`]), { title: 'Príliv a odliv', right: '8 týždňov' })}
+        ${panel(inset(ages.map(([label, c]) => meter(label, [{ w: (c / maxAge) * 100, color: c ? 'var(--k-note)' : 'transparent' }], c, { cls: 'slim in' })).join('')), { title: 'Vek otvorených', n: open.length })}
+        ${panel(inset(channels.length ? matrix(['kanál', 'otv.', 'sprac.', 'odm.'], channels.map((c) => { const mine = all.filter((x) => `${x.domain}/${x.channel}` === c); const k = (s) => mine.filter((x) => x.state === s).length; return [esc(c), k('open') ? `<span class="b-you">${k('open')}</span>` : 0, k('processed'), k('rejected')]; })) : empty('Žiadny kanál zápiskov.')), { title: 'Kanály' })}
       </div>
-      <section class="panel"><h3>${S.noteState === 'all' ? 'Všetky' : states.find((s) => s[0] === S.noteState)[1]} <span class="n">${list.length}</span></h3>
-        ${list.slice(0, 200).map((x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" data-act="rec" data-ref="${esc(x.ref)}" data-nav>
+      ${panel(list.slice(0, 200).map((x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: x.ref })} data-nav>
           <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}${projTag(x.domain)}<span class="title">${esc(x.title)}</span><span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div>
           <div class="pv">${esc(x.state === 'open' ? x.preview : x.reason || x.preview)}</div>
-          <div class="card-foot"><span class="tag">${esc(x.channel)}</span>${x.state === 'open' ? '' : `<span class="tag">${x.state === 'processed' ? 'spracované' : 'odmietnuté'}</span>`}${x.topic ? `<span class="th">téma ${esc(x.topic)}</span>` : ''}</div></div>`).join('') || '<div class="empty">Žiadny zápisok v tomto výbere.</div>'}</section>
+          <div class="card-foot">${tag(x.channel)}${x.state === 'open' ? '' : tag(x.state === 'processed' ? 'spracované' : 'odmietnuté')}${x.topic ? `<span class="th">téma ${esc(x.topic)}</span>` : ''}</div></div>`).join('') || empty('Žiadny zápisok v tomto výbere.'), { title: S.noteState === 'all' ? 'Všetky' : states.find((s) => s[0] === S.noteState)[1], n: list.length })}
     </div>`;
 }
 
@@ -394,25 +395,29 @@ function knowRows() {
   const authors = !S.kauthor;
   list.sort((a, b) => (b.date || b.at || 0) - (a.date || a.at || 0));
   const shown = list.slice(0, 160);
-  return `<h3>${S.kq.trim() ? 'Nájdené' : 'Najnovšie'} <span class="n">${list.length}</span>${list.length > shown.length ? `<span class="right">prvých ${shown.length}</span>` : ''}</h3>`
-    + (shown.map((r) => `<div class="line${selIs('rec', r.ref) ? ' sel' : ''}" role="button" tabindex="0" data-act="rec" data-ref="${esc(r.ref)}" data-nav style="${selIs('rec', r.ref) ? 'background:var(--panel-3)' : ''}">
-        ${kindIcon(r.type, r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}${recTexts(r, 'm key', 't', 30)}${authors && r.author ? `<span class="m" title="autor: kto záznam pridal">${esc(r.author)}</span>` : ''}<span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
+  return panelHead(S.kq.trim() ? 'Nájdené' : 'Najnovšie', { n: list.length, right: list.length > shown.length ? `prvých ${shown.length}` : '' })
+    + (shown.map((r) => `<div class="line${selIs('rec', r.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: r.ref })} data-nav>
+        ${kindIcon(r.type, r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}${projTag(r.domain)}${r.repo ? tag(r.repo, { color: repoTint(M, r.brain, r.repo), title: 'záznam projektu (repa)' }) : ''}${recTexts(r, 'm key', 't', 30)}${authors && r.author ? `<span class="m" title="autor: kto záznam pridal">${esc(r.author)}</span>` : ''}<span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || empty('Nič nezodpovedá hľadaniu.'));
 }
 function viewKnow() {
   const all = inDomain(M.know, S.domain);
   const weeks = lastWeeks(M.now, 12);
   const created = (type) => weekCounts(all.filter((r) => r.type === type).map((r) => ms(r.created) || 0), weeks);
   const doms = M.domains.filter((d) => !S.domain || d.domain === S.domain);
-  return `<div class="view-head">${placeHead('know', { n: all.length, sub: kindCounts(all) })}<button class="chip${S.ktype ? '' : ' on'}" data-act="ktype" data-type="">všetko<b>${all.length}</b></button>${KTYPES.map((k) => `<button class="chip${S.ktype === k.id ? ' on' : ''}" data-act="ktype" data-type="${k.id}">${kindIcon(k.id)}${k.label}<b>${all.filter((r) => r.type === k.id).length}</b></button>`).join('')}${S.kauthor ? `<button class="chip on" data-act="kauthor" data-author="${esc(S.kauthor)}" title="Zrušiť filter autora">autor ${esc(S.kauthor)} ×</button>` : ''}</div>
+  const chips = chip('všetko', act('ktype', { type: '' }), { on: !S.ktype, n: all.length }) + KTYPES.map((k) => chip(`${kindIcon(k.id)}${k.label}`, act('ktype', { type: k.id }), { on: S.ktype === k.id, n: all.filter((r) => r.type === k.id).length })).join('')
+    + (S.kauthor ? chip(`autor ${esc(S.kauthor)} ×`, act('kauthor', { author: S.kauthor }), { on: true, title: 'Zrušiť filter autora' }) : '');
+  const authors = knowAuthors(all).map((a) => ({ on: S.kauthor === a, cells: [`<button ${act('kauthor', { author: a })} aria-pressed="${S.kauthor === a}">${esc(a)}</button>`,
+    ...KTYPES.map((k) => { const c = all.filter((r) => r.author === a && r.type === k.id).length; return c ? `<button ${act('kauthor', { author: a, type: k.id })} title="${esc(`${a}: ${k.label.toLowerCase()}`)}">${c}</button>` : '<span class="dim">0</span>'; })] }));
+  const homes = doms.flatMap((d) => [[esc(d.domain), d.counts], ...d.repos.filter((p) => p.know.length || p.counts.rules).map((p) => [`<span class="dim">↳</span> ${esc(p.name)}`, p.counts])]).map(([name, c]) => [name, c.decisions, c.memory, c.skills, c.rules]);
+  return `${viewHead('know', { n: all.length, sub: kindCounts(all) }, chips)}
     <div class="split">
-      <div style="display:grid;gap:12px">
+      <div class="col">
         <input class="field" id="kq" type="text" autocomplete="off" spellcheck="false" placeholder="Filter: slová z názvu, kľúča, témy, autora…" value="${esc(S.kq)}">
-        <section class="panel"><h3>Autori <span class="right">kto záznam pridal · klikni: filter</span></h3><div class="panel-body"><table class="matrix"><tr><th>autor</th>${KTYPES.map((k) => `<th>${k.label.toLowerCase()}</th>`).join('')}</tr>${knowAuthors(all).map((a) => `<tr${S.kauthor === a ? ' class="on"' : ''}><td><button data-act="kauthor" data-author="${esc(a)}" aria-pressed="${S.kauthor === a}">${esc(a)}</button></td>${KTYPES.map((k) => { const c = all.filter((r) => r.author === a && r.type === k.id).length; return `<td>${c ? `<button data-act="kauthor" data-author="${esc(a)}" data-type="${k.id}" title="${esc(`${a}: ${k.label.toLowerCase()}`)}">${c}</button>` : '<span class="dim">0</span>'}</td>`; }).join('')}</tr>`).join('') || '<tr><td class="dim">Git nepozná autora žiadneho záznamu.</td></tr>'}</table></div></section>
-        <section class="panel"><h3>Prírastok <span class="right">nové záznamy, 12 týždňov</span></h3><div class="panel-body chart">${weekBars({ weeks, stacked: true, series: KTYPES.map((k) => ({ name: k.label.toLowerCase(), color: `var(--k-${k.id})`, values: created(k.id) })) })}</div>
-          <div class="legend">${KTYPES.map((k) => `<span>${kindIcon(k.id)}${k.label.toLowerCase()}</span>`).join('')}</div></section>
-        <section class="panel"><h3>Brainy a ich projekty <span class="right">↳ projekt s vlastným poznaním</span></h3><div class="panel-body"><table class="matrix"><tr><th>brain</th><th>rozh.</th><th>pamäť</th><th>skilly</th><th>pravidlá</th></tr>${doms.map((d) => [[esc(d.domain), d.counts], ...d.repos.filter((p) => p.know.length || p.counts.rules).map((p) => [`<span class="dim">↳</span> ${esc(p.name)}`, p.counts])].map(([name, c]) => `<tr><td>${name}</td><td>${c.decisions}</td><td>${c.memory}</td><td>${c.skills}</td><td>${c.rules}</td></tr>`).join('')).join('')}</table></div></section>
+        ${panel(inset(matrix(['autor', ...KTYPES.map((k) => k.label.toLowerCase())], authors, 'Git nepozná autora žiadneho záznamu.')), { title: 'Autori', right: 'kto záznam pridal · klikni: filter' })}
+        ${panel(inset(weekBars({ weeks, stacked: true, series: KTYPES.map((k) => ({ name: k.label.toLowerCase(), color: `var(--k-${k.id})`, values: created(k.id) })) }), 'chart') + legend(KTYPES.map((k) => `${kindIcon(k.id)}${k.label.toLowerCase()}`)), { title: 'Prírastok', right: 'nové záznamy, 12 týždňov' })}
+        ${panel(inset(matrix(['brain', 'rozh.', 'pamäť', 'skilly', 'prav.'], homes)), { title: 'Brainy a ich projekty', right: '↳ projekt s vlastným poznaním' })}
       </div>
-      <section class="panel" id="k-results">${knowRows()}</section>
+      ${panel(knowRows(), { id: 'k-results' })}
     </div>`;
 }
 
@@ -455,8 +460,9 @@ function mapData(domain) {
   return { nodes, edges };
 }
 function viewMap() {
-  return `<div class="view-head">${placeHead('map', { sub: 'všetky záznamy a ich väzby' })}<div class="legend" style="padding:0"><span><i style="background:var(--panel-3);outline:1.5px solid var(--accent)"></i>brain (veľký) a projekt</span>${LANES.map((l) => `<span><i style="background:var(--${l.id})"></i>téma: ${esc(l.short)}</span>`).join('')}${KTYPES.map((k) => `<span><i class="sq" style="background:var(--k-${k.id})"></i>${k.one}</span>`).join('')}<span><i class="sq" style="background:var(--k-note)"></i>otvorený zápisok</span><span><i style="background:var(--line-3)"></i>uzavretá téma</span></div></div>
-    <section class="panel"><div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-hint">ťahaj: posun · koliesko: priblíženie · klik: otvoriť · klik na brain: filter · klik na projekt: jeho témy a poznanie</div></div></section>`;
+  const key = [`${swatch('var(--panel-3)', { ring: 'var(--accent)' })}brain (veľký) a projekt`, ...LANES.map((l) => `${swatch(`var(--${l.id})`)}téma: ${esc(l.short)}`), ...KTYPES.map((k) => `${swatch(`var(--k-${k.id})`, { sq: true })}${k.one}`), `${swatch('var(--k-note)', { sq: true })}otvorený zápisok`, `${swatch('var(--line-3)')}uzavretá téma`];
+  return viewHead('map', { sub: 'všetky záznamy a ich väzby' }, legend(key))
+    + panel('<div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-hint">ťahaj: posun · koliesko: priblíženie · klik: otvoriť · klik na brain: filter · klik na projekt: jeho témy a poznanie</div></div>');
 }
 
 /* ---- Sken disku ---- */
@@ -470,7 +476,7 @@ function scanTree(domain, items, only) {
   const tall = main.clientWidth < 700, W = tall ? 900 : 1600, H = tall ? 1200 : 900, u = tall ? 1.6 : 1;
   const pc = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
   const groups = SCAN_CLASSES.filter((c) => !only || c.id === only).map((c) => { const list = items.filter((i) => i.c === c.id).sort((a, b) => b.b - a.b); return { c, list, v: sumOf(list.map((i) => i.b)) }; }).filter((g) => g.v).sort((a, b) => b.v - a.v);
-  if (!groups.length) return '<div class="empty">V tejto triede nič nie je.</div>';
+  if (!groups.length) return empty('V tejto triede nič nie je.');
   return `<div class="treemap${tall ? ' tall' : ''}">${squarify(groups, W, H).map((G) => {
     const { c, list, v } = G.item, head = !only && G.w > 190 * u && G.h > 110 * u, keep = only ? 60 : 14;
     const cells = list.slice(0, keep).map((i) => ({ v: i.b, i })), rest = list.slice(keep);
@@ -480,17 +486,17 @@ function scanTree(domain, items, only) {
     const body = squarify(cells, G.w, gh).map((r) => {
       const i = r.item.i, text = r.w > 70 * u && r.h > 26 * u, big = r.w > 150 * u && r.h > 54 * u;
       const box = `style="left:${pc(r.x, G.w)};top:${pc(r.y, gh)};width:${pc(r.w, G.w)};height:${pc(r.h, gh)}"`;
-      if (!i) return `<div class="cell c-${c.id} rest${text ? '' : ' tiny'}" ${only ? '' : `role="button" tabindex="0" data-act="scanclass" data-c="${c.id}" `}${box} data-tip="${tip(`${c.label}: ďalších ${r.item.rest} položiek`, bytes(r.item.v), only ? '' : 'klik: ukázať iba túto triedu')}">${text ? `<b>+${r.item.rest} ďalších</b>${bytes(r.item.v)}` : ''}</div>`;
+      if (!i) return `<div class="cell c-${c.id} rest${text ? '' : ' tiny'}" ${only ? '' : `role="button" tabindex="0" ${act('scanclass', { c: c.id })} `}${box} data-tip="${tip(`${c.label}: ďalších ${r.item.rest} položiek`, bytes(r.item.v), only ? '' : 'klik: ukázať iba túto triedu')}">${text ? `<b>+${r.item.rest} ďalších</b>${bytes(r.item.v)}` : ''}</div>`;
       const key = scanKey(domain, i);
-      return `<div class="cell c-${c.id}${text ? '' : ' tiny'}${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="${text ? 0 : -1}" data-act="scan" data-key="${esc(key)}" ${box} data-tip="${tip(`${i.g}: ${i.l}`, `${bytes(i.b)}${i.n ? ` · ${plural(i.n, 'súbor', 'súbory', 'súborov')}` : ''} · ${c.label} (${c.verdict})`, i.why, i.act ? `krok: ${i.act}` : '', 'klik: čo je vnútri a čo s tým')}">${text ? `<b>${esc(i.g)}</b>${big ? `${esc(i.l)}<br>` : ''}${bytes(i.b)}` : ''}</div>`;
+      return `<div class="cell c-${c.id}${text ? '' : ' tiny'}${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="${text ? 0 : -1}" ${act('scan', { key })} ${box} data-tip="${tip(`${i.g}: ${i.l}`, `${bytes(i.b)}${i.n ? ` · ${plural(i.n, 'súbor', 'súbory', 'súborov')}` : ''} · ${c.label} (${c.verdict})`, i.why, i.act ? `krok: ${i.act}` : '', 'klik: čo je vnútri a čo s tým')}">${text ? `<b>${esc(i.g)}</b>${big ? `${esc(i.l)}<br>` : ''}${bytes(i.b)}` : ''}</div>`;
     }).join('');
-    return `<div class="tm-group${head ? ' head' : ''}" style="left:${pc(G.x, W)};top:${pc(G.y, H)};width:${pc(G.w, W)};height:${pc(G.h, H)}">${head ? `<button class="tm-head" data-act="scanclass" data-c="${c.id}" title="${esc(c.what)} Klik: ukázať iba túto triedu.">${scanIcon(c.id)}<b>${c.label}</b><span>${bytes(v)} · ${c.verdict}</span></button>` : ''}<div class="tm-body">${body}</div></div>`;
+    return `<div class="tm-group${head ? ' head' : ''}" style="left:${pc(G.x, W)};top:${pc(G.y, H)};width:${pc(G.w, W)};height:${pc(G.h, H)}">${head ? `<button class="tm-head" ${act('scanclass', { c: c.id })} title="${esc(c.what)} Klik: ukázať iba túto triedu.">${scanIcon(c.id)}<b>${c.label}</b><span>${bytes(v)} · ${c.verdict}</span></button>` : ''}<div class="tm-body">${body}</div></div>`;
   }).join('')}</div>`;
 }
 function viewScan() {
   const sc = S.scan && S.scan.scan;
-  const again = BOARD.live ? `<button class="btn" data-act="rescan">${S.scan && S.scan.scanning ? 'skenujem…' : 'Skenovať znova'}</button>` : '';
-  if (!sc) return `<div class="view-head">${placeHead('scan', { sub: 'súbory brainu na disku podľa triedy' })}${again}</div><section class="panel"><div class="empty">${S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'}</div></section>`;
+  const again = BOARD.live ? `<button class="btn" ${act('rescan')}>${S.scan && S.scan.scanning ? 'skenujem…' : 'Skenovať znova'}</button>` : '';
+  if (!sc) return viewHead('scan', { sub: 'súbory brainu na disku podľa triedy' }, again) + panel(empty(S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'));
   const projects = sc.projects.filter((p) => !S.domain || p.domain === S.domain).map((p) => {
     const by = {};
     for (const i of p.items) by[i.c] = (by[i.c] || 0) + i.b;
@@ -498,35 +504,34 @@ function viewScan() {
   }).sort((a, b) => b.total - a.total);
   const cur = projects.find((p) => p.domain === S.scanProj) || projects[0];
   const all = sumOf(projects.map((p) => p.total));
-  const bars = projects.map((p) => `<button class="bar${cur && p.domain === cur.domain ? ' on' : ''}" data-act="scanproj" data-domain="${esc(p.domain)}"><span>${esc(p.domain)}</span>
-      <span class="stack">${SCAN_CLASSES.map((c) => (p.by[c.id] ? `<i class="c-${c.id}" style="width:${((p.by[c.id] / p.total) * 100).toFixed(2)}%" data-tip="${tip(`${p.domain}: ${c.label}`, `${bytes(p.by[c.id])} (${Math.round((p.by[c.id] / p.total) * 100)} %) · ${c.verdict}`, c.what)}"></i>` : '')).join('')}</span><span class="num">${bytes(p.total)}</span></button>`).join('');
-  let body = '<section class="panel"><div class="empty">Žiadne dáta.</div></section>';
+  const bars = projects.map((p) => meter(p.domain, SCAN_CLASSES.filter((c) => p.by[c.id]).map((c) => ({ cls: `c-${c.id}`, w: ((p.by[c.id] / p.total) * 100).toFixed(2), tip: tip(`${p.domain}: ${c.label}`, `${bytes(p.by[c.id])} (${Math.round((p.by[c.id] / p.total) * 100)} %) · ${c.verdict}`, c.what) })), bytes(p.total), { cls: cur && p.domain === cur.domain ? 'on' : '', attrs: act('scanproj', { domain: p.domain }) })).join('');
+  let body = panel(empty('Žiadne dáta.'));
   if (cur && cur.total) {
     const only = SCAN_CLASS[S.scanClass] && cur.by[S.scanClass] ? S.scanClass : null;
     const sorted = [...cur.items].sort((a, b) => b.b - a.b);
     const count = (id) => cur.items.filter((i) => i.c === id).length;
     // One bar of the whole project and its key below it: a part of the bar and a key show the class alone.
     const share = (id) => Math.round(((cur.by[id] || 0) / cur.total) * 100);
-    const strip = SCAN_CLASSES.filter((c) => cur.by[c.id]).map((c) => `<button class="c-${c.id}${only && only !== c.id ? ' off' : ''}" style="flex-grow:${cur.by[c.id]}" data-act="scanclass" data-c="${c.id}" data-tip="${tip(`${c.label}: ${c.verdict}`, `${bytes(cur.by[c.id])} (${share(c.id)} %)`, c.what)}" aria-label="${c.label}"></button>`).join('');
-    const keys = SCAN_CLASSES.map((c) => { const b = cur.by[c.id] || 0; return `<button class="sc-key${only === c.id ? ' on' : ''}${b ? '' : ' zero'}" style="--cc:var(--c-${c.id.toLowerCase()})" data-act="scanclass" data-c="${c.id}" data-tip="${tip(`${c.label}: ${c.verdict}`, c.what, only === c.id ? 'klik: ukázať všetky triedy' : 'klik: ukázať iba túto triedu')}"><span class="k">${scanIcon(c.id)}${c.label}</span><b>${bytes(b)}</b><span class="v">${c.verdict}</span><span class="n">${share(c.id)} % · ${plural(count(c.id), 'položka', 'položky', 'položiek')}</span></button>`; }).join('');
+    const strip = SCAN_CLASSES.filter((c) => cur.by[c.id]).map((c) => `<button class="c-${c.id}${only && only !== c.id ? ' off' : ''}" style="flex-grow:${cur.by[c.id]}" ${act('scanclass', { c: c.id })} data-tip="${tip(`${c.label}: ${c.verdict}`, `${bytes(cur.by[c.id])} (${share(c.id)} %)`, c.what)}" aria-label="${c.label}"></button>`).join('');
+    const keys = SCAN_CLASSES.map((c) => { const b = cur.by[c.id] || 0; return `<button class="sc-key${only === c.id ? ' on' : ''}${b ? '' : ' zero'}" style="--cc:var(--c-${c.id.toLowerCase()})" ${act('scanclass', { c: c.id })} data-tip="${tip(`${c.label}: ${c.verdict}`, c.what, only === c.id ? 'klik: ukázať všetky triedy' : 'klik: ukázať iba túto triedu')}"><span class="k">${scanIcon(c.id)}${c.label}</span><b>${bytes(b)}</b><span class="v">${c.verdict}</span><span class="n">${share(c.id)} % · ${plural(count(c.id), 'položka', 'položky', 'položiek')}</span></button>`; }).join('');
     const listed = sorted.filter((i) => (only ? i.c === only : i.c === 'B' || i.c === 'S'));
-    const rows = listed.slice(0, 30).map((i) => { const key = scanKey(cur.domain, i); return `<div class="finding${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="0" data-act="scan" data-key="${esc(key)}" data-nav>${scanIcon(i.c, SCAN_CLASS[i.c].label)}<div><b>${esc(i.g)}</b><span class="fl">${esc(i.l)}</span><div class="why">${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : SCAN_CLASS[i.c].verdict)}${i.act ? ` Krok: ${esc(i.act)}.` : ''}</div></div><div class="size">${bytes(i.b)}</div></div>`; }).join('') || '<div class="empty">Nič na uvoľnenie ani na triáž.</div>';
+    const rows = listed.slice(0, 30).map((i) => { const key = scanKey(cur.domain, i); return `<div class="finding${selIs('scan', key) ? ' sel' : ''}" role="button" tabindex="0" ${act('scan', { key })} data-nav>${scanIcon(i.c, SCAN_CLASS[i.c].label)}<div><b>${esc(i.g)}</b><span class="fl">${esc(i.l)}</span><div class="why">${esc(whyText(i, SCAN_CLASS[i.c].verdict))}${i.act ? ` Krok: ${esc(i.act)}.` : ''}</div></div><div class="size">${bytes(i.b)}</div></div>`; }).join('') || empty('Nič na uvoľnenie ani na triáž.');
     const mats = Object.entries(cur.mat || {}).sort((a, b) => b[1].b - a[1].b), mmax = Math.max(1, ...mats.map((m) => m[1].b));
-    const mat = mats.map(([label, m]) => `<div class="bar" style="grid-template-columns:minmax(0,170px) minmax(0,1fr) 64px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i style="width:${((m.b / mmax) * 100).toFixed(1)}%;background:var(--line-3)" data-tip="${tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`)}"></i></span><span class="num">${bytes(m.b)}</span></div>`).join('')
-      + (cur.exports ? `<div class="panel-body dim">${plural(cur.exports, 'plný export', 'plné exporty', 'plných exportov')}, ${plural(cur.backupDirs, 'priečinok záloh', 'priečinky záloh', 'priečinkov záloh')}, ${cur.oldExports} mimo záloh starších ako ${sc.coldDays} dní. Flow drží prvú a posledné ${cur.backupKeep} zálohy témy.</div>` : '');
+    const mat = mats.map(([label, m]) => meter(label, [{ w: ((m.b / mmax) * 100).toFixed(1), color: 'var(--line-3)', tip: tip(label, `${bytes(m.b)} · ${plural(m.n, 'súbor', 'súbory', 'súborov')}`) }], bytes(m.b), { cls: 'wide' })).join('')
+      + (cur.exports ? inset(`${plural(cur.exports, 'plný export', 'plné exporty', 'plných exportov')}, ${plural(cur.backupDirs, 'priečinok záloh', 'priečinky záloh', 'priečinkov záloh')}, ${cur.oldExports} mimo záloh starších ako ${sc.coldDays} dní. Flow drží prvú a posledné ${cur.backupKeep} zálohy témy.`, 'dim') : '');
     body = `<div class="sc-sum">
       <div class="sc-strip">${strip}</div><div class="sc-keys">${keys}</div></div>
     <div class="scan-grid">
-      <section class="panel"><h3>${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} <button class="chip on" data-act="scanclass" data-c="${only}">všetky triedy ×</button>` : ''} <span class="right">plocha = miesto na disku · klik na pole: detail</span></h3><div class="panel-body">${scanTree(cur.domain, cur.items, only)}</div></section>
-      <div style="display:grid;gap:12px">
-        <section class="panel"><h3>${only ? `${SCAN_CLASS[only].label} <span class="n">${listed.length}</span>` : `Na uvoľnenie a na triáž <span class="n">${listed.length}</span>`} <span class="right">od najväčšieho</span></h3>${rows}${listed.length > 30 ? `<div class="panel-body dim">a ${listed.length - 30} menších</div>` : ''}</section>
-        ${mat ? `<section class="panel"><h3>Pracovné súbory podľa druhu</h3><div style="padding:6px 0">${mat}</div></section>` : ''}
+      ${panel(inset(scanTree(cur.domain, cur.items, only)), { title: `${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} ${chip('všetky triedy ×', act('scanclass', { c: only }), { on: true })}` : ''}`, right: 'plocha = miesto na disku · klik na pole: detail' })}
+      <div class="col">
+        ${panel(`${rows}${listed.length > 30 ? inset(`a ${listed.length - 30} menších`, 'dim') : ''}`, { title: only ? SCAN_CLASS[only].label : 'Na uvoľnenie a na triáž', n: listed.length, right: 'od najväčšieho' })}
+        ${mat ? panel(inset(mat, 'rows'), { title: 'Pracovné súbory podľa druhu' }) : ''}
       </div>
     </div>`;
   }
-  return `<div class="view-head">${placeHead('scan', { n: bytes(all), sub: `sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${sc.took} ms` })}<span class="spacer"></span>${again}</div>
-    ${projects.length > 1 ? `<section class="panel" style="margin-bottom:16px"><h3>Brainy <span class="right">klik: vybrať brain · zloženie podľa triedy, veľkosť vpravo</span></h3><div style="padding:6px 0">${bars}</div></section>` : ''}
-    ${body}`;
+  return viewHead('scan', { n: bytes(all), sub: `sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${sc.took} ms` }, `<span class="spacer"></span>${again}`)
+    + (projects.length > 1 ? panel(inset(bars, 'rows'), { title: 'Brainy', right: 'klik: vybrať brain · zloženie podľa triedy, veľkosť vpravo' }) : '')
+    + body;
 }
 /** The detail of a scan item: what it is, what to do with it and who does it, where it is, what is inside. The board only reads. */
 function detailScan(key) {
@@ -538,17 +543,14 @@ function detailScan(key) {
   const t = i.t ? M.byKey.get(`${p.brain}/${i.t}`) : null, th = t && t.thread;
   const mats = i.mat || [], mmax = Math.max(1, ...mats.map((m) => m[1]));
   const kin = p.items.filter((x) => x.g === i.g && x !== i).sort((a, b) => b.b - a.b);
-  const kv = [['veľkosť', `${bytes(i.b)} (${Math.round((i.b / total) * 100)} % brainu)`], i.r ? ['projekt', esc(i.r)] : null, i.n ? ['súbory', String(i.n)] : null, i.st ? ['stav témy', esc(i.st)] : null,
-    i.p ? ['miesto', `<code>${esc(i.p)}</code>`] : null].filter(Boolean);
-  return `<div class="d-head"><div class="row1">${scanIcon(i.c)}<span class="tag proj-tag">${esc(p.domain)}</span><span class="tag">${cls.label}</span><button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
-      <h2>${esc(i.g)}</h2><div class="sub">${esc(i.l)}</div></div>
-    <div class="d-sec"><div class="sc-pill" style="--cc:var(--c-${i.c.toLowerCase()})">${scanIcon(i.c)}${cls.label} · ${cls.verdict}</div><div>${esc(i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.` : cls.what)}</div>
-      ${i.act ? `<div style="margin-top:6px"><b>Krok:</b> ${esc(i.act)}. <span class="dim">Board iba číta: krok urobí vlákno témy.</span></div>` : ''}</div>
-    ${i.t ? `<div class="d-sec"><h4>Téma</h4><div class="thread"><div class="ti"><b>${esc(t ? (th ? th.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno') : 'Téma nie je medzi otvorenými')}</b><span>${esc(t ? (th ? `${threadLine(th)} · zmena pred ${ago(th.updated, M.now)}` : '') : i.t)}</span></div>${threadGo(th, 'Otvoriť vlákno →')}</div>
-      ${t ? `<div style="margin-top:8px"><button class="btn" data-act="topic" data-key="${esc(t.key)}">Otvoriť tému: ${esc(t.label)}</button></div>` : ''}</div>` : ''}
-    <div class="d-sec"><h4>Na disku</h4><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>
-    ${mats.length ? `<div class="d-sec"><h4>Čo je vnútri</h4>${mats.map(([label, b]) => `<div class="bar" style="grid-template-columns:minmax(0,150px) minmax(0,1fr) 60px;padding:3px 0"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</span><span class="stack"><i class="c-${i.c}" style="width:${((b / mmax) * 100).toFixed(1)}%"></i></span><span class="num">${bytes(b)}</span></div>`).join('')}</div>` : ''}
-    ${kin.length ? `<div class="d-sec"><h4>Ďalšie časti na disku (${esc(i.g)})</h4><div class="linklist">${kin.map((x) => `<button data-act="scan" data-key="${esc(scanKey(p.domain, x))}">${scanIcon(x.c, SCAN_CLASS[x.c].label)}<span class="id">${bytes(x.b)}</span><span class="tt">${esc(x.l)} · ${SCAN_CLASS[x.c].label}</span></button>`).join('')}</div></div>` : ''}`;
+  const facts = [['veľkosť', `${bytes(i.b)} (${Math.round((i.b / total) * 100)} % brainu)`], i.r ? ['projekt', esc(i.r)] : null, i.n ? ['súbory', String(i.n)] : null, i.st ? ['stav témy', esc(i.st)] : null,
+    i.p ? ['miesto', `<code>${esc(i.p)}</code>`] : null];
+  return detailHead({ mark: scanIcon(i.c), tags: brainTag(p.domain) + tag(cls.label), title: esc(i.g), sub: esc(i.l) })
+    + dSec(`<div class="sc-pill" style="--cc:var(--c-${i.c.toLowerCase()})">${scanIcon(i.c)}${cls.label} · ${cls.verdict}</div><div>${esc(whyText(i, cls.what))}</div>${i.act ? `<div class="more"><b>Krok:</b> ${esc(i.act)}. <span class="dim">Board iba číta: krok urobí vlákno témy.</span></div>` : ''}`)
+    + (i.t ? dSec(`${threadBox(t ? threadName(t) : 'Téma nie je medzi otvorenými', t ? (th ? `${threadLine(th)} · zmena pred ${ago(th.updated, M.now)}` : '') : i.t, threadGo(th, 'Otvoriť vlákno →'))}${t ? `<div class="more"><button class="btn" ${act('topic', { key: t.key })}>Otvoriť tému: ${esc(t.label)}</button></div>` : ''}`, { title: 'Téma' }) : '')
+    + dSec(kv(facts), { title: 'Na disku' })
+    + (mats.length ? dSec(mats.map(([label, b]) => meter(label, [{ w: ((b / mmax) * 100).toFixed(1), cls: `c-${i.c}` }], bytes(b), { cls: 'wide in' })).join(''), { title: 'Čo je vnútri' }) : '')
+    + dLinks(`Ďalšie časti na disku (${esc(i.g)})`, kin.map((x) => `<button ${act('scan', { key: scanKey(p.domain, x) })}>${scanIcon(x.c, SCAN_CLASS[x.c].label)}<span class="id">${bytes(x.b)}</span><span class="tt">${esc(x.l)} · ${SCAN_CLASS[x.c].label}</span></button>`));
 }
 
 /* ---- Udalosti ---- */
@@ -556,7 +558,7 @@ const FEED_GROUPS = [['', 'všetko', null], ['topics', 'témy', ['handover', 'tu
 function feedRow(e, compact = false) {
   const key = e.topic ? `${e.brain}/${e.topic}` : '';
   const open = key && M.byKey.has(key);
-  return `<div class="ev${compact ? ' c' : ''}"${open ? ` role="button" tabindex="0" data-act="topic" data-key="${esc(key)}"` : ''} data-nav title="${esc(`${stamp(e.t * 1000)} · ${e.domain}`)}"><span class="tm">${clock(e.t * 1000)}</span>${compact ? '' : `<span class="kd">${esc(FEED_KIND[e.k] || e.k)}${e.n > 1 ? ` ×${e.n}` : ''}</span>`}
+  return `<div class="ev${compact ? ' c' : ''}"${open ? ` role="button" tabindex="0" ${act('topic', { key })}` : ''} data-nav title="${esc(`${stamp(e.t * 1000)} · ${e.domain}`)}"><span class="tm">${clock(e.t * 1000)}</span>${compact ? '' : `<span class="kd">${esc(FEED_KIND[e.k] || e.k)}${e.n > 1 ? ` ×${e.n}` : ''}</span>`}
     <span class="tx">${S.domain || compact ? '' : `<span>${esc(e.domain)}</span> `}${compact ? `<span>${esc(FEED_KIND[e.k] || e.k)}</span> ` : ''}${e.topic ? `<b>${esc(e.topic)}</b> ` : ''}${esc(e.text)}</span></div>`;
 }
 function viewFeed() {
@@ -564,9 +566,9 @@ function viewFeed() {
   const list = inDomain(M.data.feed, S.domain).filter((e) => !kinds || kinds.includes(e.k));
   let day = '', body = '';
   for (const e of list) { const d = dayName(e.t * 1000, M.now); if (d !== day) { day = d; body += `<div class="feed-day">${d}</div>`; } body += feedRow(e); }
-  return `<div class="view-head">${placeHead('feed', { n: list.length, sub: 'zápisy do brainov za 14 dní' })}${FEED_GROUPS.map(([id, label]) => `<button class="chip${(S.feedKind || '') === id ? ' on' : ''}" data-act="feedkind" data-kind="${id}">${label}</button>`).join('')}</div>
-    <section class="panel" style="margin-bottom:16px"><h3>Zápisy do brainov <span class="right">14 dní, dnes vpravo</span></h3><div class="panel-body chart">${punchcard(M, { domain: S.domain })}</div></section>
-    <section class="panel">${body || '<div class="empty">Žiadna udalosť.</div>'}</section>`;
+  return viewHead('feed', { n: list.length, sub: 'zápisy do brainov za 14 dní' }, FEED_GROUPS.map(([id, label]) => chip(label, act('feedkind', { kind: id }), { on: (S.feedKind || '') === id })).join(''))
+    + panel(inset(punchcard(M, { domain: S.domain }), 'chart'), { title: 'Zápisy do brainov', right: '14 dní, dnes vpravo' })
+    + panel(body || empty('Žiadna udalosť.'));
 }
 
 /* ---- Detail ---- */
@@ -578,45 +580,43 @@ function textBlock(ref) {
   const r = md(t.text);
   return `<div class="md">${r.html}</div>${t.cut ? '<div class="dim">Text je skrátený.</div>' : ''}`;
 }
-const recLink = (r) => `<button data-act="rec" data-ref="${esc(r.ref)}">${kindIcon(r.type)}${recTexts(r, 'id', 'tt', 26)}</button>`;
+const recLink = (r) => `<button ${act('rec', { ref: r.ref })}>${kindIcon(r.type)}${recTexts(r, 'id', 'tt', 26)}</button>`;
 /** From the text of a thing into the brain: the thing as the centre, what it is joined to around it. */
-const diveBtn = (key) => (S.view === 'now' && S.focus === key ? sideNav() : `<button class="d-dive" data-act="focus" data-key="${esc(key)}" title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
+const diveBtn = (key) => (S.view === 'now' && S.focus === key ? sideNav() : `<button class="d-dive" ${act('focus', { key })} title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
 function detailTopic(t) {
   const th = t.thread;
-  const decisions = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
+  const know = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
   const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
-  const sec = (title, items, cls = '') => (items.length ? `<div class="d-sec ${cls}"><h4>${title}</h4><ul>${items.map((x) => `<li>${mdInline(x)}</li>`).join('')}</ul></div>` : '');
-  return `<div class="d-head"><div class="row1">${laneIcon(laneOf(t))}<span class="tag proj-tag">${esc(t.domain)}</span><span class="tag">${esc(LANE[t.lane].label)}</span>${diveBtn(t.key)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
-      <h2>${escNb(t.label)}</h2><div class="sub">${esc(t.title ? t.subject : '')}</div></div>
-    <div class="d-sec"><div class="thread"><div class="ti"><b>${esc(th ? th.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno')}</b><span>${esc(th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '')}</span></div>${threadGo(th, 'Otvoriť vlákno →')}</div></div>
-    ${sec('Zaseknuté', t.stuck, 'bad')}${sec('Otázky na teba', t.questions, 'hot')}${sec('Úlohy pre teba', t.tasks, 'hot')}${sec('Ďalší krok', t.next)}
-    <div class="d-sec"><h4>Stav</h4><dl class="kv"><dt>téma</dt><dd><code>${esc(t.id)}</code>${t.main ? ' (hlavná téma persony)' : ''}</dd><dt>ťah</dt><dd>${esc(t.state || '–')}${t.alarmAt ? ` · alarm ${esc(stamp(t.alarmAt))} (${t.missed ? 'zmeškaný' : ago(t.alarmAt, M.now)})` : ''}</dd>
-      <dt>zmena</dt><dd>${esc(stamp(t.updated))} (pred ${ago(t.updated, M.now)})</dd><dt>vznik</dt><dd>${esc(stamp(t.created))}</dd>${t.project ? `<dt>projekt</dt><dd>${M.byRepo.has(`p:${t.brain}/${t.project}`) ? `<button data-act="focus" data-key="${esc(`p:${t.brain}/${t.project}`)}" style="color:var(--accent)">${esc(t.project)}</button>` : esc(t.project)}</dd>` : ''}
-      <dt>druh</dt><dd>${esc([t.cls, t.kind, t.mode && t.mode !== 'off' ? `režim ${t.mode}` : ''].filter(Boolean).join(' · ') || '–')}</dd><dt>výsledky</dt><dd>${t.results}</dd><dt>14 dní</dt><dd>${spark(t.act, { w: 140, h: 16, color: `var(--${t.lane})` })} ${t.actN} zápisov</dd></dl></div>
-    ${t.task ? `<div class="d-sec"><h4>Zadanie</h4><div>${mdInline(t.task)}</div></div>` : ''}
-    ${t.artifacts.length ? `<div class="d-sec"><h4>Stránky a artefakty</h4><div class="linklist">${t.artifacts.map((a) => `<a href="${esc(/^https?:\/\//.test(a.url) ? a.url : '#')}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(a.name)}</span></a>`).join('')}</div></div>` : ''}
-    ${t.done.length ? `<div class="d-sec"><h4>Hotové${t.doneN > t.done.length ? ` (posledných ${t.done.length} z ${t.doneN})` : ''}</h4><ul>${t.done.map((x) => `<li>${mdInline(x)}</li>`).join('')}</ul></div>` : ''}
-    ${decisions.length ? `<div class="d-sec"><h4>Poznanie z témy (${decisions.length})</h4><div class="linklist">${decisions.slice(0, 30).map(recLink).join('')}</div></div>` : ''}
-    ${notes.length ? `<div class="d-sec"><h4>Zápisky témy (${notes.length})</h4><div class="linklist">${notes.slice(0, 20).map(recLink).join('')}</div></div>` : ''}
-    <div class="d-sec"><h4>Handover</h4>${S.full[t.ref] ? textBlock(t.ref) : `<button class="btn" data-act="full" data-ref="${esc(t.ref)}">Zobraziť celý handover</button>`}</div>`;
+  const repo = `p:${t.brain}/${t.project}`;
+  const facts = [['téma', `<code>${esc(t.id)}</code>${t.main ? ' (hlavná téma persony)' : ''}`], ['ťah', `${esc(t.state || '–')}${t.alarmAt ? ` · alarm ${esc(stamp(t.alarmAt))} (${t.missed ? 'zmeškaný' : ago(t.alarmAt, M.now)})` : ''}`],
+    ['zmena', `${esc(stamp(t.updated))} (pred ${ago(t.updated, M.now)})`], ['vznik', esc(stamp(t.created))], t.project ? ['projekt', M.byRepo.has(repo) ? `<button ${act('focus', { key: repo })}>${esc(t.project)}</button>` : esc(t.project)] : null,
+    ['druh', esc([t.cls, t.kind, t.mode && t.mode !== 'off' ? `režim ${t.mode}` : ''].filter(Boolean).join(' · ') || '–')], ['výsledky', t.results], ['14 dní', `${spark(t.act, { w: 140, h: 16, color: `var(--${t.lane})` })} ${t.actN} zápisov`]];
+  return detailHead({ mark: laneIcon(laneOf(t)), tags: brainTag(t.domain) + tag(LANE[t.lane].label), dive: diveBtn(t.key), title: escNb(t.label), sub: esc(t.title ? t.subject : '') })
+    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
+    + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts('Otázky na teba', t.questions, 'hot') + dTexts('Úlohy pre teba', t.tasks, 'hot') + dTexts('Ďalší krok', t.next)
+    + dSec(kv(facts), { title: 'Stav' })
+    + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
+    + dLinks('Stránky a artefakty', t.artifacts.map((a) => `<a href="${esc(/^https?:\/\//.test(a.url) ? a.url : '#')}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(a.name)}</span></a>`))
+    + dTexts(`Hotové${t.doneN > t.done.length ? ` (posledných ${t.done.length} z ${t.doneN})` : ''}`, t.done)
+    + dLinks(`Poznanie z témy (${know.length})`, know.slice(0, 30).map(recLink))
+    + dLinks(`Zápisky témy (${notes.length})`, notes.slice(0, 20).map(recLink))
+    + dSec(S.full[t.ref] ? textBlock(t.ref) : `<button class="btn" ${act('full', { ref: t.ref })}>Zobraziť celý handover</button>`, { title: 'Handover' });
 }
 function detailRec(r) {
   const out = M.linksOut.get(r.ref) || [], inn = M.linksIn.get(r.ref) || [];
   const isNote = r.type === 'note';
   const topicKey = r.topic ? `${r.brain}/${r.topic}` : '';
-  const kv = [['kľúč', `<code>${esc(r.id)}</code>`], isNote ? ['kanál', esc(r.channel)] : null, isNote ? ['stav', esc({ open: 'otvorený', processed: 'spracovaný', rejected: 'odmietnutý' }[r.state] || r.state)] : null,
+  const facts = [['kľúč', `<code>${esc(r.id)}</code>`], isNote ? ['kanál', esc(r.channel)] : null, isNote ? ['stav', esc({ open: 'otvorený', processed: 'spracovaný', rejected: 'odmietnutý' }[r.state] || r.state)] : null,
     r.created ? ['vznik', esc(isNote ? stamp(r.created) : r.created)] : null, !isNote && r.updated && r.updated !== r.created ? ['zmena', esc(r.updated)] : null, isNote && r.closed ? ['uzavretý', esc(stamp(r.closed))] : null,
-    r.repo ? ['projekt', `<button data-act="focus" data-key="${esc(`p:${r.brain}/${r.repo}`)}" style="color:var(--accent)">${esc(r.repo)}</button> <span class="dim">(záznam je v repe)</span>`] : null,
-    r.author ? ['autor', `<button data-act="kauthor" data-author="${esc(r.author)}" data-type="${esc(r.type)}" style="color:var(--accent)" title="Záznamy tohto autora">${esc(r.author)}</button> <span class="dim">(pridal záznam)</span>`] : null,
+    r.repo ? ['projekt', `<button ${act('focus', { key: `p:${r.brain}/${r.repo}` })}>${esc(r.repo)}</button> <span class="dim">(záznam je v repe)</span>`] : null,
+    r.author ? ['autor', `<button ${act('kauthor', { author: r.author, type: r.type })} title="Záznamy tohto autora">${esc(r.author)}</button> <span class="dim">(pridal záznam)</span>`] : null,
     r.origin ? ['pôvod', esc(r.origin)] : null, r.owner ? ['vlastník', esc(r.owner)] : null,
-    r.topic ? ['téma', M.byKey.has(topicKey) ? `<button data-act="topic" data-key="${esc(topicKey)}" style="color:var(--accent)">${esc(r.topic)}</button>` : `${esc(r.topic)} <span class="dim">(uzavretá)</span>`] : null,
-    isNote && r.reason ? ['dôvod', esc(r.reason)] : null].filter(Boolean);
-  return `<div class="d-head"><div class="row1">${kindIcon(r.type)}<span class="tag proj-tag">${esc(r.domain)}</span><span class="tag">${esc(isNote ? 'zápisok' : KTYPE[r.type].one)}</span>${diveBtn(`r:${r.ref}`)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
-      <h2>${escNb(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id)}</h2><div class="sub">${escNb(r.type === 'decision' || isNote ? '' : r.title)}</div></div>
-    <div class="d-sec"><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>
-    ${out.length ? `<div class="d-sec"><h4>Odkazuje na (${out.length})</h4><div class="linklist">${out.map(recLink).join('')}</div></div>` : ''}
-    ${inn.length ? `<div class="d-sec"><h4>Odkazujú naň (${inn.length})</h4><div class="linklist">${inn.map(recLink).join('')}</div></div>` : ''}
-    <div class="d-sec"><h4>Text</h4>${!BOARD.live && isNote ? `<div>${esc(r.preview)}</div>` : textBlock(r.ref)}</div>`;
+    r.topic ? ['téma', M.byKey.has(topicKey) ? `<button ${act('topic', { key: topicKey })}>${esc(r.topic)}</button>` : `${esc(r.topic)} <span class="dim">(uzavretá)</span>`] : null,
+    isNote && r.reason ? ['dôvod', esc(r.reason)] : null];
+  return detailHead({ mark: kindIcon(r.type), tags: brainTag(r.domain) + tag(isNote ? 'zápisok' : KTYPE[r.type].one), dive: diveBtn(`r:${r.ref}`), title: escNb(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id), sub: escNb(r.type === 'decision' || isNote ? '' : r.title) })
+    + dSec(kv(facts))
+    + dLinks(`Odkazuje na (${out.length})`, out.map(recLink)) + dLinks(`Odkazujú naň (${inn.length})`, inn.map(recLink))
+    + dSec(!BOARD.live && isNote ? `<div>${esc(r.preview)}</div>` : textBlock(r.ref), { title: 'Text' });
 }
 function renderDetail() {
   if (!S.sel) return '';

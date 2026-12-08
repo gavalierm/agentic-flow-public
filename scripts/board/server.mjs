@@ -28,7 +28,7 @@ const HEARTBEAT_MS = 25_000;
 const TEXT_MAX = 256 * 1024;
 const PAGE_DIR = path.join(PLUGIN_ROOT, 'templates', 'board');
 /** Parts of the page in the order they load. One file a concern, the server joins them: the page asks for nothing else. */
-const PAGE_JS = ['util.js', 'model.js', 'viz.js', 'views.js', 'app.js'];
+const PAGE_JS = ['util.js', 'parts.js', 'model.js', 'viz.js', 'views.js', 'app.js'];
 
 export const boardFile = (env = process.env) => path.join(machineConfigDir(env), 'board.json');
 /** Port, token and pid of the board of this user: { port, token, pid }. The token stays over restarts, so a saved link works. */

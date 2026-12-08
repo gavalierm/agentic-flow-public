@@ -385,7 +385,7 @@ function paletteItems(q) {
 function renderPalette() {
   pItems = paletteItems(pInput.value);
   pAt = Math.max(0, Math.min(pAt, pItems.length - 1));
-  pList.innerHTML = pItems.map((p, i) => `<button class="pi${i === pAt ? ' on' : ''}" data-i="${i}">${p.mark}<span class="t">${esc(p.title)}</span><span class="k">${esc(p.sub)} · ${esc(p.kind)}</span></button>`).join('') || '<div class="empty">Nič nenájdené.</div>';
+  pList.innerHTML = pItems.map((p, i) => `<button class="pi${i === pAt ? ' on' : ''}" data-i="${i}">${p.mark}<span class="t">${esc(p.title)}</span><span class="k">${esc(p.sub)} · ${esc(p.kind)}</span></button>`).join('') || empty('Nič nenájdené.');
   const on = $('.pi.on', pList);
   if (on) on.scrollIntoView({ block: 'nearest' });
 }
@@ -450,7 +450,7 @@ setInterval(() => {
 }, ASK_MS);
 readHash();
 if (BOARD.live) {
-  loadState().then(() => { connect(); }).catch((err) => { setLive('off'); $('#main').innerHTML = `<div class="empty">Board neodpovedá: ${esc(err.message)}</div>`; connect(); });
+  loadState().then(() => { connect(); }).catch((err) => { setLive('off'); $('#main').innerHTML = empty(`Board neodpovedá: ${esc(err.message)}`); connect(); });
 } else {
   S.data = BOARD.state; S.threads = BOARD.threads || {}; S.colors = BOARD.colors || {}; S.scan = { scanning: false, scan: BOARD.scan || null };
   rebuild();
