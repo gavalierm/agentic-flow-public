@@ -79,7 +79,7 @@ function curve(a, b, bend) {
   };
 }
 /** The bends an arrow of the brain may take; the one that stays the farthest from the other areas wins. */
-const BENDS = [.14, -.14, .06, -.06, .24, -.24];
+const BENDS = [.14, -.14, .06, -.06, .24, -.24, .02, -.02];
 const HEAD = 'M1 0L-9 -5L-6.5 0L-9 5Z';
 /**
  * One link of the brain: the line, the dots that flow along it (`flow`: 'fwd' to its end, 'rev' to its start) and the head.
@@ -93,7 +93,17 @@ function linkPath(d, { color, width = 1.5, flow = null, head = null, i = 0, link
     + (head ? `<path class="bh" d="${HEAD}" transform="${head}" style="fill:${color}"/>` : '');
 }
 
-/** An area as an orb: its number inside, its name under it (`icon` before the name, `pips` what moves in it as icons with counts, `sub` a line of text, `note` what it holds). */
+/** An area as an orb: its number inside, its name over it (operator 2026-12-08), under it `pips` what moves in it as icons with counts, `sub` a line of text and `note` what it holds (`icon` is before the name). */
+/** Height of the lines under an orb: where an arrow down from it starts. */
+/** Height of the name over an orb. */
+const ORB_OVER = 32;
+/** What an orb takes of the page, as boxes: the orb, its name over it and the lines under it (the width of a text from its letters). */
+const orbBoxes = (o) => {
+  const box = (w, y0, y1) => ({ x0: o.x - w, x1: o.x + w, y0: o.y + y0, y1: o.y + y1 });
+  const under = Math.max(o.pips ? 50 : 0, (o.sub || '').length * 3.7, (o.note || '').length * 3.7);
+  return [box(o.r + 6, -o.r - 6, o.r + 6), box(o.name.length * 4.3 + 8, -o.r - ORB_OVER, -o.r - 6), ...(under ? [box(under, o.r + 6, o.r + orbUnder(o))] : [])];
+};
+const orbUnder = (nd, sub = true) => 14 + (nd.pips ? 17 : 0) + (sub && nd.sub ? 16 : 0) + (sub && nd.note ? 16 : 0);
 /**
  * The parts of a brain as a pie in the shape of a brain (operator 2026-12-08: "a number that says nothing is useless:
  * a pie, in a brain design, of all its parts"): a ring of lobes, a lobe a part ({ label, n, color }), its angle the
@@ -127,7 +137,7 @@ function brainPie(parts, r, name) {
 function orbNode(nd, x, y, r, i, sub = true) {
   const pie = nd.parts ? brainPie(nd.parts, r, nd.name) : '';
   return `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i}">
-      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav>${pie ? `<span class="orb lobes">${pie}${nd.mark ? icon(nd.mark) : ''}</span>` : `<span class="orb"><b>${nd.n ?? ''}</b></span>`}<span class="olabel"><b>${nd.icon ? icon(nd.icon) : ''}${esc(nd.name)}</b>${nd.pips ? `<span class="pips">${nd.pips}</span>` : ''}${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}${nd.note && sub ? `<span class="onote">${esc(nd.note)}</span>` : ''}</span></button></div>`;
+      <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav>${pie ? `<span class="orb lobes">${pie}${nd.mark ? icon(nd.mark) : ''}</span>` : `<span class="orb"><b>${nd.n ?? ''}</b></span>`}<b class="oname">${nd.icon ? icon(nd.icon) : ''}${esc(nd.name)}</b><span class="olabel">${nd.pips ? `<span class="pips">${nd.pips}</span>` : ''}${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}${nd.note && sub ? `<span class="onote">${esc(nd.note)}</span>` : ''}</span></button></div>`;
 }
 /** Height of a leaf: two lines with `sub`, else `lines` lines of the text. */
 const leafHeight = (l) => (l.sub ? 46 : 12 + 19 * (l.lines || 1));
@@ -178,13 +188,13 @@ function brainOrbs({ W, H: pageH, center, nodes }) {
       c = into ? { d: `M${f1(sx)} ${f1(y)}${turn}${f1(cx)} ${f1(jy)}L${f1(cx)} ${f1(ey)}`, head: `translate(${f1(cx)} ${f1(ey)}) rotate(-90)` }
         : { d: `M${f1(cx)} ${f1(ey)}L${f1(cx)} ${f1(jy)}${turn}${f1(sx)} ${f1(y)}`, head: `translate(${f1(sx)} ${f1(y)}) rotate(${x < cx ? 180 : 0})` };
     } else {
-      // The name is under the orb: an arrow that goes down starts under the name, not across it.
-      const down = cy - y > Math.abs(cx - x);
-      const core = { x: cx, y: cy, r: rc + 6 }, orb = down ? { x, y: y + r + 48 + (nd.note ? 16 : 0), r: 3 } : { x, y, r: r + 8 };
-      // An arrow goes around the other areas: of the bends it may take, the one the farthest from their orbs and names.
-      const others = placed.filter((o) => o !== nd).flatMap((o) => [{ x: o.x, y: o.y, r: o.r + 16 }, { x: o.x, y: o.y + o.r + 26, r: 46 }]);
-      const free = (c) => Math.min(...[.2, .35, .5, .65, .8].map((t) => { const p = c.at(t); return Math.min(...others.map((o) => Math.hypot(p.x - o.x, p.y - o.y) - o.r)); }));
-      c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(30, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
+      // The name is over the orb and its counts under it: an arrow that goes down starts under the counts, one that goes up over the name, not across them.
+      const down = cy - y > Math.abs(cx - x), up = y - cy > Math.abs(cx - x);
+      const core = { x: cx, y: cy, r: rc + 6 }, orb = down ? { x, y: y + r + orbUnder(nd), r: 3 } : up ? { x, y: y - r - ORB_OVER, r: 3 } : { x, y, r: r + 8 };
+      // An arrow goes around the other areas: of the bends it may take, the one the farthest from their orbs, names and counts.
+      const others = placed.filter((o) => o !== nd).flatMap(orbBoxes);
+      const free = (cv) => Math.min(...[.1, .2, .3, .4, .5, .6, .7, .8, .9].map((t) => { const p = cv.at(t); return Math.min(...others.map((o) => Math.hypot(Math.max(o.x0 - p.x, 0, p.x - o.x1), Math.max(o.y0 - p.y, 0, p.y - o.y1)))); }));
+      c = BENDS.map((bend) => (nd.flow === 'in' ? curve(orb, core, bend) : curve(core, orb, bend))).map((cv, j) => ({ cv, score: Math.min(22, free(cv)) - j * .01 })).sort((p, q) => q.score - p.score)[0].cv;
     }
     links += linkPath(c.d, { color: nd.color, width: Math.min(4, 1.2 + (nd.weight || 0) * .35), flow: nd.flow ? 'fwd' : null, head: nd.flow ? c.head : null, i });
     html += orbNode(nd, x, y, r, i + 1, !small);
