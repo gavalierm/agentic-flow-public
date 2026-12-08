@@ -2,13 +2,14 @@
 // P-078 (data protection): a result of a topic is bound to its work file and never goes stale; the work files shown to the
 // operator (Artifact, html_preview), cited by the handover or saved earlier under the same name are saved without a
 // command at the end of the turn; done --topic saves before the work files end and refuses while a handover cites a
-// folder of them; another open topic that cites them gets them saved into its own results.
+// folder of them; another open topic that cites them gets them saved into its own results, also when it names them by
+// a path from `tmp/`, a pattern or a bare name beside a cited file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { domain3, gitq } from './layout-2-helpers.mjs';
-import { syncResults } from '../scripts/results.mjs';
+import { syncResults, citedWork } from '../scripts/results.mjs';
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const tmp = (fx, id, rel) => path.join(fx.brain, 'topics', id, 'tmp', ...rel.split('/'));
@@ -68,6 +69,7 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.equal(fx.run('topic.mjs', ['create', 'a1', '--subject', 'Skill', '--class', 'ops']).status, 0);
     write(tmp(fx, 'a1', 'nazvoslovie/podklady.md'), '# Podklady\n');
     write(tmp(fx, 'a1', 'nazvoslovie/raw.json'), '{}\n');
+    for (const [rel, text] of [['data-web.json', '{"web":1}'], ['skripty/crops.mjs', '// crops'], ['skripty/tint.mjs', '// tint'], ['merania/m1.png', 'png'], ['merania/poznamka.txt', 'txt']]) write(tmp(fx, 'a1', rel), `${text}\n`);
     assert.equal(fx.run('save.mjs', ['handover', 'a1', '--task', 'T', '--done', 'podklady v tmp/nazvoslovie/', '--next', '']).status, 0);
     // Another open topic (another thread) reads a work file of a1: its handover cites it by the brain path.
     const other = { env: { WORKFLOW_THREAD_ID: 'b-thread' } };
@@ -75,13 +77,18 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.equal(r0.status, 0, r0.out);
     // b1 cites its own work file too, named against P-049 (a project 2026-11-18: it refused the close of a1).
     write(tmp(fx, 'b1', 'SKILL-navrh.md'), '# Návrh\n');
-    r0 = fx.run('save.mjs', ['handover', 'b1', '--task', 'T', '--done', `podklady: ${path.basename(fx.brain)}/topics/a1/tmp/nazvoslovie/podklady.md; návrh tmp/SKILL-navrh.md`, '--next', ''], other);
+    r0 = fx.run('save.mjs', ['handover', 'b1', '--task', 'T', '--done', `podklady: ${path.basename(fx.brain)}/topics/a1/tmp/nazvoslovie/podklady.md; návrh tmp/SKILL-navrh.md; dáta tmp/data-web.json, skripty tmp/skripty/crops.mjs a tint.mjs, merania tmp/merania/*.png`, '--next', ''], other);
     assert.equal(r0.status, 0, r0.out);
     let r = fx.run('done.mjs', [...DONE, '--topic-id', 'a1']);
     assert.equal(r.status, 1, r.out);
     assert.match(r.stderr, /the handover of a1 cites the folder topics\/a1\/tmp\/nazvoslovie\/ \(2 file\(s\)\)/);
     assert.ok(fs.existsSync(tmp(fx, 'a1', 'nazvoslovie/raw.json')), 'nothing of the work files is removed');
     assert.equal(inGit(fx, 'topics/b1/podklady.md'), '# Podklady', 'the work file b1 cites is saved into b1 before a1 ends');
+    // A report 2026-12-08 (a cancelled topic took them with it): b1 cites work files of a1 the way a1 named them: a path
+    // from `tmp/`, a bare name beside a cited file and a pattern. A pattern of a whole folder is the folder.
+    for (const [name, text] of [['data-web.json', '{"web":1}'], ['crops.mjs', '// crops'], ['tint.mjs', '// tint'], ['m1.png', 'png']]) assert.equal(inGit(fx, `topics/b1/${name}`), text, `${name} is saved into b1`);
+    assert.ok(!fx.exists('topics/b1/poznamka.txt'), 'a file the pattern does not match is not saved');
+    assert.deepEqual(citedWork(fx.brain, 'b1', 'merania tmp/merania/*', { or: 'a1' }), { files: [], dirs: [tmp(fx, 'a1', 'merania')] });
     assert.ok(!fx.exists('topics/b1/SKILL-navrh.md') && !fx.exists('topics/b1/skill-navrh.md'), 'nothing else of b1 is synced by the close of a1');
     // b1's own sync saves it under a name by P-049.
     const b1 = syncResults(fx.brain, 'b1', {});

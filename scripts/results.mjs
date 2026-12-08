@@ -71,26 +71,52 @@ export function throwawayWork(rel) {
   return tokens.some((t) => THROWAWAY.has(t)) || /\.(bak|orig|log|tmp)$/i.test(rel);
 }
 
-/** Work files and folders a text cites, resolved for topic `id`: { files: [abs], dirs: [abs] } (existing ones only). */
-export function citedWork(brainDir, id, text) {
+/** A bare file name in a text: `tint.mjs` in "tmp/skripty/crops.mjs a tint.mjs". */
+const BARE_RE = /(?<![\w\/\\.-])[\w-]+(?:\.[\w-]+)*\.[a-z0-9]{1,5}(?![\w\/\\-])/gi;
+const globRe = (glob) => new RegExp(`^${glob.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+
+/**
+ * Work files and folders a text cites, resolved for topic `id`: { files: [abs], dirs: [abs] } (existing ones only).
+ * A report 2026-12-08 (a cancelled topic took the work files another topic cited with it): the handover of the other topic
+ * named them the way the first one did, so three more shapes count.
+ *   `or`: a topic whose work files a `tmp/…` path names when topic `id` has no such file (done --topic of `or`);
+ *   a pattern: `tmp/x/*.png` is the files of the folder that match, `tmp/x/*` the folder;
+ *   a bare file name beside a cited file ("tmp/skripty/crops.mjs a tint.mjs") is its neighbour.
+ */
+export function citedWork(brainDir, id, text, { or = null } = {}) {
   const files = new Set();
   const dirs = new Set();
   const topicsName = dataRel(brainDir, 'topics');
-  for (const m of String(text || '').matchAll(CITE_RE)) {
-    const p = m[1].replace(/\\/g, '/').replace(/[.:!?…]+$/, '');
+  const src = String(text || '');
+  for (const m of src.matchAll(CITE_RE)) {
+    let p = m[1].replace(/\\/g, '/').replace(/[.:!?…]+$/, '');
+    let glob = null;
+    const star = p.indexOf('*');
+    if (star >= 0) { const cut = p.lastIndexOf('/', star); glob = p.slice(cut + 1); p = p.slice(0, cut); }
     let abs = null;
     if (path.isAbsolute(p) && p.includes(`/${topicsName}/`)) abs = path.resolve(p);
-    else if (p.startsWith('tmp/')) abs = dataPath(brainDir, 'topics', id, ...p.split('/'));
-    else {
+    else if (p === 'tmp' || p.startsWith('tmp/')) {
+      abs = dataPath(brainDir, 'topics', id, ...p.split('/'));
+      if (or && !statOf(abs)) abs = dataPath(brainDir, 'topics', or, ...p.split('/'));
+    } else {
       const at = p.indexOf(`${topicsName}/`);
       if (at === 0 || (at > 0 && p[at - 1] === '/')) abs = path.join(brainDir, ...p.slice(at).split('/'));
     }
-    const owner = abs && tmpOwner(brainDir, abs);
+    // A pattern in the root of the work files (`tmp/*.html`) names files of a topic; the root itself is not a cited folder.
+    const owner = abs && (tmpOwner(brainDir, abs) || (glob && tmpOwner(brainDir, path.join(abs, '_')) ? { rel: '' } : null));
     if (!owner) continue;
     const st = statOf(abs);
     if (!st) continue;
     if (st.isFile()) files.add(path.resolve(abs));
-    else if (st.isDirectory() && owner.rel) dirs.add(path.resolve(abs));
+    else if (!st.isDirectory()) continue;
+    else if (glob && !/^\*+$/.test(glob) && !glob.includes('/')) {
+      const re = globRe(glob);
+      for (const e of fs.readdirSync(abs, { withFileTypes: true })) if (e.isFile() && re.test(e.name)) files.add(path.resolve(abs, e.name));
+    } else if (owner.rel) dirs.add(path.resolve(abs));
+  }
+  if (files.size) {
+    const bare = new Set(src.match(BARE_RE) || []);
+    for (const dir of new Set([...files].map((f) => path.dirname(f)))) for (const name of bare) if (statOf(path.join(dir, name))?.isFile()) files.add(path.join(dir, name));
   }
   return { files: [...files], dirs: [...dirs] };
 }
