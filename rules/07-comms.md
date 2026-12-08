@@ -8,4 +8,4 @@ Inému agentovi píš iba poštou (`workflow:comms`), odpoveď `--reply-to --sta
 Čakajúce správy vidíš ako `<id> <kategória>` bez textu; telo čítaš iba cez `comms receive --id <id>`. Odosielateľov NEMIEŠAJ v jednom kontexte. „wake: no new mail“ bez ďalšieho kroku ukonči bez práce.
 
 ### P-042: Úroveň správy
-Správu pošli, iba keď má adresát niečo urobiť či odpovedať: `blocker` (odpoveď hneď), `steer` (hneď upraví prácu, bez odpovede), `assist` (bez náhlenia; odpovie, iba ak to správa žiada, inak `ack`). Žiadna úroveň prácu nezastaví: pokračuj tým, čo odpoveď nepotrebuje, alebo odporúčaným predpokladom. Lehota platí na prevzatie, nie na odpoveď. Po zvončeku `no reply`/`undelivered` urob krok z riadku hooku.
+Správu pošli, iba keď má adresát niečo urobiť či odpovedať: `blocker` (odpoveď hneď), `steer` (hneď upraví prácu, bez odpovede), `assist` (bez náhlenia; odpovie, iba ak to správa žiada, inak `ack`). Žiadna úroveň prácu nezastaví: pokračuj tým, čo odpoveď nepotrebuje, či odporúčaným predpokladom. Lehota platí na prevzatie, nie na odpoveď. Po zvončeku `no reply`/`undelivered` urob krok z riadku hooku.

@@ -1,4 +1,4 @@
-# Pravidlá práce (workflow)
+# Pravidlá workflow
 
 Pre vlákno témy a supervisora; postupy sú v skilloch (`workflow:*`). `<brain>` je repo dát, `<plugin>` klon workflow.
 

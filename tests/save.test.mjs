@@ -60,6 +60,19 @@ test('memory: fixed format with key/origin; same subject overwrites; similar key
 
 // Operator 2026-11-30: a replaced decision is deleted by the write that replaces it (no question to him); git keeps it,
 // its number is not used again and a text that names it is still saved.
+// Operator 2026-12-08: a skill said "a product is never deleted", a saved decision of one thread made a hole in it for
+// every later session. An exception from a skill is carried out in its turn and saved nowhere.
+test('an exception from a skill or a rule is not saved as a decision or a memory', () => {
+  const fx = setup();
+  try {
+    let r = fx.run('save.mjs', ['decision', 'Five empty products deleted', '--what', 'Je to jednorazová výnimka z pravidla produkt nikdy nemazať', '--reason', 'operator said so', '--relates-to', 'src/app.js']);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /decision not saved: .*"jednorazová výnimka".*change the skill/);
+    r = fx.run('save.mjs', ['memory', 'tool', 'shop', '--content', 'products may be deleted, exception from the skill shop']);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /memory not saved: .*"exception from the skill"/);
+    assert.equal(fx.git(fx.brain, 'ls-files', 'decisions/d-*', 'memory/tool-*').trim(), '', 'nothing written');
+  } finally { fx.cleanup(); }
+});
+
 test('decision gets a sequential ID, needs relates_to, supersedes deletes the old one', () => {
   const fx = setup();
   try {

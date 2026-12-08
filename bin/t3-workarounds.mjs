@@ -12,7 +12,7 @@ const cmd = args._[0];
 
 if (cmd === 'list') {
   for (const w of readRegistry()) {
-    const up = w.upstream ? ` (${w.upstream.repo}#${w.upstream.issue}${w.upstream.fix_pr ? `, fix #${w.upstream.fix_pr}` : ''})` : '';
+    const up = w.upstream ? ` (${w.upstream.repo}#${w.upstream.issue ?? w.upstream.discussion}${w.upstream.fix_pr ? `, fix #${w.upstream.fix_pr}` : ''})` : '';
     process.stdout.write(`${w.id}${up}: ${w.title}\n  files: ${w.files.join(', ')}\n  remove when: ${w.remove_when}\n`);
   }
 } else if (cmd === 'check') {

@@ -75,7 +75,7 @@ import { fieldsOp } from '../scripts/topic-files.mjs';
 import { originUrl } from '../scripts/own-clone.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages } from '../scripts/results.mjs';
-import { uncitedDecisions, uncitedLine, boundSkills, boundLine } from '../scripts/skill-decisions.mjs';
+import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
@@ -302,6 +302,8 @@ function saveMemory(ctx) {
   // the fix consolidate prints must not make the agent retype the content).
   const linksOnly = args.content === undefined && (args['relates-to'] !== undefined || args.unrelate !== undefined);
   if (args.content === undefined && !linksOnly) fail('--content required');
+  const exception = skillException(args.content);
+  if (exception) fail(exceptionRefusal('memory', exception));
   const key = makeKey(type, name);
   if (args.origin !== undefined && !['operator', 'derived', 'observed'].includes(args.origin)) fail('origin must be operator | derived | observed (P-009)');
   const matches = find(ctx.brainDir, key, ctx.domain).filter((m) => m.kind === 'memory');
@@ -585,6 +587,9 @@ function saveDecision(ctx) {
   const relates = asList(args['relates-to']);
   if (!relates.length) fail('decision needs --relates-to (P-008, P-031)');
   if (!args.what || !args.reason) fail('decision needs --what and --reason (P-008)');
+  // An exception from a skill is carried out in its turn and never saved (operator 2026-12-08, scripts/skill-decisions.mjs).
+  const exception = skillException(`${title} ${args.what}`);
+  if (exception) fail(exceptionRefusal('decision', exception));
   // A new decision goes into the repo of the project (projectRepo); one that replaces decisions is saved where they are:
   // `<repo>/D-0001` in that repo, a bare D-0001 in brain.
   const own = projectRepo(ctx);
@@ -968,7 +973,7 @@ function requireSkillApproval(ctx, name, before, next, scripts = []) {
   const diff = before === null ? null : meaningDiff(before, next);
   if (diff && !diff.length && !scripts.length) return '';
   const why = diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; ');
-  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then keep the lesson as a memory or a decision, not as a skill`);
+  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
   return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
 }
 

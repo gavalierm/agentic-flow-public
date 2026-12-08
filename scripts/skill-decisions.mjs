@@ -3,6 +3,11 @@
 // set another form of the skill's output, and it never reached the thread of the skill). Nothing is refused (P-076): save
 // skill names the valid decisions whose subject the skill covers and does not cite, save decision names the skills it may
 // bind. The match is the share of the decision's word stems found in the skill (scripts/rule-gate.mjs stems).
+// What a skill does is set only by the skill (operator 2026-12-08: the skill said "a product is never deleted", the
+// operator wrote "you may delete" in a thread, the agent saved a decision, and every later session of that brain read a
+// skill with a hole; the brain of a colleague has other decisions, so the same skill worked in another way there). A
+// decision or a memory does not change a skill: the skill holds, a standing change is a change of the skill. An exception
+// the operator gives in a turn is carried out in that turn and saved nowhere (skillException; rules P-008).
 import { readDecisions, readSkills } from './records.mjs';
 import { stems } from './rule-gate.mjs';
 
@@ -36,5 +41,14 @@ export function boundSkills(brainDir, decision, { limit = 5, min = MIN_SHARE } =
     .filter((s) => s.share >= min).sort((a, b) => b.share - a.share).slice(0, limit);
 }
 
-export const uncitedLine = (rows) => (rows.length ? `decisions of this brain the skill covers and does not cite (${rows.length}): ${rows.map((d) => `${d.id} "${String(d.title).slice(0, 70)}"`).join(', ')}; before calling the skill consistent with the decisions, find for each its place in the skill text or code or the conflict, and cite the decision where the skill carries it out (P-008)` : null);
-export const boundLine = (id, rows) => (rows.length ? `skills ${id} may bind (${rows.length}): ${rows.map((s) => `${s.name} (${s.path})`).join(', ')}; check that each carries it out, and tell the topic that edits one of them (workflow:comms) (P-008)` : null);
+/**
+ * An exception from a skill or a rule in the text of a record: the matched words, or null. Measured on 110 decisions and
+ * 140 memory records of three brains (2026-12-08): 3 hits, each a saved exception; "jednorazový" alone hit 4 other texts.
+ */
+const EXCEPTION_RE = /(jednorazov\S*|one[- ]?time|one[- ]?off)\s+(výnimk\S*|exception)|(výnimk\S*|exception)\s+(zo?|from|to)\s+(\S+\s+){0,3}?(skill|pravidl|návod|rule)\S*/i;
+export const skillException = (text) => EXCEPTION_RE.exec(String(text || ''))?.[0] || null;
+/** Why save refuses a record that is an exception from a skill, with the way that passes (P-076). */
+export const exceptionRefusal = (kind, hit) => `${kind} not saved: it records an exception from a skill or a rule ("${hit}"). An exception the operator gives in a turn is carried out in that turn only and is saved nowhere: not as a decision, a memory, a rule or a line of the handover; the next session works by the skill again (P-008). It holds from now on: change the skill (save.mjs skill <name> --origin operator --reason "operator <YYYY-MM-DD>: <their words>"), and save the reason of that change as a decision that names no exception`;
+
+export const uncitedLine = (rows) => (rows.length ? `decisions of this brain the skill covers and does not cite (${rows.length}): ${rows.map((d) => `${d.id} "${String(d.title).slice(0, 70)}"`).join(', ')}; the skill sets what is done, a decision does not change it (P-008): before calling the skill consistent with the decisions, find for each its place in the skill text or code and cite the decision there; a conflict: the skill holds, tell the operator and change the skill or replace the decision by his word` : null);
+export const boundLine = (id, rows) => (rows.length ? `skills that do what ${id} is about (${rows.length}): ${rows.map((s) => `${s.name} (${s.path})`).join(', ')}; ${id} does not change what a skill does, the skill holds (P-008). The skill has to do it from now on: change the skill now (save.mjs skill, or tell the topic that edits it: workflow:comms); until then the work follows the skill` : null);

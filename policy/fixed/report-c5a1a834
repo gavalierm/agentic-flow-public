@@ -1,0 +1,1 @@
+browser.mjs text --out: a long address gets a hash of the whole address in its file name, a later run does not write over the page of an earlier one

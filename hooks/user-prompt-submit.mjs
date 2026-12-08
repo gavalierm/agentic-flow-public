@@ -463,7 +463,7 @@ export async function run(input) {
   else if (kind === 'error') extras.unshift('error reported: use skill workflow:error (P-003)');
   else if (kind === 'save') extras.unshift('save requested: use skill workflow:save (P-013)');
   else if (kind === 'misread') extras.unshift('the operator says you misread them: first restate in one sentence what you now understand they mean; if two readings lead to different results, ask one AskUserQuestion with the readings as options; only when the meaning is clear record it (save decision P-008, workflow:error P-003) in the operator\'s words (P-063)');
-  else if (kind === 'reject') extras.unshift('the operator rejects or prefers something: when it is about the work (content, form, approach), record it now with save decision (P-008) in the operator\'s words, not your reading of them, before acting; a rejection not saved comes back in a later session');
+  else if (kind === 'reject') extras.unshift('the operator rejects or prefers something: when it is about the work (content, form, approach), record it now with save decision (P-008) in the operator\'s words, not your reading of them, before acting; a rejection not saved comes back in a later session. What a skill does changes only in the skill (save skill); an exception from a skill for this turn is not saved (P-008)');
   else if (kind === 'done') extras.unshift('done requested by the operator: close the whole held topic (done --topic, skill workflow:done), not only the unit of work; topic main and a thread without a topic close the unit');
   // Mail lines once per change of the waiting count (P-044, P-023 c); a wake turn already carries them.
   const signaled = state?.mail_signaled ?? 0;
