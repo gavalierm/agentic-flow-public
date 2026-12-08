@@ -11,6 +11,9 @@ const LANES = [
   { id: 'idle', label: 'Hotovo, neuzavreté', short: 'hotovo' },
 ];
 const LANE = Object.fromEntries(LANES.map((l) => [l.id, l]));
+// A state and a kind have an icon each (viz.js ICONS). The colour repeats what the icon says, it does not say it alone.
+const LANE_ICON = { you: 'bell', run: 'play', wait: 'clock', idle: 'check', stuck: 'alert' };
+const KIND_ICON = { decision: 'decision', memory: 'memory', skill: 'skill', note: 'note' };
 const KTYPES = [
   { id: 'decision', label: 'Rozhodnutia', one: 'rozhodnutie' },
   { id: 'memory', label: 'Pamäť', one: 'pamäť' },

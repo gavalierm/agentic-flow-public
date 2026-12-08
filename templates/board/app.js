@@ -7,8 +7,8 @@ const S = {
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
-let map = null, mapKey = '', shownView = '', brainKey = '', brainDepth = 0, stageSize = '';
-/** The side of the last step to a node of the same level (-1 before, 1 after): the page comes in from that side. */
+let map = null, mapKey = '', shownView = '', placeKey = '', brainKey = '', brainDepth = 0, stageSize = '';
+/** The side of the last step to a place of the same level (-1 before, 1 after): the page comes in from that side. */
 let sideDir = 0;
 const main = $('#main'), detail = $('#detail');
 
@@ -53,6 +53,7 @@ function setLive(v) { if (S.live !== v) { S.live = v; renderLive(); } }
 function renderLive() {
   const el = $('#live'), snap = !BOARD.live;
   el.className = `live ${snap ? 'snap' : S.live}`;
+  put('#live-ic', icon(snap ? 'clock' : S.live === 'off' ? 'offline' : 'signal'));
   $('#live-text').textContent = snap ? `snímka ${S.data ? stamp(S.data.at) : ''}` : S.live === 'on' ? `LIVE${S.changed ? ` · zmena ${ago(S.changed)}` : ''}` : S.live === 'off' ? 'bez spojenia' : 'pripájam…';
   el.title = snap ? 'Snímka stavu: nemení sa. Živý board spustí `board.mjs start`.' : 'Board číta brainy naživo, kým stránku vidíš: zmena brainu príde do 2 sekúnd, vlákna T3 raz za 3 minúty. Skrytá alebo zavretá stránka nič nečíta.';
 }
@@ -60,12 +61,33 @@ function renderLive() {
 /* ---- render ---- */
 function rebuild() { if (!S.data) return; M = buildModel(S.data, S.threads || {}, Date.now(), S.colors); render(); }
 function selNode() { return !S.sel ? null : S.sel.type === 'topic' ? `t:${S.sel.key}` : S.sel.type === 'rec' ? `r:${S.sel.key}` : null; }
+/**
+ * How the page comes in, the same for every place (the brain and the lists): only when the place changed, not with
+ * every new state of the server. A deeper place comes in from the small (a dive), a place back up from the large (a
+ * rise: to a smaller depth of the brain, or from a list back to the node it was opened from), a place beside from its
+ * side (a node, a brain or a list of the same level). A node that is gone (a closed topic) leaves the path.
+ */
+function placeMove() {
+  const list = S.view !== 'now', wasList = shownView !== '' && shownView !== 'now';
+  if (!list) S.trail = S.trail.filter(nodeOf);
+  const key = list ? `v:${S.view}` : `${S.domain}|${S.trail.join('>')}`, depth = (S.domain ? 1 : 0) + S.trail.length;
+  S.enter = key !== placeKey;
+  if (S.enter) {
+    const order = (id) => VIEWS.findIndex((v) => v.id === id);
+    S.rise = !list && (wasList ? key === brainKey : shownView === 'now' && depth < brainDepth);
+    S.slide = list ? (wasList ? Math.sign(order(S.view) - order(shownView)) : 0) : shownView === 'now' ? sideDir : 0;
+  }
+  sideDir = 0; placeKey = key;
+  if (!list) { brainKey = key; brainDepth = depth; stageSize = `${main.clientWidth}x${main.clientHeight}`; }
+}
 function renderMain() {
+  placeMove();
   if (S.view === 'map') {
     const key = `${S.data.version}|${S.domain}|${S.tv}`;
     if (mapKey !== key || !$('#map-canvas')) {
       if (map) map.destroy();
-      main.innerHTML = viewMap();
+      // The map measures its canvas on the page: it comes in with no change of size (`flat`).
+      main.innerHTML = `<div class="place${S.enter ? ' enter flat' : ''}">${viewMap()}</div>`;
       map = createMap($('#map-canvas'), { ...mapData(S.domain), selected: selNode(), onPick: (n) => (n.pick.type === 'domain' ? setDomain(n.pick.key) : n.pick.type === 'focus' ? dive(n.pick.key) : select(n.pick.type, n.pick.key)) });
       mapKey = key;
     } else map.select(selNode());
@@ -76,18 +98,8 @@ function renderMain() {
   const active = document.activeElement, keep = active && active.id && main.contains(active) ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   const top = shownView === S.view ? main.scrollTop : 0;
   $('#tip').hidden = true;
-  if (S.view === 'now') {
-    // The areas of the brain come in with a move only when the depth changed, not with every new state of the server.
-    // A node that is gone (a closed topic) leaves the path. A move to a smaller depth comes in from the other side.
-    S.trail = S.trail.filter(nodeOf);
-    const key = `${S.domain}|${S.trail.join('>')}`, depth = (S.domain ? 1 : 0) + S.trail.length;
-    S.enter = shownView !== 'now' || key !== brainKey;
-    if (S.enter) { S.rise = shownView === 'now' && depth < brainDepth; S.slide = shownView === 'now' ? sideDir : 0; }
-    sideDir = 0;
-    brainKey = key; brainDepth = depth;
-    stageSize = `${main.clientWidth}x${main.clientHeight}`;
-  }
-  main.innerHTML = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
+  const html = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
+  main.innerHTML = S.view === 'now' ? html : `<div class="place${enterCls()}">${html}</div>`;
   main.scrollTop = top;
   shownView = S.view;
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.a, keep.b); } catch { /* not a text field */ } } }
@@ -111,6 +123,7 @@ function render() {
   put('#tabs', renderTabs());
   put('#pick-menu', renderPick());
   $('#pick-name').textContent = S.domain || 'Všetky brainy';
+  put('#pick-ic', icon('ring'));
   // The chosen brain is the title of the page: every view shows only that brain, and the operator must see it.
   $('#pick').classList.toggle('on', !!S.domain);
   const brainTint = (M.domains.find((d) => d.domain === S.domain) || {}).tint || '';
@@ -121,8 +134,8 @@ function render() {
   if (tint) root.style.setProperty('--accent', tint); else root.style.removeProperty('--accent');
   root.classList.toggle('scoped', !!brainTint);
   document.body.dataset.brain = brainTint ? S.domain : '';
-  const icon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#060a0f"/><circle cx="32" cy="32" r="17" fill="none" stroke="${tint || TINT_ALL}" stroke-width="6"/><circle cx="32" cy="32" r="5.5" fill="${tint || TINT_ALL}"/></svg>`)}`;
-  if ($('#icon').getAttribute('href') !== icon) $('#icon').setAttribute('href', icon);
+  const favicon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#060a0f"/><circle cx="32" cy="32" r="17" fill="none" stroke="${tint || TINT_ALL}" stroke-width="6"/><circle cx="32" cy="32" r="5.5" fill="${tint || TINT_ALL}"/></svg>`)}`;
+  if ($('#icon').getAttribute('href') !== favicon) $('#icon').setAttribute('href', favicon);
   document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;
   renderLive();
   renderMain();
@@ -162,9 +175,13 @@ function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = 
  * The node at the end of the path sets the page: its project is the project of the page (the queue has none), and a
  * record shows its text beside its links when the page has room for the two (the detail is not laid over the brain).
  */
-function trailTop() {
+function trailDomain() {
   const n = S.focus ? nodeOf(S.focus) : null;
   if (n && n.domain !== undefined) S.domain = n.domain;
+  return n;
+}
+function trailTop() {
+  const n = trailDomain();
   S.sel = n && n.kind === 'rec' && getComputedStyle(detail).position !== 'absolute' ? { type: 'rec', key: n.r.ref } : null;
   if (S.sel) loadText(S.sel.key);
 }
@@ -183,33 +200,47 @@ function dive(key) {
   trailTop();
   writeHash(true); render();
 }
-/** To a depth of the brain with no node: the whole brain (`all`), or the project of the page. */
-function brainTop(all) { if (all) S.domain = null; S.trail = []; S.view = 'now'; S.sel = null; S.scanProj = null; writeHash(); render(); }
-/** One depth up: from a list back to the brain, from a node to the node before it, from a project to the whole brain; false at the top. */
-function goUp() {
-  if (S.view !== 'now') { S.view = 'now'; trailTop(); }
-  else if (S.trail.length) { S.trail = S.trail.slice(0, -1); trailTop(); }
-  else if (S.domain) { S.domain = null; S.scanProj = null; S.sel = null; }
-  else return false;
+/** To the whole brain: every brain, no node. */
+function brainTop() { S.domain = null; S.trail = []; S.view = 'now'; S.sel = null; S.scanProj = null; writeHash(); render(); }
+/**
+ * `n` depths up (a node of the way rises to itself): from a list back to the brain, from a node to the node before it,
+ * from a brain to the whole brain; false at the top.
+ */
+function goUp(n = 1) {
+  let moved = false;
+  for (let k = 0; k < n; k++) {
+    if (S.view !== 'now') S.view = 'now';
+    else if (S.trail.length) S.trail = S.trail.slice(0, -1);
+    else if (S.domain) { S.domain = null; S.scanProj = null; }
+    else break;
+    // The node the path ends at now sets the brain of the page: the next step up starts from it.
+    trailDomain();
+    moved = true;
+  }
+  if (!moved) return false;
+  trailTop();
   // When the dive made a step of the history, the step up is the step back: Esc and Back of the browser then agree.
   if (history.state && history.state.prev === hashOf()) history.back(); else writeHash();
   render();
   return true;
 }
 /**
- * A step to the node beside the node of the page (views.js siblings). The path keeps its depth, so the way up stays;
- * the detail that was open for the node opens for the next one. False when there is no node on that side.
+ * A step to the place beside the place of the page (views.js sides): the next list, the next brain, or the next node
+ * under the same node. The path keeps its depth, so the way up stays; the detail that was open for a node opens for
+ * the next one. False when there is no place on that side.
  */
 function stepSide(dir) {
-  const { keys, at } = siblings(), key = keys[at + dir];
-  if (at < 0 || !key) return false;
+  const { kind, keys, at } = sides(), key = keys[at + dir];
+  if (at < 0 || key === undefined) return false;
+  if (kind === 'view') { setView(key); return true; }
+  sideDir = dir;
+  if (kind === 'brain') { S.domain = key; S.scanProj = null; S.sel = null; writeHash(); render(); return true; }
   const open = S.sel && S.focus === (S.sel.type === 'rec' ? `r:${S.sel.key}` : S.sel.key);
   S.trail = [...S.trail.slice(0, -1), key];
   trailTop();
   const n = nodeOf(key);
   if (open && !S.sel && n.kind === 'rec') { S.sel = { type: 'rec', key: n.r.ref }; loadText(n.r.ref); }
   if (open && n.kind === 'topic') S.sel = { type: 'topic', key };
-  sideDir = dir;
   writeHash(); render();
   return true;
 }
@@ -257,6 +288,8 @@ function moveCursor(step) {
 function stepDomain(step) {
   const names = [null, ...M.domains.map((d) => d.domain)];
   const next = names[(names.indexOf(S.domain) + step + names.length) % names.length];
+  // From a brain to the brain beside it the page comes in from that side, like a step to a node beside.
+  if (S.view === 'now' && S.domain && next && !S.trail.length) sideDir = step;
   S.domain = next; S.scanProj = null; S.trail = []; writeHash(); render();
 }
 
@@ -270,9 +303,8 @@ const ACTIONS = {
   lane: (d) => { S.lane = d.lane || null; S.view = 'topics'; writeHash(true); render(); },
   tsort: (d) => { S.tsort = { col: d.col, dir: S.tsort.col === d.col ? -S.tsort.dir : 1 }; renderMain(); },
   focus: (d) => dive(d.key),
-  home: () => brainTop(true),
-  proj: () => brainTop(false),
-  up: () => goUp(),
+  home: () => brainTop(),
+  up: (d) => goUp(Number(d.n) || 1),
   side: (d) => stepSide(Number(d.dir)),
   know: (d) => { S.ktype = d.type || null; if (d.q !== undefined) S.kq = d.q; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
@@ -338,22 +370,22 @@ const palette = $('#palette'), pInput = $('#palette-input'), pList = $('#palette
 let pItems = [], pAt = 0;
 function paletteItems(q) {
   const match = matcher(q), out = [];
-  const add = (kind, dot, title, sub, run, text) => { if (!q.trim() || match(text)) out.push({ kind, dot, title, sub, run }); };
-  for (const v of VIEWS) add('pohľad', '', v.label, `kláves ${v.key}`, () => setView(v.id), fold(`${v.label} pohlad`));
-  for (const d of M.domains) add('brain', '', d.domain, `${d.counts.topics} tém${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} brain domena ${d.name}`));
-  for (const p of M.byRepo.values()) add('projekt', '', p.name, `${p.domain} · ${plural(p.topics.length, 'téma', 'témy', 'tém')}`, () => dive(p.key), fold(`${p.name} projekt repo ${p.domain}`));
+  const add = (kind, mark, title, sub, run, text) => { if (!q.trim() || match(text)) out.push({ kind, mark, title, sub, run }); };
+  for (const v of VIEWS) add('pohľad', icon(v.icon, 'dim'), v.label, `kláves ${v.key}`, () => setView(v.id), fold(`${v.label} pohlad`));
+  for (const d of M.domains) add('brain', icon('ring', 'dim'), d.domain, `${d.counts.topics} tém${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} brain domena ${d.name}`));
+  for (const p of M.byRepo.values()) add('projekt', icon('folder', 'dim'), p.name, `${p.domain} · ${plural(p.topics.length, 'téma', 'témy', 'tém')}`, () => dive(p.key), fold(`${p.name} projekt repo ${p.domain}`));
   const topics = q.trim() ? M.topics : queueOf(M, S.domain);
-  for (const t of topics) add('téma', `<i class="dot ${t.lane}"></i>`, t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
+  for (const t of topics) add('téma', laneIcon(t.stuck.length ? 'stuck' : t.lane), t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
   if (q.trim()) {
-    for (const r of M.know) add(KTYPE[r.type].one, `<i class="kdot ${r.type}"></i>`, r.type === 'decision' ? `${r.id} · ${r.title}` : r.id, r.domain, () => select('rec', r.ref), r.text);
-    for (const n of M.notes) add('zápisok', '<i class="kdot note"></i>', n.title, `${n.domain} · ${n.channel}`, () => select('rec', n.ref), n.text);
+    for (const r of M.know) add(KTYPE[r.type].one, kindIcon(r.type), r.type === 'decision' ? `${r.id} · ${r.title}` : r.id, r.domain, () => select('rec', r.ref), r.text);
+    for (const n of M.notes) add('zápisok', kindIcon('note'), n.title, `${n.domain} · ${n.channel}`, () => select('rec', n.ref), n.text);
   }
   return out.slice(0, 60);
 }
 function renderPalette() {
   pItems = paletteItems(pInput.value);
   pAt = Math.max(0, Math.min(pAt, pItems.length - 1));
-  pList.innerHTML = pItems.map((p, i) => `<button class="pi${i === pAt ? ' on' : ''}" data-i="${i}">${p.dot}<span class="t">${esc(p.title)}</span><span class="k">${esc(p.sub)} · ${esc(p.kind)}</span></button>`).join('') || '<div class="empty">Nič nenájdené.</div>';
+  pList.innerHTML = pItems.map((p, i) => `<button class="pi${i === pAt ? ' on' : ''}" data-i="${i}">${p.mark}<span class="t">${esc(p.title)}</span><span class="k">${esc(p.sub)} · ${esc(p.kind)}</span></button>`).join('') || '<div class="empty">Nič nenájdené.</div>';
   const on = $('.pi.on', pList);
   if (on) on.scrollIntoView({ block: 'nearest' });
 }
