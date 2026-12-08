@@ -45,7 +45,7 @@ export function boundSkills(brainDir, decision, { limit = 5, min = MIN_SHARE } =
  * An exception from a skill or a rule in the text of a record: the matched words, or null. Measured on 110 decisions and
  * 140 memory records of three brains (2026-12-08): 3 hits, each a saved exception; "jednorazový" alone hit 4 other texts.
  */
-const EXCEPTION_RE = /(jednorazov\S*|one[- ]?time|one[- ]?off)\s+(výnimk\S*|exception)|(výnimk\S*|exception)\s+(zo?|from|to)\s+(\S+\s+){0,3}?(skill|pravidl|návod|rule)\S*/i;
+const EXCEPTION_RE = /(jednorazov\S*|one[- ]?time|one[- ]?off)\s+(v[ýy]nimk\S*|exception)|(v[ýy]nimk\S*|exception)\s+(zo?|from|to)\s+(\S+\s+){0,3}?(skill|pravidl|n[áa]vod|rule)\S*/i;
 export const skillException = (text) => EXCEPTION_RE.exec(String(text || ''))?.[0] || null;
 /** Why save refuses a record that is an exception from a skill, with the way that passes (P-076). */
 export const exceptionRefusal = (kind, hit) => `${kind} not saved: it records an exception from a skill or a rule ("${hit}"). An exception the operator gives in a turn is carried out in that turn only and is saved nowhere: not as a decision, a memory, a rule or a line of the handover; the next session works by the skill again (P-008). It holds from now on: change the skill (save.mjs skill <name> --origin operator --reason "operator <YYYY-MM-DD>: <their words>"), and save the reason of that change as a decision that names no exception`;

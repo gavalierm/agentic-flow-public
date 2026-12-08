@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
 import { domain2, domain3 } from './layout-2-helpers.mjs';
 import { parseFrontmatter, serializeFrontmatter } from '../scripts/frontmatter.mjs';
+import { skillException } from '../scripts/skill-decisions.mjs';
 
 test('memory: fixed format with key/origin; same subject overwrites; similar key refused unless --new', () => {
   const fx = setup();
@@ -70,6 +71,9 @@ test('an exception from a skill or a rule is not saved as a decision or a memory
     r = fx.run('save.mjs', ['memory', 'tool', 'shop', '--content', 'products may be deleted, exception from the skill shop']);
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /memory not saved: .*"exception from the skill"/);
     assert.equal(fx.git(fx.brain, 'ls-files', 'decisions/d-*', 'memory/tool-*').trim(), '', 'nothing written');
+    // Text without diacritics is the same exception (a saved title read "jednorazova vynimka zo skillu", 2026-12-08).
+    assert.equal(skillException('udaje zapisane cez formular (jednorazova vynimka zo skillu)'), 'jednorazova vynimka');
+    assert.equal(skillException('Jednorazový pokles ceny; jednorazové skripty'), null);
   } finally { fx.cleanup(); }
 });
 
