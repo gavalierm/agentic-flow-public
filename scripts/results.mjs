@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { dataPath, dataRel, layoutOf, hasScratch } from './layout.mjs';
-import { fieldsOp, readTopicRecord, oneTopicFile } from './topic-files.mjs';
+import { fieldsOp, readTopicRecord, oneTopicFile, HELPER_DIR } from './topic-files.mjs';
 import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
 import { toPosix } from './util.mjs';
@@ -77,6 +77,7 @@ const globRe = (glob) => new RegExp(`^${glob.split('*').map((x) => x.replace(/[.
 
 /**
  * Work files and folders a text cites, resolved for topic `id`: { files: [abs], dirs: [abs] } (existing ones only).
+ * The helper folder and a folder in it are never in `dirs`.
  * A report 2026-12-08 (a cancelled topic took the work files another topic cited with it): the handover of the other topic
  * named them the way the first one did, so three more shapes count.
  *   `or`: a topic whose work files a `tmp/…` path names when topic `id` has no such file (done --topic of `or`);
@@ -112,7 +113,10 @@ export function citedWork(brainDir, id, text, { or = null } = {}) {
     else if (glob && !/^\*+$/.test(glob) && !glob.includes('/')) {
       const re = globRe(glob);
       for (const e of fs.readdirSync(abs, { withFileTypes: true })) if (e.isFile() && re.test(e.name)) files.add(path.resolve(abs, e.name));
-    } else if (owner.rel) dirs.add(path.resolve(abs));
+    // The helper folder (`tmp/_pomocne/`, work-classes.mjs) is no cited folder: the end of every turn removes it, so
+    // nothing of it waits for the end of the topic. Every topic has one of that name: the handover of another topic
+    // names its own, which its last turn removed, and the path fell to the topic to close (report-acf4fde1, 2026-12-08).
+    } else if (owner.rel && owner.rel.split('/')[0] !== HELPER_DIR) dirs.add(path.resolve(abs));
   }
   if (files.size) {
     const bare = new Set(src.match(BARE_RE) || []);

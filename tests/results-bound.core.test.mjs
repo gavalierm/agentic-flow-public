@@ -77,13 +77,15 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.equal(r0.status, 0, r0.out);
     // b1 cites its own work file too, named against P-049 (a project 2026-11-18: it refused the close of a1).
     write(tmp(fx, 'b1', 'SKILL-navrh.md'), '# Návrh\n');
-    r0 = fx.run('save.mjs', ['handover', 'b1', '--task', 'T', '--done', `podklady: ${path.basename(fx.brain)}/topics/a1/tmp/nazvoslovie/podklady.md; návrh tmp/SKILL-navrh.md; dáta tmp/data-web.json, skripty tmp/skripty/crops.mjs a tint.mjs, merania tmp/merania/*.png, pomocné tmp/_pomocne/`, '--next', ''], other);
+    r0 = fx.run('save.mjs', ['handover', 'b1', '--task', 'T', '--done', `podklady: ${path.basename(fx.brain)}/topics/a1/tmp/nazvoslovie/podklady.md; návrh tmp/SKILL-navrh.md; dáta tmp/data-web.json, skripty tmp/skripty/crops.mjs a tint.mjs, merania tmp/merania/*.png, pomocné tmp/_pomocne/ a tmp/prazdny/`, '--next', ''], other);
     assert.equal(r0.status, 0, r0.out);
-    // report-3223e224: b1 names a folder of its own that is gone; a1 has an empty folder of that name: no refusal for it.
-    fs.mkdirSync(tmp(fx, 'a1', '_pomocne'), { recursive: true });
+    // report-3223e224, report-acf4fde1: b1 names folders of its own that are gone (the helper folder goes with every
+    // turn); a1 has an empty folder and a helper folder with a file of those names: no refusal for them.
+    fs.mkdirSync(tmp(fx, 'a1', 'prazdny'), { recursive: true });
+    write(tmp(fx, 'a1', '_pomocne/pokus.mjs'), '// pokus\n');
     let r = fx.run('done.mjs', [...DONE, '--topic-id', 'a1']);
     assert.equal(r.status, 1, r.out);
-    assert.doesNotMatch(r.stderr, /_pomocne/, 'an empty cited folder ends nothing');
+    assert.doesNotMatch(r.stderr, /_pomocne|prazdny/, 'an empty cited folder and the helper folder end nothing');
     assert.match(r.stderr, /the handover of a1 cites the folder topics\/a1\/tmp\/nazvoslovie\/ \(2 file\(s\)\)/);
     assert.ok(fs.existsSync(tmp(fx, 'a1', 'nazvoslovie/raw.json')), 'nothing of the work files is removed');
     assert.equal(inGit(fx, 'topics/b1/podklady.md'), '# Podklady', 'the work file b1 cites is saved into b1 before a1 ends');
