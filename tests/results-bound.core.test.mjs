@@ -59,6 +59,16 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     r = fx.run('save.mjs', ['result', tmp(fx, 't1', 'register.json')]);
     assert.equal(r.status, 0, r.out);
     assert.equal(inGit(fx, 'topics/t1/register.json'), '{"types":3}');
+    // report-dd808277: the holder removed a saved page and its work file with rm and wrote over another result by hand.
+    // Left uncommitted, that blocked the update of the brain for every thread: the end of the turn commits it as it is.
+    fs.rmSync(tmp(fx, 't1', 'stranka.html'));
+    fs.rmSync(path.join(fx.brain, 'topics', 't1', 'stranka.html'));
+    write(path.join(fx.brain, 'topics', 't1', 'gen-page.mjs'), 'console.log(2)\n');
+    stop(fx);
+    assert.equal(gitq(fx.brain, 'status', '--porcelain', '--untracked-files=no'), '', 'the brain has no uncommitted change');
+    assert.ok(!gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD').includes('topics/t1/stranka.html'), 'the removal is in git');
+    assert.equal(inGit(fx, 'topics/t1/gen-page.mjs'), 'console.log(2)', 'the hand change is in git');
+    assert.equal(fx.json('topics/t1/.tema.json').results['stranka.html'], undefined, 'a removed result has no binding');
   } finally { fx.cleanup(); }
 });
 

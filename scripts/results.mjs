@@ -15,7 +15,7 @@ import { dataPath, dataRel, layoutOf, hasScratch } from './layout.mjs';
 import { fieldsOp, readTopicRecord, oneTopicFile, HELPER_DIR } from './topic-files.mjs';
 import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
-import { toPosix } from './util.mjs';
+import { toPosix, git } from './util.mjs';
 
 export const RESULTS_FIELD = 'results';
 const SKIP = new Set(['node_modules', '.git', '.cache', '__pycache__', '.venv']);
@@ -266,8 +266,22 @@ export function syncResults(brainDir, id, { policy = {}, extra = [], handover = 
   }
   // Copy every bound source that differs from its result (a source that is gone keeps the result as it is).
   for (const [n, b] of Object.entries(bindings)) if (b?.from) copy(n, b);
+  // A result the holder changed or removed by hand (rm of the saved copy of a page it showed only to check it, cp over a
+  // result) goes into git as it is: left uncommitted it blocked the update of the brain and the start of every session
+  // of the machine, and no other thread could settle it (report-dd808277, 2026-12-08). The history of git keeps the
+  // state before. The topic file and the handover have their own writers and are not touched.
+  const byHand = [];
+  const topicRel = dataRel(brainDir, 'topics', id);
+  const diff = git(['-c', 'core.quotepath=false', 'diff', '--name-status', '--no-renames', 'HEAD', '--', topicRel], { cwd: brainDir });
+  for (const line of diff.ok ? diff.stdout.split('\n').filter(Boolean) : []) {
+    const [status, rel] = line.split('\t');
+    const n = rel?.slice(topicRel.length + 1);
+    if (!n || n.includes('/') || reserved.has(n) || ops.some((op) => op.path === rel)) continue;
+    if (status === 'D') { ops.push({ path: rel, remove: true }); delete bindings[n]; byHand.push({ name: n, removed: true }); }
+    else if (status === 'M') { const cur = readBuf(resultPath(n)); if (cur) { ops.push({ path: rel, content: cur }); byHand.push({ name: n, removed: false }); } }
+  }
   if (JSON.stringify(bindings) !== JSON.stringify(before)) ops.push(fieldsOp(brainDir, id, { [RESULTS_FIELD]: bindings }));
-  return { ops, saved, skipped, dirs: cited.dirs };
+  return { ops, saved, skipped, dirs: cited.dirs, byHand };
 }
 
 /** The work file a tool call shows to the operator: an Artifact page publish or html_preview of a file; else null. */
@@ -283,5 +297,6 @@ export function savedLine(id, res) {
   const parts = [];
   if (res.saved.length) parts.push(`results of ${id} saved from the work files (P-078): ${res.saved.slice(0, 6).map((s) => `${s.name} <- ${s.from} (${s.via}${s.fresh ? ', new' : ''})`).join(', ')}${res.saved.length > 6 ? `, … (+${res.saved.length - 6})` : ''}`);
   if (res.skipped.length) parts.push(`not saved: ${res.skipped.slice(0, 3).map((s) => `${s.from} (${s.reason})`).join(', ')}`);
+  if (res.byHand?.length) parts.push(`results of ${id} changed by hand are committed as they are: ${res.byHand.slice(0, 6).map((r) => `${r.name}${r.removed ? ' (removed)' : ''}`).join(', ')}; the history of git keeps the state before. Next time save a result with save.mjs result and remove one with brain.mjs remove, not with rm or cp in the topic folder (P-040)`);
   return parts.length ? parts.join('; ') : null;
 }

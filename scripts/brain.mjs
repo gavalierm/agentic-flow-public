@@ -441,12 +441,18 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
           // The removal of a closed topic is finished; the checks above run again on the new commit.
           const removals = finishTopicRemovals(brainDir, dirty);
           if (removals.length) { finished.push(...removals); continue; }
-          result.error = `uncommitted changes in brain block the update from origin: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ', …' : ''}; a hand edit, not a workflow write (an interrupted one is rolled back by itself): save it through the workflow (brain.mjs write) or the operator restores it (git -C <brain> checkout HEAD -- <file>) (P-040)`;
-          result.unpushed = unpushedCount(brainDir);
-          return done();
+          // Only a change in a file this update touches blocks it. A change elsewhere (a file of another topic a thread
+          // removed by hand) stays as it is, set aside for the rebase (--autostash): it blocked the sync and the start of
+          // every session of the machine, and no thread but its maker could settle it (report-dd808277, 2026-12-08).
+          const touched = dirty.filter((f) => remoteChanged.includes(f) || localChanged.includes(f));
+          if (touched.length) {
+            result.error = `uncommitted changes in brain block the update from origin: ${touched.slice(0, 3).join(', ')}${touched.length > 3 ? ', …' : ''}; a hand edit, not a workflow write (an interrupted one is rolled back by itself): save it through the workflow (brain.mjs write) or the operator restores it (git -C <brain> checkout HEAD -- <file>) (P-040)`;
+            result.unpushed = unpushedCount(brainDir);
+            return done();
+          }
         }
         const env = { ...brainScriptEnv(), GIT_EDITOR: 'true' };
-        let rebase = gitRetry(['rebase', '--quiet', `origin/${branch}`], { cwd: brainDir, env });
+        let rebase = gitRetry(['rebase', '--quiet', ...(dirty.length ? ['--autostash'] : []), `origin/${branch}`], { cwd: brainDir, env });
         for (let step = 0; !rebase.ok && step < 100; step++) {
           // INDEX.md last: it is generated from the other files of the commit once they are resolved.
           const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: brainDir }).stdout.split('\n').filter(Boolean)
@@ -473,6 +479,12 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
           result.notices = [];
           result.unpushed = unpushedCount(brainDir);
           return done();
+        }
+        // The changes set aside are back in the files; one git could not put back (a file written meanwhile) is in the stash.
+        if (dirty.length) {
+          const back = new Set(git(['diff', '--name-only', 'HEAD'], { cwd: brainDir }).stdout.split('\n'));
+          const kept = dirty.filter((f) => !back.has(f));
+          if (kept.length) result.notices.push(`the uncommitted change of ${kept.slice(0, 3).join(', ')}${kept.length > 3 ? ', …' : ''} was not put back after the update from origin: it is in the stash of the brain (git -C <brain> stash list); the operator decides it`);
         }
         // A rebase that merged INDEX.md by lines without a conflict: written again from the merged files.
         try { commitIndexAfterMerge(brainDir, { env, message: `${BRAIN_COMMIT_TAG} regenerate ${INDEX_FILE} after sync` }); }
@@ -532,7 +544,8 @@ export function brainPull(brainDir) {
     const unpushed = unpushedCount(brainDir);
     // Local commits (the log commit Stop leaves local, audit 2.3a) go out first: rebase onto origin and push, so the
     // session does not start behind origin.
-    if (unpushed > 0 && !dirty.length) {
+    if (unpushed > 0) {
+      // The sync sets aside an uncommitted change in a file the update does not touch, and names one it does.
       const sync = brainSyncUnlocked(brainDir);
       if (sync.pushed) { result.pulled = result.behind; result.behind = 0; return result; }
       // A sync that rebased and only could not push left the clone with all of origin: it is not behind.
@@ -541,7 +554,6 @@ export function brainPull(brainDir) {
       if (result.behind) result.reason = `${unpushed} unpushed commit(s)${sync.conflict ? ` (conflict: ${[].concat(sync.conflict).join(', ')})` : sync.error ? ` (${sync.error})` : ''}`;
       return result;
     }
-    if (unpushed > 0) { result.reason = `${unpushed} unpushed commit(s)`; return result; }
     // The note says what a killed fast-forward left (undoHalfForward).
     const note = syncNotePath(brainDir);
     try { fs.writeFileSync(note, JSON.stringify({ ...stamp(), forward: { from: git(['rev-parse', 'HEAD'], { cwd: brainDir }).stdout, to: git(['rev-parse', `origin/${branch}`], { cwd: brainDir }).stdout } })); } catch { /* a read-only repo: no fast-forward either */ }

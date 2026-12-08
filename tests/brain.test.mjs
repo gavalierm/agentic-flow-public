@@ -228,12 +228,22 @@ test('the removal of a closed topic that a stopped close left uncommitted is com
     fs.rmSync(path.join(fx.brain, 'topics', 't2', 'handover.md'));
     const r = fx.run('brain.mjs', ['sync']);
     assert.match(r.stdout, /topic t1: its removal, left uncommitted by a close that stopped, is committed/, r.out);
-    assert.match(r.stdout, /uncommitted changes in brain block the update from origin: topics\/t2\/handover\.md/, r.out);
+    // report-dd808277: an uncommitted change in a file the update does not touch (a file of another topic removed by
+    // hand) no longer blocks the sync of every thread: it is set aside for the rebase and stays as it was.
+    assert.match(r.stdout, /^pushed; unpushed: 0/m, r.out);
     assert.ok(!fx.git(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD').includes('topics/t1/'), 't1 is removed in git');
     assert.ok(fx.git(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD').includes('topics/t2/handover.md'), 't2 is as it was');
-    fx.git(fx.brain, 'checkout', 'HEAD', '--', 'topics/t2/handover.md');
-    assert.match(fx.run('brain.mjs', ['sync']).stdout, /^pushed; unpushed: 0/m);
+    assert.equal(fx.git(fx.brain, 'status', '--porcelain', '--untracked-files=no').trim(), 'D topics/t2/handover.md', 'the change by hand is still in the files, not in git and not in a stash');
+    assert.equal(fx.git(fx.brain, 'stash', 'list').trim(), '');
     const origin = fx.git(fx.origin, 'ls-tree', '-r', '--name-only', 'main');
     assert.ok(!origin.includes('topics/t1/') && origin.includes('other.txt') && origin.includes('topics/t2/handover.md'), origin);
+    // A change by hand in a file the update brings blocks it, as before.
+    fx.git(other, 'pull', '-q', 'origin', 'HEAD');
+    fs.writeFileSync(path.join(other, 'other.txt'), 'y\n');
+    fx.git(other, '-c', 'user.name=o', '-c', 'user.email=o@example.com', 'commit', '-q', '--no-verify', '-am', 'other machine again');
+    fx.git(other, 'push', '-q', 'origin', 'HEAD');
+    fs.writeFileSync(path.join(fx.brain, 'other.txt'), 'by hand\n');
+    assert.match(fx.run('topic.mjs', ['create', 't3', '--subject', 'Topic t3', '--class', 'discussion']).out, /not pushed \(uncommitted changes in brain block the update from origin: other\.txt;/);
+    assert.equal(fs.readFileSync(path.join(fx.brain, 'other.txt'), 'utf8'), 'by hand\n', 'the file by hand is not touched');
   } finally { fx.cleanup(); }
 });
