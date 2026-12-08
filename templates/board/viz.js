@@ -55,6 +55,8 @@ function orbNode(nd, x, y, r, i, sub = true) {
   return `<div class="bnode" style="left:${f1(x)}px;top:${f1(y)}px;--i:${i}">
       <button class="area${nd.size ? '' : ' quiet'}" style="--r:${f1(r)}px;--c:${nd.color}${nd.tint ? `;--t:${nd.tint}` : ''}" ${nd.attrs} data-tip="${nd.tip}" data-nav><span class="orb"><b>${nd.n}</b></span><span class="olabel"><b>${esc(nd.name)}</b>${nd.sub && sub ? `<span style="color:${nd.subColor}">${esc(nd.sub)}</span>` : ''}${nd.note && sub ? `<span class="onote">${esc(nd.note)}</span>` : ''}</span></button>${dots}</div>`;
 }
+/** Height of a leaf: two lines with `sub`, else `lines` lines of the text. */
+const leafHeight = (l) => (l.sub ? 46 : 12 + 19 * (l.lines || 1));
 /**
  * A leaf of the brain: a dot and a text, no box (`sub` a line under the text, `n` a number in the dot, `link` the
  * line it lights up with). `box` { x, top, width, height, right }: a leaf on the left side ends at `x`, its dot last.
@@ -115,8 +117,7 @@ const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - 
 function brainTree({ W, H, center, branches }) {
   const narrow = W < TREE.narrowW;
   const GAP = 4, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
-  const leafH = (l) => 12 + 19 * (l.lines || 1);
-  const groupH = (b) => HEAD_H + b.leaves.reduce((s, l) => s + leafH(l) + GAP, 0);
+  const groupH = (b) => HEAD_H + b.leaves.reduce((s, l) => s + leafHeight(l) + GAP, 0);
   // The branches go to the two sides in their order, each to the shorter side: the first one (the most urgent) is top right.
   const sides = narrow ? [branches, []] : [[], []];
   const high = [0, 0];
@@ -135,7 +136,7 @@ function brainTree({ W, H, center, branches }) {
     for (const b of list) {
       const top = y;
       y += HEAD_H;
-      const rows = b.leaves.map((l) => { const at = y; y += leafH(l) + GAP; return { l, y: at, h: leafH(l) }; });
+      const rows = b.leaves.map((l) => { const at = y; y += leafHeight(l) + GAP; return { l, y: at, h: leafHeight(l) }; });
       const hy = narrow ? top + HEAD_H / 2 : rows.length ? (rows[0].y + rows[rows.length - 1].y + rows[rows.length - 1].h) / 2 : top + HEAD_H / 2;
       const sx = narrow ? hx : cx + dir * (CW / 2 - 2), sy = narrow ? 8 + CH : cy;
       const trunk = narrow ? `M${hx} ${sy}L${hx} ${f1(hy)}` : `M${f1(sx)} ${f1(sy)}C${f1(sx + dir * HUB * .55)} ${f1(sy)} ${f1(hx - dir * HUB * .55)} ${f1(hy)} ${f1(hx)} ${f1(hy)}`;
@@ -171,8 +172,7 @@ const LOBE = { pad: 30, at: [0, -140, 130, 180, 90, -90], ring: 15, name: 26, na
 function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [], cap = null }) {
   const narrow = W < TREE.narrowW, three = side.length > 0 && W >= LOBE.threeW;
   const GAP = 4, HEAD_H = 28, GROUP = 20, TOP_H = 74, capH = cap ? LOBE.cap : 0;
-  const leafH = (l) => (l.sub ? 46 : 31);
-  const groupH = (g) => HEAD_H + g.leaves.reduce((a, l) => a + leafH(l) + GAP, 0) + GROUP;
+  const groupH = (g) => HEAD_H + g.leaves.reduce((a, l) => a + leafHeight(l) + GAP, 0) + GROUP;
   const lw = narrow ? W - 8 : Math.max(250, Math.min(460, W * .32));
   const sw = three ? Math.max(220, Math.min(300, W * .2)) : 0, sideH = three ? sumOf(side.map(groupH)) - GROUP : 0;
   const colH = sumOf((three ? groups : [...groups, ...side]).map(groupH)) + (groups.length ? 0 : 44) + (quiet.length ? 30 : 0) + TOP_H;
@@ -218,7 +218,7 @@ function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [
     html += `<div class="bhead" style="left:${f1(x)}px;top:${f1(y)}px;width:${f1(w)}px;--c:${g.color}"><b>${esc(g.label)}</b><span>${g.n ?? g.leaves.length}</span></div>`;
     y += HEAD_H;
     for (const l of g.leaves) {
-      const h = leafH(l), link = join && (l.have || l.pend) ? joined.length : undefined;
+      const h = leafHeight(l), link = join && (l.have || l.pend) ? joined.length : undefined;
       if (link !== undefined) joined.push({ l, x: x + 1, y: y + (l.sub ? 14 : h / 2), color: l.color || g.color });
       html += leafMark({ ...l, link: narrow ? undefined : link }, { x, top: y, width: w, height: h }, g.color, ++i, W);
       y += h + GAP;

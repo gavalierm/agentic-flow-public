@@ -64,6 +64,10 @@ function buildModel(data, threads, now, colors) {
   // else one of the brain.
   const linksOut = new Map(), linksIn = new Map();
   for (const r of know) {
+    // The heading of a record and the line under it. A skill is known by its name: its description (when to use it)
+    // is the lesser line. Another record is known by its title.
+    r.name = r.type === 'skill' ? r.id : r.title || r.id;
+    r.desc = r.type === 'skill' ? r.title || '' : '';
     r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.repo} ${r.type === 'memory' ? r.type : ''}`);
     for (const raw of [...(r.relates || []), ...(r.supersedes || [])]) {
       const id = fold(String(raw).replace(/\.md$/, '').split('/').pop());
@@ -73,7 +77,7 @@ function buildModel(data, threads, now, colors) {
       (linksIn.get(to.ref) || linksIn.set(to.ref, []).get(to.ref)).push(r);
     }
   }
-  const notes = data.notes.map((n) => ({ ...n, type: 'note', at: ms(n.created) || 0, closedAt: ms(n.closed || n.updated) || 0, text: fold(`${n.title} ${n.channel} ${n.topic} ${n.domain} ${n.preview}`) }));
+  const notes = data.notes.map((n) => ({ ...n, type: 'note', name: n.title || n.id, desc: '', at: ms(n.created) || 0, closedAt: ms(n.closed || n.updated) || 0, text: fold(`${n.title} ${n.channel} ${n.topic} ${n.domain} ${n.preview}`) }));
   for (const n of notes) byRef.set(n.ref, n);
 
   const domains = data.brains.map((b) => {

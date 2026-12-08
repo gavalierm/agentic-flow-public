@@ -85,12 +85,16 @@ function nodeOf(key) {
   if (key === QUEUE) return { kind: 'queue', label: 'Čaká na teba', domain: null };
   if (key.startsWith('p:')) { const p = M.byRepo.get(key); return p ? { kind: 'repo', p, label: p.name, domain: p.domain } : null; }
   if (key.startsWith('k:')) { const k = KTYPE[key.slice(2)]; return k ? { kind: 'kind', k, label: k.label } : null; }
-  if (key.startsWith('r:')) { const r = M.byRef.get(key.slice(2)); return r ? { kind: 'rec', r, label: r.title || r.id, short: r.id, domain: r.domain } : null; }
+  if (key.startsWith('r:')) { const r = M.byRef.get(key.slice(2)); return r ? { kind: 'rec', r, label: r.name, short: r.id, domain: r.domain } : null; }
   const t = M.byKey.get(key);
   return t ? { kind: 'topic', t, label: t.label, domain: t.domain } : null;
 }
+/** The texts of a record in a row: its key (at most `max` letters) and its title; a record known by its name (a skill) has the name and, dimmed, its description. */
+const recTexts = (r, keyCls, textCls, max) => (r.name === r.id
+  ? `<span class="${textCls}"><b>${esc(r.name)}</b>${r.desc ? ` <span class="dim">${esc(r.desc)}</span>` : ''}</span>`
+  : `<span class="${keyCls}">${esc(r.type === 'note' ? r.channel : r.id.length > max ? `${r.id.slice(0, max - 1)}…` : r.id)}</span><span class="${textCls}">${esc(r.title)}</span>`);
 /** A leaf of a record: a dive into the record and its links (a note has no links, it opens its text). */
-const recLeaf = (r) => ({ text: r.title || r.id, meta: r.type === 'note' ? ago(r.at, M.now) : r.title && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? `data-act="rec" data-ref="${esc(r.ref)}"` : `data-act="focus" data-key="r:${esc(r.ref)}"`, tip: tip(r.title, r.id, r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
+const recLeaf = (r) => ({ text: r.name, sub: r.desc, meta: r.type === 'note' ? ago(r.at, M.now) : r.name !== r.id && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? `data-act="rec" data-ref="${esc(r.ref)}"` : `data-act="focus" data-key="r:${esc(r.ref)}"`, tip: tip(r.name, r.desc || r.id, r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
 const topicLeaf = (t) => ({ text: t.label, meta: t.needs ? plural(t.needs, 'položka', 'položky', 'položiek') : ago(t.updated, M.now), color: laneVar(t), attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, `${t.domain} · ${LANE[t.lane].label}`, needsText(t)) });
 /** At most LEAF_CAP leaves and one leaf that opens the rest as a list. */
 const capped = (leaves, moreAttrs, cap = LEAF_CAP) => (leaves.length > cap + 1 ? [...leaves.slice(0, cap), { text: `a ďalších ${leaves.length - cap} →`, color: 'var(--text-3)', attrs: moreAttrs }] : leaves);
@@ -231,7 +235,7 @@ function brainRecord(r, W, H) {
     { id: 'near', label: 'Z tej istej témy', n: near.length, color: 'var(--k-decision)', leaves: capped(near.map(recLeaf), open, 5) },
     { id: 'text', label: 'Záznam', n: '', color: 'var(--text-3)', leaves: [{ text: 'Celý text záznamu', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, center: { title: r.title || r.id, sub: `${(KTYPE[r.type] || { one: 'zápisok' }).one} · ${r.id}`, color, attrs: open, tip: tip(r.title, r.id, 'Klikni: celý text záznamu') } });
+  return brainTree({ W, H, branches, center: { title: r.name, sub: `${(KTYPE[r.type] || { one: 'zápisok' }).one}${r.name === r.id ? '' : ` · ${r.id}`}`, color, attrs: open, tip: tip(r.name, r.desc || r.id, 'Klikni: celý text záznamu') } });
 }
 function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
@@ -311,7 +315,7 @@ function knowRows() {
   const shown = list.slice(0, 160);
   return `<h3>${S.kq.trim() ? 'Nájdené' : 'Najnovšie'} <span class="n">${list.length}</span>${list.length > shown.length ? `<span class="right">prvých ${shown.length}</span>` : ''}</h3>`
     + (shown.map((r) => `<div class="line${selIs('rec', r.ref) ? ' sel' : ''}" role="button" tabindex="0" data-act="rec" data-ref="${esc(r.ref)}" data-nav style="${selIs('rec', r.ref) ? 'background:var(--panel-3)' : ''}">
-        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}<span class="m" style="color:var(--text-2)">${esc(r.type === 'note' ? r.channel : r.id.length > 30 ? `${r.id.slice(0, 29)}…` : r.id)}</span><span class="t">${esc(r.title)}</span><span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
+        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}${recTexts(r, 'm key', 't', 30)}<span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
 }
 function viewKnow() {
   const all = inDomain(M.know, S.domain);
@@ -492,7 +496,7 @@ function textBlock(ref) {
   const r = md(t.text);
   return `<div class="md">${r.html}</div>${t.cut ? '<div class="dim">Text je skrátený.</div>' : ''}`;
 }
-const recLink = (r) => `<button data-act="rec" data-ref="${esc(r.ref)}"><i class="kdot ${r.type}"></i><span class="id">${esc(r.type === 'note' ? r.channel : r.id.length > 26 ? `${r.id.slice(0, 25)}…` : r.id)}</span><span class="tt">${esc(r.title)}</span></button>`;
+const recLink = (r) => `<button data-act="rec" data-ref="${esc(r.ref)}"><i class="kdot ${r.type}"></i>${recTexts(r, 'id', 'tt', 26)}</button>`;
 /** From the text of a thing into the brain: the thing as the centre, what it is joined to around it. */
 const diveBtn = (key) => (S.view === 'now' && S.focus === key ? '' : `<button class="d-dive" data-act="focus" data-key="${esc(key)}" title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
 function detailTopic(t) {
