@@ -327,9 +327,11 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .crumbs .kpis { flex: none; }
 .path > i { font-style: normal; color: var(--text-3); }
 /* The way through the brain (operator 2026-12-08: "the move must be clear"): back one depth, and to the node before and after. */
-.crumb-up, .sib { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 999px; color: var(--text); font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, .04); }
-.crumb-up { margin-right: 4px; }
-.crumb-up:hover, .sib:not(:disabled):hover { border-color: var(--accent); background: var(--accent-2); }
+.crumb-up { flex: none; width: 30px; height: 30px; margin-right: 4px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 50%; color: var(--text-2); }
+.crumb-up:hover { border-color: var(--accent); color: var(--text); }
+/* The detail of a node: to the node before and after it. In the brain the way is in space (.ghost), not in the bar. */
+.sib { flex: none; height: 30px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 999px; color: var(--text); font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, .04); }
+.sib:not(:disabled):hover { border-color: var(--accent); background: var(--accent-2); }
 .sibs { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
 .sibs .pos { padding: 0 4px; font: 11px var(--mono); color: var(--text-2); white-space: nowrap; }
 .sib:disabled { border-color: var(--line); color: var(--text-3); background: none; cursor: default; }
@@ -404,6 +406,21 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .leaf .ls { font-size: 12px; line-height: 18px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leaf .lt { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; overflow-wrap: anywhere; }
 .leaf .lm { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+/* The way through the brain as nodes in space (viz.js brainTree nav): the node the page came from and the nodes before
+   it, each farther one smaller and more blurred (--d), and the nodes beside the area. The orb is blurred, its name is
+   not: a name stays readable (4.5:1). Under the pointer a node comes near: sharp and larger. */
+.ghost { position: absolute; z-index: 1; display: flex; align-items: center; gap: 10px; translate: calc(-1 * var(--r)) -50%; transform-origin: var(--r) 50%; text-align: left; color: var(--text-2); transition: scale .18s, color .18s; }
+.ghost > i { flex: none; width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--c) 72%, #fff), color-mix(in srgb, var(--c) 38%, var(--bg)) 72%); box-shadow: 0 0 calc(var(--r) * 1.5) color-mix(in srgb, var(--c) 50%, transparent); filter: blur(calc(var(--d) * 1.1px)); opacity: calc(1.06 - var(--d) * .16); transition: filter .18s, opacity .18s; }
+.ghost .gl { display: grid; min-width: 0; line-height: 1.25; text-shadow: 0 0 5px var(--bg), 0 0 10px var(--bg), 0 0 16px var(--bg); }
+.ghost .gl b { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: calc(15px - var(--d) * 1px); }
+.ghost .gl span { font: 11px var(--mono); color: var(--text-3); }
+.ghost:hover, .ghost:focus-visible { color: var(--text); scale: 1.14; outline: none; }
+.ghost:hover > i, .ghost:focus-visible > i { filter: none; opacity: 1; }
+.ghost.side { flex-direction: column; gap: 5px; translate: -50% calc(-1 * var(--r)); transform-origin: 50% var(--r); text-align: center; }
+.ghost.side .gl b { max-width: 120px; font-weight: 500; font-size: 12px; }
+/* A narrow page: the nodes of the way are a row over the area. */
+.ghost.tight .gl b { max-width: 40vw; }
+.ghost.side.tight .gl b { max-width: 64px; font-size: 11px; }
 .bhub { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--bg); border: 2px solid var(--c); }
 .bhead { position: absolute; height: 22px; display: flex; align-items: baseline; gap: 8px; padding: 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
 .bhead.r { justify-content: flex-end; }
@@ -433,13 +450,18 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
 .bquiet button { color: var(--text-3); }
 .bquiet button:hover { color: var(--text); }
 .bcalm { position: absolute; padding-left: 4px; color: var(--text-3); }
-.brain.enter .area, .brain.enter .core, .brain.enter .tcore, .brain.enter .leaf, .brain.enter .sat, .brain.enter .bhead, .brain.enter .bhub, .brain.enter .pend, .brain.enter .kin, .brain.enter .chead { animation: pop .5s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(min(var(--i, 0), 14) * 24ms); }
+.brain.enter .area, .brain.enter .core, .brain.enter .tcore, .brain.enter .leaf, .brain.enter .sat, .brain.enter .bhead, .brain.enter .bhub, .brain.enter .pend, .brain.enter .kin, .brain.enter .chead, .brain.enter .ghost { animation: pop .5s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(min(var(--i, 0), 14) * 24ms); }
 @keyframes pop { from { opacity: 0; scale: .6; } }
 /* A dive comes in from the small (the page goes into the node), a rise from the large (the page goes back out). */
 .brain.enter { animation: dive .42s cubic-bezier(.2, .8, .3, 1); }
 .brain.enter.rise { animation-name: rise; }
 @keyframes dive { from { opacity: 0; scale: .9; } }
 @keyframes rise { from { opacity: 0; scale: 1.1; } }
+/* A step to the node beside: the page comes in from the side of that node. */
+.brain.enter.from-l { animation-name: from-l; }
+.brain.enter.from-r { animation-name: from-r; }
+@keyframes from-l { from { opacity: 0; translate: -56px 0; } }
+@keyframes from-r { from { opacity: 0; translate: 56px 0; } }
 .brain.enter .bl { stroke-dasharray: 1; animation: draw .7s ease-out backwards; animation-delay: calc(min(var(--i, 0), 14) * 18ms); }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .brain.enter .bh, .brain.enter .bf { animation-delay: .5s; }
@@ -454,7 +476,6 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
   .hide-s { display: none; }
   /* A narrow page keeps the end of the path, the node of the page: the arrow goes up. */
   .path > :not(.crumb-up):not(:last-child) { display: none; }
-  .sib span { display: none; }
 }
 @media (max-width: 1240px) {
   .detail { position: absolute; top: 62px; right: 0; bottom: 0; z-index: 20; width: min(470px, 100%); box-shadow: -20px 0 50px rgba(0, 0, 0, .55); }

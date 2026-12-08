@@ -1,13 +1,15 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false,
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
 let map = null, mapKey = '', shownView = '', brainKey = '', brainDepth = 0, stageSize = '';
+/** The side of the last step to a node of the same level (-1 before, 1 after): the page comes in from that side. */
+let sideDir = 0;
 const main = $('#main'), detail = $('#detail');
 
 /* ---- server ---- */
@@ -80,7 +82,8 @@ function renderMain() {
     S.trail = S.trail.filter(nodeOf);
     const key = `${S.domain}|${S.trail.join('>')}`, depth = (S.domain ? 1 : 0) + S.trail.length;
     S.enter = shownView !== 'now' || key !== brainKey;
-    if (S.enter) S.rise = shownView === 'now' && depth < brainDepth;
+    if (S.enter) { S.rise = shownView === 'now' && depth < brainDepth; S.slide = shownView === 'now' ? sideDir : 0; }
+    sideDir = 0;
     brainKey = key; brainDepth = depth;
     stageSize = `${main.clientWidth}x${main.clientHeight}`;
   }
@@ -206,6 +209,7 @@ function stepSide(dir) {
   const n = nodeOf(key);
   if (open && !S.sel && n.kind === 'rec') { S.sel = { type: 'rec', key: n.r.ref }; loadText(n.r.ref); }
   if (open && n.kind === 'topic') S.sel = { type: 'topic', key };
+  sideDir = dir;
   writeHash(); render();
   return true;
 }

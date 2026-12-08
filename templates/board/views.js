@@ -44,16 +44,22 @@ function renderKpis() {
  * The path from the whole brain to the place of the page: Mozog, the project, then the nodes the operator dived into
  * (S.trail), or the name of a list (`view`). A step of the path goes back up to that depth.
  */
-function pathBar(view) {
+/** The steps of the path from the whole brain to the node of the page (or to a list `view`): { label, short, attrs, cls, color }. */
+function pathSteps(view) {
   const nodes = S.trail.map((key) => ({ key, n: nodeOf(key) })).filter((x) => x.n);
-  const steps = [{ label: 'Mozog', attrs: 'data-act="home"' }];
-  if (S.domain && (view || !nodes[0] || nodes[0].n.kind !== 'queue')) steps.push({ label: S.domain, attrs: 'data-act="proj"', cls: ' scope' });
+  const steps = [{ label: 'Mozog', attrs: 'data-act="home"', color: 'var(--accent)' }];
+  if (S.domain && (view || !nodes[0] || nodes[0].n.kind !== 'queue')) steps.push({ label: S.domain, attrs: 'data-act="proj"', cls: ' scope', color: (M.domains.find((d) => d.domain === S.domain) || {}).tint });
   if (view) steps.push({ label: view });
-  else for (const x of nodes) steps.push({ label: x.n.label, short: x.n.short, attrs: `data-act="focus" data-key="${esc(x.key)}"` });
+  else for (const x of nodes) steps.push({ label: x.n.label, short: x.n.short, attrs: `data-act="focus" data-key="${esc(x.key)}"`, color: nodeColor(x.n) });
+  return steps;
+}
+const nodeColor = (n) => (n.kind === 'kind' ? `var(--k-${n.k.id})` : n.kind === 'rec' ? `var(--k-${n.r.type})` : n.kind === 'topic' ? laneVar(n.t) : n.kind === 'repo' ? n.p.tint : 'var(--you)');
+function pathBar(view) {
+  const steps = pathSteps(view);
   const last = steps[steps.length - 1];
   const shown = steps.length > 5 ? [...steps.slice(0, 2), null, ...steps.slice(-2)] : steps;
   const step = (x) => (!x ? '<span class="crumb gap">…</span>' : x === last ? `<span class="crumb on${x.cls || ''}">${esc(x.label)}</span>` : `<button class="crumb${x.cls || ''}" ${x.attrs} title="Hore na: ${esc(x.label)}">${esc(x.short || x.label)}</button>`);
-  return `<nav class="path" aria-label="Cesta">${steps.length > 1 ? `<button class="crumb-up" data-act="up" title="${esc(`Späť o úroveň vyššie: ${steps[steps.length - 2].label} (Esc)`)}">← Späť</button>` : ''}${shown.map(step).join('<i>›</i>')}</nav>`;
+  return `<nav class="path" aria-label="Cesta">${steps.length > 1 ? '<button class="crumb-up" data-act="up" title="O úroveň vyššie (Esc)" aria-label="O úroveň vyššie">←</button>' : ''}${shown.map(step).join('<i>›</i>')}</nav>`;
 }
 const viewTitle = (label) => pathBar(label);
 /**
@@ -75,7 +81,18 @@ function siblings() {
   keys = [...new Set(keys)].filter((k) => nodeOf(k));
   return { keys, at: keys.indexOf(S.focus) };
 }
-/** The buttons to the node before and after the node of the page, with its place among them; '' for a node alone. */
+/**
+ * The way through the brain as nodes in space, for brainTree (operator 2026-12-08: "not a web dashboard: you dive into
+ * the brain and rise; the line to the node before is seen, back is a blurred node aside"): the nodes of the path behind
+ * the node of the page, the nearest first, and the nodes beside it with its place among them.
+ */
+function treeNav() {
+  const ups = pathSteps().slice(0, -1).reverse().map((s, j) => ({ label: s.label, color: s.color, attrs: j ? s.attrs : 'data-act="up"', tip: tip(s.label, j ? 'Klikni: vynoriť sa až sem' : 'Klikni: späť o úroveň vyššie (Esc)') }));
+  const { keys, at } = siblings();
+  const side = (dir) => { const n = at >= 0 && keys[at + dir] ? nodeOf(keys[at + dir]) : null; return n ? { label: n.label, attrs: `data-act="side" data-dir="${dir}"`, tip: tip(n.label, dir < 0 ? 'Predošlý na tejto úrovni (kláves ←)' : 'Ďalší na tejto úrovni (kláves →)') } : null; };
+  return { ups, prev: side(-1), next: side(1), pos: at >= 0 && keys.length > 1 ? `${at + 1} / ${keys.length}` : '' };
+}
+/** The buttons of the detail to the node before and after the node of the page, with its place among them; '' for a node alone. */
 function sideNav() {
   const { keys, at } = siblings();
   if (at < 0 || keys.length < 2) return '';
@@ -162,7 +179,7 @@ function brainQueue(W, H) {
     id: d.domain, label: d.domain, n: T.length, color: T.some((t) => t.stuck.length) ? 'var(--stuck)' : 'var(--you)', flow: 'in',
     leaves: capped(T.map(topicLeaf), `data-act="domain" data-domain="${esc(d.domain)}"`),
   }));
-  return brainTree({ W, H, branches, center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
+  return brainTree({ W, H, branches, nav: treeNav(), center: { title: 'Čaká na teba', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: 'data-act="lane" data-lane="you"', tip: 'Otvoriť ako zoznam' } });
 }
 /**
  * A brain (the brain of one domain): its knowledge as lobes, on one side what it is made of (its projects, the repos
@@ -199,7 +216,7 @@ function brainProject(domain, W, H) {
   const cap = { label: 'Poznanie', n: `${plural(know.length, 'záznam', 'záznamy', 'záznamov')} →`, attrs: 'data-act="know" data-type=""', tip: tip('Poznanie brainu', 'Rozhodnutia, pamäť a skilly brainu a jeho projektov.', 'Klikni: zoznam s hľadaním') };
   const moving = T.length - idle;
   const head = { n: T.length, name: 'Témy', sub: T.length ? `${moving} v pohybe${idle ? ` · ${plural(idle, 'hotová', 'hotové', 'hotových')}` : ''}` : 'žiadna otvorená', color: moving ? 'var(--accent)' : 'var(--line-3)', attrs: 'data-act="view" data-view="topics"', tip: tip('Otvorené témy brainu', 'Klikni: všetky ako zoznam') };
-  return brainLobes({ W, H, lobes, groups, quiet, head, side, cap, calm: 'Nič nie je v pohybe.' });
+  return brainLobes({ W, H, lobes, groups, quiet, head, side, cap, nav: treeNav(), calm: 'Nič nie je v pohybe.' });
 }
 /** A project of a brain (a repo of its domain): its open topics, the knowledge it keeps in itself, its data on the disk. */
 function brainRepo(p, W, H) {
@@ -215,7 +232,7 @@ function brainRepo(p, W, H) {
     { id: 'disk', label: 'Dáta na disku', n: bytes(sumOf(items.map((x) => x.b))), color: 'var(--text-2)', leaves: capped(items.map((x) => ({ text: x.g === p.name ? x.l : `${x.g}: ${x.l}`, meta: bytes(x.b), color: `var(--c-${x.c.toLowerCase()})`, attrs: `data-act="scan" data-key="${esc(scanKey(p.domain, x))}"`, tip: tip(`${x.g}: ${x.l}`, `${bytes(x.b)} · ${SCAN_CLASS[x.c].label} (${SCAN_CLASS[x.c].verdict})`, 'Klikni: čo je vnútri') })), 'data-act="scanview" data-c=""', 8) },
   ].filter((b) => b.leaves.length);
   if (!branches.length) branches.push({ id: 'none', label: 'Projekt', n: '', color: 'var(--text-3)', leaves: [{ text: 'Žiadna otvorená téma, žiadne vlastné poznanie. Záznamy projektu sú v braine.', lines: 2 }] });
-  return brainTree({ W, H, branches, center: { title: p.name, sub: `projekt brainu ${p.domain}${p.worktrees ? ` · ${plural(p.worktrees, 'worktree', 'worktree', 'worktree')}` : ''}`, color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--accent)', tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, 'Kód projektu board nemeria ani nečíta.') } });
+  return brainTree({ W, H, branches, nav: treeNav(), center: { title: p.name, sub: `projekt brainu ${p.domain}${p.worktrees ? ` · ${plural(p.worktrees, 'worktree', 'worktree', 'worktree')}` : ''}`, color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--accent)', tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, 'Kód projektu board nemeria ani nečíta.') } });
 }
 function brainTopic(t, W, H) {
   const cpl = leafChars(W);
@@ -234,7 +251,7 @@ function brainTopic(t, W, H) {
     { id: 'notes', label: 'Zápisky témy', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map(recLeaf), open, 4) },
     { id: 'all', label: 'Záznam témy', n: '', color: 'var(--text-3)', leaves: [{ text: 'Stav, zadanie, hotové kroky a celý handover', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, center: { title: t.label, sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
+  return brainTree({ W, H, branches, nav: treeNav(), center: { title: t.label, sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
 }
 /** A kind of the knowledge (decisions, memory, skills) of the brain: where to start, the newest and the most linked. */
 function brainKind(k, W, H) {
@@ -250,7 +267,7 @@ function brainKind(k, W, H) {
     { id: 'authors', label: authors.length === 1 ? 'Autor' : 'Autori', n: authors.length, color: 'var(--text-2)', leaves: capped(authors.map((a) => ({ text: a, meta: plural(all.filter((r) => r.author === a).length, 'záznam', 'záznamy', 'záznamov'), color: 'var(--text-2)', attrs: `data-act="kauthor" data-author="${esc(a)}" data-type="${k.id}"`, tip: tip(a, `${k.label}, ktoré pridal tento autor`, 'Klikni: zoznam') })), list, 6) },
     { id: 'all', label: 'Všetko', n: all.length, color: 'var(--text-3)', leaves: [{ text: `${k.label} ako zoznam s hľadaním`, meta: 'zoznam →', attrs: list }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, center: { title: k.label, sub: `${plural(all.length, 'záznam', 'záznamy', 'záznamov')}${S.domain ? ` · ${S.domain}` : ''}`, color, attrs: list, tip: 'Otvoriť ako zoznam' } });
+  return brainTree({ W, H, branches, nav: treeNav(), center: { title: k.label, sub: `${plural(all.length, 'záznam', 'záznamy', 'záznamov')}${S.domain ? ` · ${S.domain}` : ''}`, color, attrs: list, tip: 'Otvoriť ako zoznam' } });
 }
 /** A record of the knowledge and what it is joined to: a leaf is the next dive. */
 function brainRecord(r, W, H) {
@@ -265,15 +282,15 @@ function brainRecord(r, W, H) {
     { id: 'near', label: 'Z tej istej témy', n: near.length, color: 'var(--k-decision)', leaves: capped(near.map(recLeaf), open, 5) },
     { id: 'text', label: 'Záznam', n: '', color: 'var(--text-3)', leaves: [{ text: 'Celý text záznamu', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, center: { title: r.name, sub: `${(KTYPE[r.type] || { one: 'zápisok' }).one}${r.name === r.id ? '' : ` · ${r.id}`}`, color, attrs: open, tip: tip(r.name, r.desc || r.id, 'Klikni: celý text záznamu') } });
+  return brainTree({ W, H, branches, nav: treeNav(), center: { title: r.name, sub: `${(KTYPE[r.type] || { one: 'zápisok' }).one}${r.name === r.id ? '' : ` · ${r.id}`}`, color, attrs: open, tip: tip(r.name, r.desc || r.id, 'Klikni: celý text záznamu') } });
 }
 function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
   const n = S.focus ? nodeOf(S.focus) : null;
   const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'queue' ? brainQueue(W, H) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
-  return `<div class="crumbs">${pathBar()}${sideNav()}<span class="hint">${n ? 'Klik na list: hlbšie · <kbd>←</kbd> <kbd>→</kbd> vedľajší · <kbd>Esc</kbd> späť' : S.domain ? '<i class="lg-pend"></i>rozhodnutie čaká na teba · <i class="lg-kin"></i>téma už rozhodla' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
+  return `<div class="crumbs">${pathBar()}<span class="hint">${n ? 'Klik na list: hlbšie · uzol nad stredom: späť · <kbd>←</kbd> <kbd>→</kbd> vedľajší' : S.domain ? '<i class="lg-pend"></i>rozhodnutie čaká na teba · <i class="lg-kin"></i>téma už rozhodla' : 'Klikni na oblasť, ktorá ťa zaujíma'}</span>
       <span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
-    <div class="brain${S.enter ? ` enter${S.rise ? ' rise' : ''}` : ''}" style="height:${stage.height}px">${stage.html}</div>`;
+    <div class="brain${S.enter ? ` enter${S.rise ? ' rise' : S.slide ? (S.slide < 0 ? ' from-l' : ' from-r') : ''}` : ''}" style="height:${stage.height}px">${stage.html}</div>`;
 }
 
 /* ---- Témy ---- */
@@ -589,8 +606,9 @@ const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
   <dt>slová</dt><dd><b>brain</b> je brain jednej domény: drží poznanie, témy a zápisky pre všetky jej repá; <b>projekt</b> je jedno repo domény, môže mať vlastné poznanie (<code>.brain/</code> v repe); <b>poznanie</b> sú rozhodnutia, pamäť a skilly</dd>
   <dt>klik v mozgu</dt><dd>ponor o úroveň hlbšie: brain, projekt, téma, druh poznania, záznam a jeho väzby; stred otvorí detail alebo zoznam</dd>
   <dt>brain</dt><dd>gule sú poznanie brainu a jeho projektov, vľavo sú projekty a disk, vpravo témy v pohybe; krúžok mimo gule Rozhodnutia je otázka, ktorá čaká na tvoje rozhodnutie, bodka v guli sú rozhodnutia, ktoré téma už urobila</dd>
-  <dt>cesta hore</dt><dd>ukazuje, kde si; klik na krok cesty alebo <b>← Späť</b> ťa vynorí o úroveň vyššie</dd>
-  <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>predošlá a ďalšia položka tej istej úrovne v mozgu (ďalší skill, ďalšia téma), bez návratu hore; rovnako tlačidlá <b>‹ Predošlý</b> a <b>Ďalší ›</b> pri ceste a v detaile</dd>
+  <dt>cesta v mozgu</dt><dd>nad stredom je uzol, z ktorého si sa ponoril: linka k nemu je cesta späť, klik naň ťa vynorí; za ním sa do diaľky zmenšujú vyššie úrovne. Menšie uzly po stranách sú predošlá a ďalšia položka tej istej úrovne</dd>
+  <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>predošlá a ďalšia položka tej istej úrovne (ďalší skill, ďalšia téma), bez návratu hore</dd>
+  <dt>cesta hore</dt><dd>riadok nad mozgom ukazuje, kde si; klik na krok cesty ťa vynorí</dd>
   <dt><kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>hľadať a skočiť na tému, záznam, brain, projekt alebo pohľad</dd>
   <dt><kbd>j</kbd> <kbd>k</kbd> <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>ďalšia a predošlá položka zoznamu</dd>
   <dt><kbd>Enter</kbd></dt><dd>otvoriť detail položky</dd>

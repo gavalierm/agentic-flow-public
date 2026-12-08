@@ -109,12 +109,19 @@ function brainOrbs({ W, H, center, nodes }) {
  *   center   { title, sub, color, attrs, tip }
  *   branches [{ id, label, color, flow, leaves: [{ text, meta, color, lines, attrs, tip, tag }] }]
  * A narrow page gets one column: the area on top, the branches under it. Returns { html, height }.
+ *   nav      the way through the brain as nodes in space, over the area (operator 2026-12-08: "you dive into the brain
+ *            and rise; the line to the node before is seen, back is a blurred node aside"):
+ *            { ups: [{ label, color, attrs, tip }] the nodes of the path, the nearest first: each one farther, smaller
+ *              and more blurred, and the line from the nearest into the area is the way the page came;
+ *              prev, next: { label, attrs, tip } the nodes beside the area under the same node; pos: '3 / 29' }
  */
-const TREE = { narrowW: 820, core: 196, hub: 58, twig: 34, leafMax: 420 };
+const TREE = { narrowW: 820, core: 196, hub: 58, twig: 34, leafMax: 420, navH: 64, up: [15, 10, 7] };
+/** A node of the way through the tree: `side` has its name under it, a node of the path beside it. `d` is how far it is. */
+const ghostNode = (g, { x, y, r, d = 0, side = '', pos = '', i = 0, tight = false }) => `<button class="ghost${side ? ` side ${side}` : ''}${tight ? ' tight' : ''}" style="left:${f1(x)}px;top:${f1(y)}px;--r:${r}px;--d:${d};--c:${g.color || 'var(--text-3)'};--i:${i}" ${g.attrs} data-tip="${g.tip || ''}"><i></i><span class="gl"><b>${esc(side === 'prev' ? `‹ ${g.label}` : side === 'next' ? `${g.label} ›` : g.label)}</b>${pos ? `<span>${esc(pos)}</span>` : ''}</span></button>`;
 /** Width of a leaf of the tree on a page `W` wide, and about how many letters one line of it holds. */
 const leafWidth = (W) => (W < TREE.narrowW ? W - 26 - 30 - 8 : Math.min(TREE.leafMax, W / 2 - TREE.core / 2 - TREE.hub - TREE.twig - 10));
 const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - meta) / 6.9));
-function brainTree({ W, H, center, branches }) {
+function brainTree({ W, H, center, branches, nav = null }) {
   const narrow = W < TREE.narrowW;
   const GAP = 4, HEAD_H = 28, GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
   const groupH = (b) => HEAD_H + b.leaves.reduce((s, l) => s + leafHeight(l) + GAP, 0);
@@ -123,8 +130,10 @@ function brainTree({ W, H, center, branches }) {
   const high = [0, 0];
   if (!narrow) for (const b of branches) { const s = high[0] <= high[1] ? 0 : 1; sides[s].push(b); high[s] += groupH(b) + GROUP; }
   else high[0] = branches.reduce((s, b) => s + groupH(b) + GROUP, 0);
-  const height = Math.max(H, (narrow ? CH + 40 : 0) + Math.max(high[0], high[1]) + 30);
-  const cx = narrow ? 4 + CW / 2 : W / 2, cy = narrow ? 8 + CH / 2 : height / 2;
+  // A narrow page keeps a row over the area for the nodes of the way.
+  const way = nav && nav.ups.length ? nav : null, y0 = narrow && way ? TREE.navH : 0;
+  const height = Math.max(H, (narrow ? CH + 40 + y0 : 0) + Math.max(high[0], high[1]) + 30);
+  const cx = narrow ? 4 + CW / 2 : W / 2, cy = narrow ? 8 + y0 + CH / 2 : height / 2;
   const HUB = narrow ? 0 : TREE.hub, TWIG = narrow ? 30 : TREE.twig;
   const lw = leafWidth(W);
   let links = '', html = '', i = 0;
@@ -132,13 +141,13 @@ function brainTree({ W, H, center, branches }) {
     const dir = side === 0 ? 1 : -1;
     const hx = narrow ? 26 : cx + dir * (CW / 2 + HUB);
     const lx = narrow ? hx + TWIG : hx + dir * TWIG;
-    let y = narrow ? CH + 36 : Math.max(14, cy - (high[side] - GROUP) / 2);
+    let y = narrow ? CH + 36 + y0 : Math.max(14, cy - (high[side] - GROUP) / 2);
     for (const b of list) {
       const top = y;
       y += HEAD_H;
       const rows = b.leaves.map((l) => { const at = y; y += leafHeight(l) + GAP; return { l, y: at, h: leafHeight(l) }; });
       const hy = narrow ? top + HEAD_H / 2 : rows.length ? (rows[0].y + rows[rows.length - 1].y + rows[rows.length - 1].h) / 2 : top + HEAD_H / 2;
-      const sx = narrow ? hx : cx + dir * (CW / 2 - 2), sy = narrow ? 8 + CH : cy;
+      const sx = narrow ? hx : cx + dir * (CW / 2 - 2), sy = narrow ? 8 + y0 + CH : cy;
       const trunk = narrow ? `M${hx} ${sy}L${hx} ${f1(hy)}` : `M${f1(sx)} ${f1(sy)}C${f1(sx + dir * HUB * .55)} ${f1(sy)} ${f1(hx - dir * HUB * .55)} ${f1(hy)} ${f1(hx)} ${f1(hy)}`;
       links += linkPath(trunk, { color: b.color, width: 2, flow: b.flow === 'in' ? 'rev' : b.flow === 'out' ? 'fwd' : null, i: i++ });
       for (const r of rows) {
@@ -151,6 +160,28 @@ function brainTree({ W, H, center, branches }) {
       y += GROUP;
     }
   });
+  if (way) {
+    // The node the page came from is over the area, a little aside; the nodes before it go on up and away, the nodes
+    // beside the area hang on it. The free column over the area holds them: the branches are at its two sides.
+    const top = cy - CH / 2, faint = (c, p) => `color-mix(in srgb, ${c} ${p}%, transparent)`;
+    const col = (g) => g.color || 'var(--text-3)';
+    const ups = narrow ? [{ x: 22, y: 24 }] : [{ x: cx - 40, y: top - 100 }, { x: cx - 96, y: top - 152 }, { x: cx - 138, y: top - 196 }].filter((p, d) => p.y - TREE.up[d] >= 12);
+    const p1 = ups[0], r1 = TREE.up[0];
+    way.ups.slice(0, ups.length).forEach((g, d) => {
+      const p = ups[d], r = TREE.up[d];
+      if (d) { const q = ups[d - 1]; links += linkPath(`M${f1(p.x)} ${f1(p.y)}C${f1(p.x)} ${f1(q.y - 12)} ${f1(q.x - 20)} ${f1(q.y)} ${f1(q.x)} ${f1(q.y)}`, { color: faint(col(g), 46 - d * 10), width: 1.4, i: i++ }); }
+      html += ghostNode(g, { x: p.x, y: p.y, r, d: d + 1, pos: d ? '' : way.pos, i: i++, tight: narrow });
+    });
+    // The way the page came: from the node before into the area.
+    links += linkPath(narrow ? `M${p1.x} ${p1.y}L${p1.x} ${f1(top)}` : `M${f1(p1.x)} ${f1(p1.y)}C${f1(p1.x)} ${f1(p1.y + 62)} ${f1(cx)} ${f1(top - 58)} ${f1(cx)} ${f1(top + 2)}`, { color: col(way.ups[0]), width: 2.2, flow: 'fwd', i: i++ });
+    const sides = narrow ? { prev: { x: W - 112, y: 20 }, next: { x: W - 42, y: 20 } } : { prev: { x: cx - 122, y: top - 46 }, next: { x: cx + 116, y: top - 54 } };
+    for (const k of ['prev', 'next']) {
+      const g = way[k], p = sides[k];
+      if (!g) continue;
+      if (!narrow) links += linkPath(`M${f1(p1.x)} ${f1(p1.y)}C${f1(p1.x + (p.x - p1.x) * .2)} ${f1(p.y)} ${f1(p1.x + (p.x - p1.x) * .7)} ${f1(p.y - 8)} ${f1(p.x)} ${f1(p.y)}`, { color: faint(center.color, 38), width: 1.2, i: i++ });
+      html += ghostNode({ ...g, color: center.color }, { x: p.x, y: p.y, r: narrow ? 6 : 7, d: 1, side: k, i: i++, tight: narrow });
+    }
+  }
   const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${escNb(center.title)}</b>${center.sub ? `<span>${escNb(center.sub)}</span>` : ''}</button></div>`;
   return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${core}${html}` };
 }
@@ -166,11 +197,13 @@ function brainTree({ W, H, center, branches }) {
  *   side   groups of what the brain is made of (its projects, its disk): a column of their own on the left of a wide
  *          page, else under the leaves of the work
  *   cap    { label, n, attrs, tip }  the name of the lobes as a whole, over them
+ *   nav    the way to this page (see brainTree): the node before is over the lobes, joined to the nearest one
  * A narrow page gets the lobes in a row and the leaves under them, without the lines. Returns { html, height }.
  */
-const LOBE = { pad: 30, at: [0, -140, 130, 180, 90, -90], ring: 15, name: 26, nameR: 50, sats: 16, cap: 26, threeW: 1080 };
-function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [], cap = null }) {
+const LOBE = { pad: 30, at: [0, -140, 130, 180, 90, -90], ring: 15, name: 26, nameR: 50, sats: 16, cap: 26, nav: 46, threeW: 1080 };
+function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [], cap = null, nav = null }) {
   const narrow = W < TREE.narrowW, three = side.length > 0 && W >= LOBE.threeW;
+  const up = nav && nav.ups.length ? nav.ups[0] : null, navH = up ? LOBE.nav : 0;
   const GAP = 4, HEAD_H = 28, GROUP = 20, TOP_H = 74, capH = cap ? LOBE.cap : 0;
   const groupH = (g) => HEAD_H + g.leaves.reduce((a, l) => a + leafHeight(l) + GAP, 0) + GROUP;
   const lw = narrow ? W - 8 : Math.max(250, Math.min(460, W * .32));
@@ -178,11 +211,11 @@ function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [
   const colH = sumOf((three ? groups : [...groups, ...side]).map(groupH)) + (groups.length ? 0 : 44) + (quiet.length ? 30 : 0) + TOP_H;
   const nmax = Math.max(1, ...lobes.map((l) => l.size));
   const part = (l) => (l.size ? Math.max(.36, Math.sqrt(l.size / nmax)) : .28);
-  let placed, x0 = 4, top, height, capAt = { x: 4, y: 0 };
+  let placed, x0 = 4, top, height, capAt = { x: 4, y: navH }, upAt = { x: 22, y: 22 };
   if (narrow) {
     const R = Math.min(50, W / (lobes.length * 2.5));
-    placed = lobes.map((l, j) => ({ ...l, r: R * part(l), x: (W / lobes.length) * (j + .5), y: 20 + capH + R }));
-    top = 2 * R + 20 + capH + 64; height = top + colH + 20;
+    placed = lobes.map((l, j) => ({ ...l, r: R * part(l), x: (W / lobes.length) * (j + .5), y: 20 + navH + capH + R }));
+    top = 2 * R + 20 + navH + capH + 64; height = top + colH + 20;
   } else {
     height = Math.max(H, colH + 30, sideH + 30); top = Math.max(14, (height - colH) / 2); x0 = W - lw - 8;
     // The lobes have the zone between the column of the side groups and the leaves of the work.
@@ -199,7 +232,7 @@ function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [
         do { p = { ...l, r, x: Math.cos(a) * d, y: Math.sin(a) * d }; d += 12; } while (out.some(hit));
         out.push(p);
       });
-      const box = { x1: Math.min(...out.map((p) => p.x - p.r)) - 8, x2: Math.max(...out.map((p) => p.x + p.r)) + LOBE.ring + 12, y1: Math.min(...out.map((p) => p.y - p.r)) - 16 - capH, y2: Math.max(...out.map((p) => p.y + p.r)) + 50 };
+      const box = { x1: Math.min(...out.map((p) => p.x - p.r)) - 8, x2: Math.max(...out.map((p) => p.x + p.r)) + LOBE.ring + 12, y1: Math.min(...out.map((p) => p.y - p.r)) - 16 - capH - navH, y2: Math.max(...out.map((p) => p.y + p.r)) + 50 };
       return { out, box, w: box.x2 - box.x1, h: box.y2 - box.y1 };
     };
     let R = 128, L = lay(R);
@@ -207,10 +240,20 @@ function brainLobes({ W, H, lobes, groups, head, quiet = [], calm = '', side = [
     // The lobes sit in the middle of their zone, yet not far from the leaves they are joined to.
     const dx = Math.max(12 + left + (zw - L.w) / 2, xr - 170 - L.w) - L.box.x1, dy = (height - L.h) / 2 - L.box.y1;
     placed = L.out.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
-    capAt = { x: L.box.x1 + dx + 2, y: L.box.y1 + dy };
+    // The node before is over the name of the lobes; the name moves aside, so the line of the way passes it.
+    capAt = { x: L.box.x1 + dx + 2 + (up ? 34 : 0), y: L.box.y1 + dy + navH };
+    upAt = { x: L.box.x1 + dx + 17, y: L.box.y1 + dy + 20 };
   }
   let links = '', marks = '', i = 0, y = top + TOP_H;
+  if (up && !narrow) {
+    // The way goes into the nearest lobe: a line to the nearest rim meets no other lobe.
+    const near = placed.reduce((a, p) => (Math.hypot(p.x - upAt.x, p.y - upAt.y) - p.r < Math.hypot(a.x - upAt.x, a.y - upAt.y) - a.r ? p : a));
+    const far = Math.hypot(near.x - upAt.x, near.y - upAt.y), ux = (upAt.x - near.x) / far, uy = (upAt.y - near.y) / far;
+    const e = { x: near.x + ux * (near.r + 3), y: near.y + uy * (near.r + 3) }, len = far - near.r;
+    links += linkPath(`M${f1(upAt.x)} ${f1(upAt.y)}C${f1(upAt.x)} ${f1(upAt.y + Math.min(48, len * .4))} ${f1(e.x + ux * len * .3)} ${f1(e.y + uy * len * .3)} ${f1(e.x)} ${f1(e.y)}`, { color: up.color || 'var(--text-3)', width: 2.2, flow: 'fwd', i: 0 });
+  }
   let html = `<button class="chead" style="left:${f1(x0)}px;top:${f1(top)}px;max-width:${f1(lw)}px;--c:${head.color};--r:26px" ${head.attrs} data-tip="${head.tip}" data-nav><span class="orb"><b>${head.n}</b></span><span class="ct"><b>${esc(head.name)}</b><span>${esc(head.sub)}</span></span></button>`;
+  if (up) html += ghostNode(up, { x: upAt.x, y: upAt.y, r: TREE.up[0], d: 1, tight: narrow });
   if (cap) html += `<button class="bhead bcap" style="left:${f1(capAt.x)}px;top:${f1(capAt.y)}px;--c:${cap.color || 'var(--text-2)'}" ${cap.attrs} data-tip="${cap.tip}"><b>${esc(cap.label)}</b><span>${esc(cap.n)}</span></button>`;
   const joined = [];
   /** A group at `x`, `w` wide, from `y` down; a leaf of the work (`join`) is joined to the first lobe. */
