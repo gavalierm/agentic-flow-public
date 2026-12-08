@@ -215,9 +215,13 @@ function brainKind(k, W, H) {
   const all = inDomain(M.know, S.domain).filter((r) => r.type === k.id);
   const links = (r) => (M.linksOut.get(r.ref) || []).length + (M.linksIn.get(r.ref) || []).length;
   const list = `data-act="know" data-type="${k.id}"`, color = `var(--k-${k.id})`;
+  // Who added the records: the author on every leaf, and a branch of the authors (a leaf opens the list of one author).
+  const authors = knowAuthors(all);
+  const by = (r, meta) => [meta, r.author].filter(Boolean).join(' · ');
   const branches = [
-    { id: 'new', label: 'Najnovšie', color, leaves: [...all].sort((a, b) => b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: r.date ? ago(r.date, M.now) : '' })) },
-    { id: 'hubs', label: 'Najviac prepojené', color, leaves: all.filter((r) => links(r) > 1).sort((a, b) => links(b) - links(a) || b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: plural(links(r), 'väzba', 'väzby', 'väzieb') })) },
+    { id: 'new', label: 'Najnovšie', color, leaves: [...all].sort((a, b) => b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: by(r, r.date ? ago(r.date, M.now) : '') })) },
+    { id: 'hubs', label: 'Najviac prepojené', color, leaves: all.filter((r) => links(r) > 1).sort((a, b) => links(b) - links(a) || b.date - a.date).slice(0, 8).map((r) => ({ ...recLeaf(r), meta: by(r, plural(links(r), 'väzba', 'väzby', 'väzieb')) })) },
+    { id: 'authors', label: authors.length === 1 ? 'Autor' : 'Autori', n: authors.length, color: 'var(--text-2)', leaves: capped(authors.map((a) => ({ text: a, meta: plural(all.filter((r) => r.author === a).length, 'záznam', 'záznamy', 'záznamov'), color: 'var(--text-2)', attrs: `data-act="kauthor" data-author="${esc(a)}" data-type="${k.id}"`, tip: tip(a, `${k.label}, ktoré pridal tento autor`, 'Klikni: zoznam') })), list, 6) },
     { id: 'all', label: 'Všetko', n: all.length, color: 'var(--text-3)', leaves: [{ text: `${k.label} ako zoznam s hľadaním`, meta: 'zoznam →', attrs: list }] },
   ].filter((b) => b.leaves.length);
   return brainTree({ W, H, branches, center: { title: k.label, sub: `${plural(all.length, 'záznam', 'záznamy', 'záznamov')}${S.domain ? ` · ${S.domain}` : ''}`, color, attrs: list, tip: 'Otvoriť ako zoznam' } });
@@ -319,8 +323,8 @@ function knowRows() {
   let list = all.filter((r) => (!S.ktype || r.type === S.ktype) && (!S.kauthor || r.author === S.kauthor) && match(r.text));
   // A note has no author.
   if (S.kq.trim() && !S.ktype && !S.kauthor) list = [...list, ...inDomain(M.notes, S.domain).filter((n) => match(n.text))];
-  // The author is on the row only where the rows differ in it.
-  const authors = !S.kauthor && knowAuthors(all).length > 1;
+  // The author is on every row but in the list of one author.
+  const authors = !S.kauthor;
   list.sort((a, b) => (b.date || b.at || 0) - (a.date || a.at || 0));
   const shown = list.slice(0, 160);
   return `<h3>${S.kq.trim() ? 'Nájdené' : 'Najnovšie'} <span class="n">${list.length}</span>${list.length > shown.length ? `<span class="right">prvých ${shown.length}</span>` : ''}</h3>`
