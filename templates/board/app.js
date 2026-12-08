@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false,
+  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -256,6 +256,8 @@ const ACTIONS = {
   know: (d) => { S.ktype = d.type || null; if (d.q !== undefined) S.kq = d.q; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
+  // The records of one author: the name alone switches the filter on and off, a count (or the detail of a record) also sets the kind.
+  kauthor: (d) => { if (d.type === undefined) S.kauthor = S.kauthor === d.author ? null : d.author || null; else { S.kauthor = d.author || null; S.ktype = d.type || null; } if (S.view === 'know') renderMain(); else setView('know'); },
   feedkind: (d) => { S.feedKind = d.kind || null; renderMain(); },
   scanproj: (d) => { S.scanProj = d.domain; renderMain(); },
   scanclass: (d) => { S.scanClass = S.scanClass === d.c ? null : d.c; renderMain(); },

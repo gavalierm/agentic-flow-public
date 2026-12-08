@@ -3,7 +3,7 @@
 // save (P-013), committed into the repo, never into the brain.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, readJson, toPosix, isInside, listFiles } from './util.mjs';
+import { git, readJson, toPosix, isInside, listFiles, escapeRe } from './util.mjs';
 import { BRAIN_COMMIT_TAG, DOMAIN_MARKER, WORKTREES_DIR, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, resolveDomain, threadId } from './config.mjs';
 import { readHolder } from './brain.mjs';
 import { cloneWrite, ownCloneDir } from './own-clone.mjs';
@@ -187,6 +187,34 @@ export function singleRepoOf(domain, brainDir, refs) {
     hits.add(first);
   }
   return hits.size === 1 ? [...hits][0] : null;
+}
+
+/** Words that say a record is knowledge of the domain, not of one project (the text folded: lower case, no diacritics). */
+const DOMAIN_SCOPE_RE = /\b(?:vsetk\w*|kazd\w*|inych|ine|inom|ostatn\w*|napriec)\s+(?:projekt\w*|rep(?:o|a|e|u|ach|ami|ozitar\w*)\b)|\bcel\w+\s+domen\w*|\b(?:all|every|each|other)\s+(?:projects?|repos?|repositor\w+)\b|\b(?:whole|entire)\s+domain\b|\bdomain-wide\b|\bacross\s+(?:the\s+)?(?:projects|repos|repositories|domain)\b/;
+const foldText = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * What code can see about the scope of a new record that a thread working in `repo` saves (operator 2026-12-08: the
+ * default store must not send knowledge of the domain into one project):
+ *   general  why the record is not knowledge of that repo alone: its text names another repo of the domain, or speaks
+ *            of every project or the whole domain; null when code sees no such sign;
+ *   own      the text names the repo or a file that only this repo has;
+ *   alone    the repo is the only one of the domain (no other project can miss the record).
+ * A sign is no verdict: save stops and the agent names the store.
+ */
+export function scopeSigns(domain, brainDir, repo, texts) {
+  const raw = texts.filter((t) => typeof t === 'string').join('\n');
+  const text = foldText(raw);
+  const repos = domainRepos(domain, brainDir);
+  // A name inside a longer name (web in web-old) is no hit.
+  const named = (name) => new RegExp(`(^|[^a-z0-9_-])${escapeRe(foldText(name))}($|[^a-z0-9_-])`).test(text);
+  const other = repos.map((r) => r.name).find((n) => n !== repo && n.length >= 3 && named(n));
+  const phrase = DOMAIN_SCOPE_RE.exec(text)?.[0];
+  // A path every repo has (the deployed skills, package.json of a folder) is no sign of one repo.
+  const has = (r, p) => { try { return fs.existsSync(path.join(r.dir, p)); } catch { return false; } };
+  const inRepo = (p) => repos.every((r) => has(r, p) === (r.name === repo));
+  const own = named(repo) || (raw.match(/[\w.@-]+(?:\/[\w.@-]+)+/g) || []).slice(0, 60).some(inRepo);
+  return { general: other ? `it names repo ${other}` : phrase ? `it speaks of "${phrase.replace(/\s+/g, ' ')}"` : null, own, alone: repos.length === 1 };
 }
 
 /**

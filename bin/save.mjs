@@ -23,7 +23,9 @@
 //                        a fact about a person: osoby/ of the operator repo (spec 4.3, 6; memory person|operator is refused)
 //   every save of a thread that holds a topic first pulls and verifies its locks; a lost lock writes nothing (spec 4.2.4)
 //   --repo writes go through the own clone of the workflow: pull, write, push on the knowledge branch (spec 4.1)
-//   memory, decision, rule, skill: --repo [<name>] writes into <repo>/agentic/ of the domain (bare: the session repo); --brain "<why>" keeps a repo's record in brain
+//   memory project, decision, rule, skill: a NEW record of a thread that works in one repo goes into that repo (newRecordRepo);
+//   --brain "<why>" sends it to the brain, --repo [<name>] names the repo (bare: the session repo); where code sees that the
+//   scope is open (scopeSigns) the save stops until the command names the store
 //   save.mjs handover --repo [<name>] (--file <path> | --content "...")   state of the repo: <repo>/agentic/HANDOVER.md
 //   save.mjs move <brain path> --repo <name> [--dry-run]   moves a brain record (memory, decision, agentic skill) into the repo
 //   save.mjs source <file|folder> [--topic <id>] [--description "..."] [--from <where>] [--as <name|subpath>] [--repo <name>]
@@ -69,7 +71,7 @@ import { hasTypeTriage, targetRepoDir, mainTargetRepo, targetRepos, targetProtec
 import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, resultAddOp, recordBigFileOp } from '../scripts/materialy.mjs';
 import { hasDataIndex, sourcesFileRel, sourcesWith } from '../scripts/data-index.mjs';
 import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName, PART_GUIDE } from '../scripts/skills-sync.mjs';
-import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
+import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, scopeSigns, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
 import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { originUrl } from '../scripts/own-clone.mjs';
@@ -225,7 +227,7 @@ function repoTarget(ctx) {
 }
 
 /**
- * Repo a NEW decision or project record goes into when the command names no store (operator 2026-12-07: the brain of
+ * Repo a NEW record goes into when the command names no store (operator 2026-12-07: the brain of
  * a domain held 29 decisions and its repo one, because --repo was a thing to remember): the one repo the held topic
  * works in, else the repo of the session. `--brain "<why>"` sends the record to the brain of the domain. Null (brain)
  * where the repo cannot hold it or is not the only subject: a session in the brain, a topic that works in several repos,
@@ -245,6 +247,25 @@ function projectRepo(ctx) {
 }
 /** The line a save into the default repo prints: where the record went and when the brain is its place. */
 const projectRepoNote = (repo) => `store: repo ${repo} (the project this thread works on; knowledge that other projects of the domain need to act on, or about people or the environment: --brain "<why>")`;
+/** The question that decides the store of a record (skill save, "Projekt alebo brain"). */
+const SCOPE_QUESTION = 'would a thread in another project of the domain make a mistake without it?';
+
+/**
+ * The default store of a NEW record of kind `kind` (operator 2026-12-08: the default is the repo for every kind, and it
+ * must not send knowledge of the domain into one project). `repo`: projectRepo(ctx). The agent decides the scope; code
+ * stops the default where it sees that the decision is open (scopeSigns of the texts of the record) and the command
+ * then names the store: --brain "<why>" or --repo. `strict` (skill: only the sessions of its store deploy it, so a
+ * general skill in a repo is lost for the other projects): the default also needs a sign that the record is of the
+ * project. Returns `repo`, or null without one.
+ */
+function newRecordRepo(ctx, repo, kind, texts, { strict = false } = {}) {
+  if (!repo) return null;
+  const { general, own, alone } = scopeSigns(ctx.domain, ctx.brainDir, repo, texts);
+  const open = general || (strict && !own && !alone ? `nothing in it names repo ${repo} or a file of it` : null);
+  if (open) fail(`store of the new ${kind} is not decided: this thread works in repo ${repo}, but ${open}. Decide: ${SCOPE_QUESTION} Yes: --brain "<who needs it and why>". No, it is knowledge of one repo alone: --repo [<that repo>] (bare: ${repo}). Nothing was written.`);
+  out(projectRepoNote(repo));
+  return repo;
+}
 
 /**
  * Brain is for knowledge of the persona, the operator, people, the environment and of several repos; one repo's own
@@ -310,10 +331,9 @@ function saveMemory(ctx) {
   const byAlias = matches.length ? matches : find(ctx.brainDir, name, ctx.domain).filter((m) => m.kind === 'memory' && m.key.startsWith(type + '-'));
   // A new record of a project goes into the repo of that project (projectRepo); service, tool and environment records
   // are shared by the projects of a domain and stay in brain.
-  const byDefault = !byAlias.length && type === 'project' ? projectRepo(ctx) : null;
+  const byDefault = !byAlias.length && type === 'project' ? newRecordRepo(ctx, projectRepo(ctx), 'project record', [name, args.content, args.summary, ...asList(args['relates-to']), ...asList(args.sources)]) : null;
   // A record that exists is rewritten where it is: no store option is needed for it.
   const repo = repoTarget(ctx) || byDefault || (args.brain === undefined && byAlias[0]?.repo) || null;
-  if (byDefault) out(projectRepoNote(byDefault));
   if (!repo) brainGuard(ctx, key, [...asList(args['relates-to']), ...asList(args.sources)]);
   const elsewhere = otherHome(ctx, byAlias, repo);
   if (elsewhere) fail(`${elsewhere.key} already exists in ${elsewhere.repo ? `repo ${elsewhere.repo}${elsewhere.topic ? ` (topic ${elsewhere.topic})` : ''}` : 'brain'}: ${elsewhere.path}; one record per key (P-031): ${elsewhere.repo ? `save it with --repo ${elsewhere.repo}` : repo ? `move it: save.mjs move ${elsewhere.path} --repo ${repo}` : ''}`);
@@ -593,9 +613,8 @@ function saveDecision(ctx) {
   // A new decision goes into the repo of the project (projectRepo); one that replaces decisions is saved where they are:
   // `<repo>/D-0001` in that repo, a bare D-0001 in brain.
   const own = projectRepo(ctx);
-  const byDefault = own && asList(args.supersedes).every((v) => String(v).startsWith(`${own}/`)) ? own : null;
+  const byDefault = own && asList(args.supersedes).every((v) => String(v).startsWith(`${own}/`)) ? newRecordRepo(ctx, own, 'decision', [title, args.what, args.alternatives, args.reason, ...relates]) : null;
   const repo = repoTarget(ctx) || byDefault;
-  if (byDefault) out(projectRepoNote(byDefault));
   const refs = checkDecisionRefs(ctx, targetStore(ctx, repo), [title, args.what, args.alternatives, args.reason, ...relates, args.supersedes].map((v) => (typeof v === 'string' ? v : '')));
   if (refs) fail(refs);
   const badLinks = checkLinks(ctx, targetStore(ctx, repo), relates);
@@ -755,12 +774,33 @@ function repoRuleTarget(ctx, repo, name) {
   return { repo, dir, base: dataPath(dir, 'projectKnowledge'), brainDir, policy: composed.policy, layers: composed.layers, id: `${repo}/${name}` };
 }
 
+/**
+ * Repo of a rule saved without a store option (operator 2026-12-08), or null (brain). A rule that exists is saved where
+ * it is, the brain first. A new rule of a thread that works in one repo is a rule of that repo only when the code that
+ * enforces it lies in that repo alone: code of the workflow or of the brain guards every project of the domain.
+ */
+function defaultRuleRepo(ctx, name) {
+  if (fs.existsSync(path.join(ctx.brainDir, dataRel(ctx.brainDir, 'rules', `${name}.md`))) || !ctx.layers?.inDomain) return null;
+  const own = projectRepo(ctx);
+  if (!own) return null;
+  const t = repoRuleTarget(ctx, own, name);
+  if (fs.existsSync(path.join(t.base, dataRel(t.base, 'rules', `${name}.md`)))) return own;
+  if (args.remove) return null;
+  const isFile = (root, f) => { try { return Boolean(root) && fs.statSync(path.resolve(root, f)).isFile(); } catch { return false; } };
+  const code = asList(args['enforced-by']).filter((r) => typeof r === 'string').map((r) => r.split(':')[0]);
+  if (!code.length) return null;
+  if (code.every((f) => isFile(t.dir, f) && !isFile(ctx.pluginRoot, f) && !isFile(ctx.brainDir, f))) return newRecordRepo(ctx, own, 'rule', [name, args.title, args.content]);
+  out(`store: brain (the code that enforces the rule is not code of repo ${own} alone, so it guards every project of the domain; a rule of that repo alone: --repo ${own})`);
+  return null;
+}
+
 function saveRule(ctx) {
   const [name] = rest;
   if (!name || !isValidId(name)) fail('usage: save.mjs rule <name> [--repo [<repo>]] --content "..." | --remove --reason "..." (name: lowercase, digits, hyphens)');
   if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('rules cannot change in a turn started by a message (P-047)');
   // A rule of one repo lives in that repo (`<repo>/agentic/rules/`, D-0025), written by repoWrite like its other knowledge.
-  const repo = repoTarget(ctx);
+  const repo = repoTarget(ctx) || defaultRuleRepo(ctx, name);
+  if (!repo && args.brain !== undefined) brainGuard(ctx, '');
   const target = repo ? repoRuleTarget(ctx, repo, name) : null;
   const rel = dataRel(target ? target.base : ctx.brainDir, 'rules', `${name}.md`);
   const file = path.join(target ? target.base : ctx.brainDir, rel);
@@ -1008,10 +1048,13 @@ function saveSkill(ctx) {
     + '       save.mjs skill <name> --origin error|routine|operator --sed \'s/<pattern>/<replacement>/\' | --script <file> | --doc <file>.md | --content "..." --replace (existing skill: keeps its description; --description only to change it, it replaces the old one)');
   const repo = repoTarget(ctx);
   if (repo) return saveRepoSkill(ctx, repo, name);
+  if (args.brain !== undefined) brainGuard(ctx, '');
+  // A skill that exists is saved and removed where it is (operator 2026-12-08): no store option is needed for it.
+  const inRepo = ctx.domain && find(ctx.brainDir, name, ctx.domain).find((m) => m.kind === 'skill' && m.repo);
+  if (inRepo && args.brain === undefined) return saveRepoSkill(ctx, inRepo.repo, name);
   if (args.remove) return removeSkill(ctx, name);
   if (workflowSkillNames().includes(name)) fail(`"${name}" is a workflow skill name; choose another (P-024)`);
-  const inRepo = ctx.domain && find(ctx.brainDir, name, ctx.domain).find((m) => m.kind === 'skill' && m.repo);
-  if (inRepo) fail(`skill ${name} exists in repo ${inRepo.repo} (${inRepo.path}): one skill name per domain, skills-sync deploys both; save it with --repo ${inRepo.repo}`);
+  if (inRepo) fail(`skill ${name} exists in repo ${inRepo.repo} (${inRepo.path}): one skill name per domain, skills-sync deploys both; save it without --brain (it is saved where it is)`);
   const origin = args.origin || 'error';
   if (!['error', 'routine', 'operator'].includes(origin)) fail('origin must be error | routine (P-032); operator only for an edit of an existing skill');
   const sed = args.sed === undefined ? null : SEDS.length ? SEDS : [String(args.sed)];
@@ -1032,6 +1075,13 @@ function saveSkill(ctx) {
   const skills = readSkills(ctx.brainDir);
   const hit = skills.find((s) => s.skillName === name || s.aliases.map(normalizeKey).includes(normalizeKey(name)))
     || find(ctx.brainDir, name).map((m) => skills.find((s) => s.path === m.path)).find(Boolean);
+  // A new skill of a thread that works in one repo goes into that repo (operator 2026-12-08). Only the sessions of its
+  // store deploy a skill, so the default is strict: the text must name the repo or a file of it. A part of a skill
+  // system (--part-of: repo skills have no parts) and a skill of the operator (P-032) stay in the brain.
+  if (!hit && args.content !== undefined && sed === null && partOf === undefined && !(args.approved !== undefined && !skillApprover(ctx))) {
+    const own = newRecordRepo(ctx, projectRepo(ctx), 'skill', [name, args.description, args.content], { strict: true });
+    if (own) return saveRepoSkill(ctx, own, name);
+  }
   const ops = [];
   let rel;
   let basis = null;

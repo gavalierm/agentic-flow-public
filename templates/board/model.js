@@ -68,7 +68,9 @@ function buildModel(data, threads, now, colors) {
     // is the lesser line. Another record is known by its title.
     r.name = r.type === 'skill' ? r.id : r.title || r.id;
     r.desc = r.type === 'skill' ? r.title || '' : '';
-    r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.repo} ${r.type === 'memory' ? r.type : ''}`);
+    // The author of a record: who added it (the name of the author of the first commit of its file, state.mjs).
+    r.author = r.author || '';
+    r.text = fold(`${r.id} ${r.title} ${r.topic || ''} ${r.domain} ${r.repo} ${r.author} ${r.type === 'memory' ? r.type : ''}`);
     for (const raw of [...(r.relates || []), ...(r.supersedes || [])]) {
       const id = fold(String(raw).replace(/\.md$/, '').split('/').pop());
       const to = byId.get(`${r.brain}|${r.repo}|${id}`) || byId.get(`${r.brain}||${id}`);

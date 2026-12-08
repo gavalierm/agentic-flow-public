@@ -94,7 +94,7 @@ const recTexts = (r, keyCls, textCls, max) => (r.name === r.id
   ? `<span class="${textCls}"><b>${esc(r.name)}</b>${r.desc ? ` <span class="dim">${esc(r.desc)}</span>` : ''}</span>`
   : `<span class="${keyCls}">${esc(r.type === 'note' ? r.channel : r.id.length > max ? `${r.id.slice(0, max - 1)}…` : r.id)}</span><span class="${textCls}">${esc(r.title)}</span>`);
 /** A leaf of a record: a dive into the record and its links (a note has no links, it opens its text). */
-const recLeaf = (r) => ({ text: r.name, sub: r.desc, meta: r.type === 'note' ? ago(r.at, M.now) : r.name !== r.id && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? `data-act="rec" data-ref="${esc(r.ref)}"` : `data-act="focus" data-key="r:${esc(r.ref)}"`, tip: tip(r.name, r.desc || r.id, r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
+const recLeaf = (r) => ({ text: r.name, sub: r.desc, meta: r.type === 'note' ? ago(r.at, M.now) : r.name !== r.id && r.id.length <= 8 ? r.id : KTYPE[r.type].one, color: `var(--k-${r.type})`, attrs: r.type === 'note' ? `data-act="rec" data-ref="${esc(r.ref)}"` : `data-act="focus" data-key="r:${esc(r.ref)}"`, tip: tip(r.name, r.desc || r.id, r.author ? `autor: ${r.author}` : '', r.type === 'note' ? '' : 'Klikni: záznam a jeho väzby') });
 const topicLeaf = (t) => ({ text: t.label, meta: t.needs ? plural(t.needs, 'položka', 'položky', 'položiek') : ago(t.updated, M.now), color: laneVar(t), attrs: `data-act="focus" data-key="${esc(t.key)}"`, tip: tip(t.label, `${t.domain} · ${LANE[t.lane].label}`, needsText(t)) });
 /** At most LEAF_CAP leaves and one leaf that opens the rest as a list. */
 const capped = (leaves, moreAttrs, cap = LEAF_CAP) => (leaves.length > cap + 1 ? [...leaves.slice(0, cap), { text: `a ďalších ${leaves.length - cap} →`, color: 'var(--text-3)', attrs: moreAttrs }] : leaves);
@@ -307,25 +307,36 @@ function viewNotes() {
 }
 
 /* ---- Poznanie ---- */
+/** The authors of the records, the one with the most records first. */
+function knowAuthors(recs) {
+  const n = new Map();
+  for (const r of recs) if (r.author) n.set(r.author, (n.get(r.author) || 0) + 1);
+  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || a.localeCompare(b));
+}
 function knowRows() {
   const match = matcher(S.kq);
-  let list = inDomain(M.know, S.domain).filter((r) => (!S.ktype || r.type === S.ktype) && match(r.text));
-  if (S.kq.trim() && !S.ktype) list = [...list, ...inDomain(M.notes, S.domain).filter((n) => match(n.text))];
+  const all = inDomain(M.know, S.domain);
+  let list = all.filter((r) => (!S.ktype || r.type === S.ktype) && (!S.kauthor || r.author === S.kauthor) && match(r.text));
+  // A note has no author.
+  if (S.kq.trim() && !S.ktype && !S.kauthor) list = [...list, ...inDomain(M.notes, S.domain).filter((n) => match(n.text))];
+  // The author is on the row only where the rows differ in it.
+  const authors = !S.kauthor && knowAuthors(all).length > 1;
   list.sort((a, b) => (b.date || b.at || 0) - (a.date || a.at || 0));
   const shown = list.slice(0, 160);
   return `<h3>${S.kq.trim() ? 'Nájdené' : 'Najnovšie'} <span class="n">${list.length}</span>${list.length > shown.length ? `<span class="right">prvých ${shown.length}</span>` : ''}</h3>`
     + (shown.map((r) => `<div class="line${selIs('rec', r.ref) ? ' sel' : ''}" role="button" tabindex="0" data-act="rec" data-ref="${esc(r.ref)}" data-nav style="${selIs('rec', r.ref) ? 'background:var(--panel-3)' : ''}">
-        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}${recTexts(r, 'm key', 't', 30)}<span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
+        <i class="kdot ${r.type}" title="${esc(r.type === 'note' ? 'zápisok' : KTYPE[r.type].one)}"></i>${projTag(r.domain)}${r.repo ? `<span class="tag" style="color:${repoTint(M, r.brain, r.repo)}" title="záznam projektu (repa)">${esc(r.repo)}</span>` : ''}${recTexts(r, 'm key', 't', 30)}${authors && r.author ? `<span class="m" title="autor: kto záznam pridal">${esc(r.author)}</span>` : ''}<span class="m">${(r.date || r.at) ? dayMonth(r.date || r.at) : ''}</span></div>`).join('') || '<div class="empty">Nič nezodpovedá hľadaniu.</div>');
 }
 function viewKnow() {
   const all = inDomain(M.know, S.domain);
   const weeks = lastWeeks(M.now, 12);
   const created = (type) => weekCounts(all.filter((r) => r.type === type).map((r) => ms(r.created) || 0), weeks);
   const doms = M.domains.filter((d) => !S.domain || d.domain === S.domain);
-  return `<div class="view-head">${viewTitle('Poznanie')}<button class="chip${S.ktype ? '' : ' on'}" data-act="ktype" data-type="">všetko<b>${all.length}</b></button>${KTYPES.map((k) => `<button class="chip${S.ktype === k.id ? ' on' : ''}" data-act="ktype" data-type="${k.id}"><span style="color:var(--k-${k.id})">■</span> ${k.label}<b>${all.filter((r) => r.type === k.id).length}</b></button>`).join('')}</div>
+  return `<div class="view-head">${viewTitle('Poznanie')}<button class="chip${S.ktype ? '' : ' on'}" data-act="ktype" data-type="">všetko<b>${all.length}</b></button>${KTYPES.map((k) => `<button class="chip${S.ktype === k.id ? ' on' : ''}" data-act="ktype" data-type="${k.id}"><span style="color:var(--k-${k.id})">■</span> ${k.label}<b>${all.filter((r) => r.type === k.id).length}</b></button>`).join('')}${S.kauthor ? `<button class="chip on" data-act="kauthor" data-author="${esc(S.kauthor)}" title="Zrušiť filter autora">autor ${esc(S.kauthor)} ×</button>` : ''}</div>
     <div class="split">
       <div style="display:grid;gap:12px">
-        <input class="field" id="kq" type="text" autocomplete="off" spellcheck="false" placeholder="Filter: slová z názvu, kľúča, témy…" value="${esc(S.kq)}">
+        <input class="field" id="kq" type="text" autocomplete="off" spellcheck="false" placeholder="Filter: slová z názvu, kľúča, témy, autora…" value="${esc(S.kq)}">
+        <section class="panel"><h3>Autori <span class="right">kto záznam pridal · klikni: filter</span></h3><div class="panel-body"><table class="matrix"><tr><th>autor</th>${KTYPES.map((k) => `<th>${k.label.toLowerCase()}</th>`).join('')}</tr>${knowAuthors(all).map((a) => `<tr${S.kauthor === a ? ' class="on"' : ''}><td><button data-act="kauthor" data-author="${esc(a)}" aria-pressed="${S.kauthor === a}">${esc(a)}</button></td>${KTYPES.map((k) => { const c = all.filter((r) => r.author === a && r.type === k.id).length; return `<td>${c ? `<button data-act="kauthor" data-author="${esc(a)}" data-type="${k.id}" title="${esc(`${a}: ${k.label.toLowerCase()}`)}">${c}</button>` : '<span class="dim">0</span>'}</td>`; }).join('')}</tr>`).join('') || '<tr><td class="dim">Git nepozná autora žiadneho záznamu.</td></tr>'}</table></div></section>
         <section class="panel"><h3>Prírastok <span class="right">nové záznamy, 12 týždňov</span></h3><div class="panel-body chart">${weekBars({ weeks, stacked: true, series: KTYPES.map((k) => ({ name: k.label.toLowerCase(), color: `var(--k-${k.id})`, values: created(k.id) })) })}</div>
           <div class="legend">${KTYPES.map((k) => `<span><i class="sq" style="background:var(--k-${k.id})"></i>${k.label.toLowerCase()}</span>`).join('')}</div></section>
         <section class="panel"><h3>Brainy a ich projekty <span class="right">↳ projekt s vlastným poznaním</span></h3><div class="panel-body"><table class="matrix"><tr><th>brain</th><th>rozh.</th><th>pamäť</th><th>skilly</th><th>pravidlá</th></tr>${doms.map((d) => [[esc(d.domain), d.counts], ...d.repos.filter((p) => p.know.length || p.counts.rules).map((p) => [`<span class="dim">↳</span> ${esc(p.name)}`, p.counts])].map(([name, c]) => `<tr><td>${name}</td><td>${c.decisions}</td><td>${c.memory}</td><td>${c.skills}</td><td>${c.rules}</td></tr>`).join('')).join('')}</table></div></section>
@@ -525,6 +536,7 @@ function detailRec(r) {
   const kv = [['kľúč', `<code>${esc(r.id)}</code>`], isNote ? ['kanál', esc(r.channel)] : null, isNote ? ['stav', esc({ open: 'otvorený', processed: 'spracovaný', rejected: 'odmietnutý' }[r.state] || r.state)] : null,
     r.created ? ['vznik', esc(isNote ? stamp(r.created) : r.created)] : null, !isNote && r.updated && r.updated !== r.created ? ['zmena', esc(r.updated)] : null, isNote && r.closed ? ['uzavretý', esc(stamp(r.closed))] : null,
     r.repo ? ['projekt', `<button data-act="focus" data-key="${esc(`p:${r.brain}/${r.repo}`)}" style="color:var(--accent)">${esc(r.repo)}</button> <span class="dim">(záznam je v repe)</span>`] : null,
+    r.author ? ['autor', `<button data-act="kauthor" data-author="${esc(r.author)}" data-type="${esc(r.type)}" style="color:var(--accent)" title="Záznamy tohto autora">${esc(r.author)}</button> <span class="dim">(pridal záznam)</span>`] : null,
     r.origin ? ['pôvod', esc(r.origin)] : null, r.owner ? ['vlastník', esc(r.owner)] : null,
     r.topic ? ['téma', M.byKey.has(topicKey) ? `<button data-act="topic" data-key="${esc(topicKey)}" style="color:var(--accent)">${esc(r.topic)}</button>` : `${esc(r.topic)} <span class="dim">(uzavretá)</span>`] : null,
     isNote && r.reason ? ['dôvod', esc(r.reason)] : null].filter(Boolean);

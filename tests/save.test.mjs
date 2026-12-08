@@ -283,6 +283,44 @@ test('default store: a new decision and project record go into the repo of the s
   } finally { fx.cleanup(); }
 });
 
+// Operator 2026-12-08: the default store holds for every kind of record, and it must not send knowledge of the domain
+// into one project (a general skill or rule in a repo is lost for the other projects).
+test('default store of every kind: a sign of domain knowledge stops the save, a new skill needs a sign of its repo, a rule follows its code', () => {
+  const fx = domain3();
+  try {
+    const files = () => fx.onOrigin(fx.projectOrigin, 'main');
+    const undecided = (r, kind, why) => { assert.notEqual(r.status, 0, r.out); assert.match(r.out, new RegExp(`store of the new ${kind} is not decided: .*${why}.*--brain "<who needs it and why>".*--repo`)); };
+    // Another repo of the domain is named, or the text speaks of every project: the agent names the store.
+    assert.equal(fx.run('save.mjs', ['memory', 'service', 'api', '--content', 'Api of the supplier.']).status, 0);
+    undecided(fx.run('save.mjs', ['decision', 'Prices', '--what', 'Prices come from the feed of web.', '--reason', 'r', '--relates-to', 'service-api']), 'decision', 'it names repo web');
+    undecided(fx.run('save.mjs', ['memory', 'project', 'deploy', '--content', 'Všetky projekty nasadzuje jeden skript.']), 'project record', 'vsetky projekty');
+    const skill = (name, content, extra = []) => fx.run('save.mjs', ['skill', name, '--description', 'Použi, keď nasadzuješ obchod.', '--content', content, '--origin', 'routine', ...extra]);
+    undecided(skill('deploy-steps', '1. Spusti nasadenie.'), 'skill', 'nothing in it names repo project');
+    assert.deepEqual(files().filter((f) => /project-deploy|d-0001|deploy-steps/.test(f)), []);
+    let r = skill('deploy-steps', '1. Spusti nasadenie repa project.');
+    assert.equal(r.status, 0, r.out);
+    const inRepo = files().find((f) => f.endsWith('skills/deploy-steps/SKILL.md'));
+    assert.ok(inRepo, r.out);
+    // A skill that exists is saved where it is: no store option.
+    r = fx.run('save.mjs', ['skill', 'deploy-steps', '--origin', 'routine', '--sed', 's/Spusti/Urob/']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(fx.showOrigin(fx.projectOrigin, `main:${inRepo}`), /Urob nasadenie/);
+    r = skill('shared-steps', '1. Spusti nasadenie.', ['--brain', 'every project of the domain deploys this way']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(fs.existsSync(path.join(fx.brain, 'skills', 'agentic', 'shared-steps', 'SKILL.md')), r.out);
+    // A new rule: code of the repo alone makes it a rule of the repo; code of the workflow guards every project.
+    fs.mkdirSync(path.join(fx.project, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(fx.project, 'tools', 'feed-check.mjs'), '// feed\n');
+    r = fx.run('save.mjs', ['rule', 'feed-size', '--content', 'Feed MUSÍ mať najviac 30 položiek.', '--enforced-by', 'tools/feed-check.mjs']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(files().some((f) => f.endsWith('rules/feed-size.md')), r.out);
+    r = fx.run('save.mjs', ['rule', 'hook-size', '--content', 'Hook MUSÍ mať najviac 30 riadkov.', '--enforced-by', 'hooks/pre-tool-use.mjs']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /^store: brain \(the code that enforces the rule is not code of repo project alone/m);
+    assert.ok(fs.existsSync(path.join(fx.brain, 'rules', 'hook-size.md')), r.out);
+  } finally { fx.cleanup(); }
+});
+
 // Spec 4.3, 6 (plan B8): save person writes osoby/ of the operator repo through its own clone; memory person stays refused.
 test('person: a new person with --name, a change of the one match, no match without --name refused', () => {
   const fx = setup();

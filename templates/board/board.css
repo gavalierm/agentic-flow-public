@@ -163,6 +163,12 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .matrix th { font-weight: 400; color: var(--text-3); text-align: right; padding: 3px 6px; }
 .matrix th:first-child, .matrix td:first-child { text-align: left; color: var(--text-2); }
 .matrix td { text-align: right; padding: 3px 6px; border-top: 1px solid var(--line); }
+.matrix button { font: inherit; color: inherit; }
+.matrix button:hover { color: var(--accent); }
+/* The chosen row: the text of the page on the tinted ground, like a chip that is on (4.5:1). */
+.matrix tr.on td { background: var(--accent-2); color: var(--text); }
+.matrix tr.on .dim { color: inherit; }
+.matrix tr.on td:first-child button { font-weight: 600; }
 .chart svg { display: block; width: 100%; height: auto; }
 .axis { font: 10px var(--mono); fill: var(--text-3); }
 

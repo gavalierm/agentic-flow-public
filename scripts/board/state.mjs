@@ -12,7 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { git } from '../util.mjs';
+import { git, toPosix } from '../util.mjs';
+import { recordAuthors } from '../authors.mjs';
 import { machineRoot, machineName, BRAIN_COMMIT_TAG } from '../config.mjs';
 import { domainBrains, subdirs } from '../stores.mjs';
 import { readTopics, readDecisions, readMemory, readSkills, readRules, repoRecords } from '../records.mjs';
@@ -36,6 +37,22 @@ const PREVIEW = 320;
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const iso = (v) => { const s = str(v).replace(/^"|"$/g, ''); return s && !Number.isNaN(Date.parse(s)) ? s : null; };
 const oneLine = (v, n = PREVIEW) => { const s = str(v).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
+
+/**
+ * The author of a record is the author of the commit that added its file (authors.mjs: a record has no author field;
+ * the name only, never the e-mail). The first commit of a file does not change, so git runs only for a store with a
+ * record the board has not seen yet (P-079: one git log for 100 to 300 ms a store, not a poll). A file git does not
+ * know yet is not kept: its store is asked again at the next read.
+ */
+const AUTHOR_OF = new Map();
+function readAuthors(dir, recs) {
+  const rel = (r) => toPosix(path.relative(dir, r.abs));
+  const fresh = recs.filter((r) => r.abs && !AUTHOR_OF.has(r.abs) && !rel(r).startsWith('..'));
+  if (!fresh.length) return;
+  let files = new Map();
+  try { ({ files } = recordAuthors(dir, { paths: [...new Set(fresh.map((r) => rel(r).split('/')[0]))] })); } catch { /* a board without authors */ }
+  for (const r of fresh) { const name = files.get(rel(r))?.name; if (name) AUTHOR_OF.set(r.abs, name); }
+}
 
 /**
  * One commit subject of a brain as an event of the feed, or null for a commit that says nothing to the operator (a log
@@ -98,7 +115,7 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const domain = b.domainRoot ? path.basename(b.domainRoot) : b.name;
   const refs = new Map();
   const ref = (kind, id, abs) => { const r = `${b.name}:${kind}:${id}`; refs.set(r, abs); return r; };
-  const rec = (kind, r, id, repo = null) => ({ brain: b.name, domain, ...(repo ? { repo } : {}), ...SHAPE[kind](r), ref: ref(repo ? `${kind}@${repo}` : kind, id, r.abs) });
+  const rec = (kind, r, id, repo = null) => ({ brain: b.name, domain, ...(repo ? { repo } : {}), ...SHAPE[kind](r), author: AUTHOR_OF.get(r.abs) || '', ref: ref(repo ? `${kind}@${repo}` : kind, id, r.abs) });
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const log = safe(() => brainLog(b.dir, { now }), { feed: [], act: [], topics: {}, last: null });
   const L = layoutOf(b.dir);
@@ -132,9 +149,11 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
     }
   }
 
-  const decisions = safe(() => readDecisions(b.dir), []).map((r) => rec('decision', r, r.key));
-  const memory = safe(() => readMemory(b.dir), []).map((r) => rec('memory', r, r.key));
-  const skills = safe(() => readSkills(b.dir), []).map((r) => rec('skill', r, `${r.owner}/${r.skillName}`));
+  const raw = { decision: safe(() => readDecisions(b.dir), []), memory: safe(() => readMemory(b.dir), []), skill: safe(() => readSkills(b.dir), []) };
+  readAuthors(b.dir, Object.values(raw).flat());
+  const decisions = raw.decision.map((r) => rec('decision', r, r.key));
+  const memory = raw.memory.map((r) => rec('memory', r, r.key));
+  const skills = raw.skill.map((r) => rec('skill', r, `${r.owner}/${r.skillName}`));
   const rules = safe(() => readRules(b.dir), []).length;
   const counts = { topics: topics.filter((t) => !t.main).length, decisions: decisions.length, memory: memory.length, skills: skills.length, rules, notesOpen: notes.filter((n) => n.state === 'open').length };
 
@@ -143,6 +162,7 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const into = { decision: decisions, memory, skill: skills };
   const projects = repos.map((p) => {
     const own = safe(() => repoRecords({ root: b.domainRoot }, p.name, b.dir), []).filter((r) => !('topic' in r) && (r.kind !== 'skill' || path.basename(r.abs) === 'SKILL.md'));
+    readAuthors(p.dir, own.filter((r) => into[r.kind]));
     for (const r of own) if (into[r.kind]) into[r.kind].push(rec(r.kind, r, r.key, p.name));
     const n = (kind) => own.filter((r) => r.kind === kind).length;
     return { name: p.name, worktrees: safe(() => repoWorktrees({ root: b.domainRoot }, p.name).length, 0), counts: { decisions: n('decision'), memory: n('memory'), skills: n('skill'), rules: n('rule'), runbooks: n('runbook') } };
