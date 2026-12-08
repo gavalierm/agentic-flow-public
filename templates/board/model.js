@@ -1,18 +1,23 @@
 // Brain board, the model of the page: what the views read, computed once from the state of the server, the threads of
 // T3 and the clock. A topic gets one lane, the answer to "who moves next":
-//   you   the operator: the turn ended with a question, or the handover holds a question, a task or a stuck step;
+//   you   the operator of this machine: the turn ended with a question, or the handover holds a question, a task or a
+//         stuck step;
+//   away  the operator of another machine: the same, but the thread of the topic is in the T3 of that machine. A brain
+//         is shared by the machines of several operators, so such a topic does not wait for the reader of this board
+//         (operator 2026-12-08: "the centre can mislead, it may wait for a thread on Štepán's machine");
 //   run   the agent: the thread of the topic runs in T3 now;
 //   wait  an event: the turn waits for an alarm (timer, mail, a background task);
 //   idle  nobody: the turn is done and the topic is not closed.
 const LANES = [
   { id: 'you', label: 'Čaká na teba', short: 'na tebe' },
+  { id: 'away', label: 'Čaká na inom stroji', short: 'inde' },
   { id: 'run', label: 'Beží', short: 'beží' },
   { id: 'wait', label: 'Čaká na udalosť', short: 'čaká' },
   { id: 'idle', label: 'Hotovo, neuzavreté', short: 'hotovo' },
 ];
 const LANE = Object.fromEntries(LANES.map((l) => [l.id, l]));
 // A state and a kind have an icon each (viz.js ICONS). The colour repeats what the icon says, it does not say it alone.
-const LANE_ICON = { you: 'bell', run: 'play', wait: 'clock', idle: 'check', stuck: 'alert' };
+const LANE_ICON = { you: 'bell', away: 'person', run: 'play', wait: 'clock', idle: 'check', stuck: 'alert' };
 const KIND_ICON = { decision: 'decision', memory: 'memory', skill: 'skill', note: 'note' };
 const KTYPES = [
   { id: 'decision', label: 'Rozhodnutia', one: 'rozhodnutie' },
@@ -41,11 +46,12 @@ function buildModel(data, threads, now, colors) {
     const needs = t.questions.length + t.tasks.length + t.stuck.length;
     const alarm = ms(t.alarmAt);
     const missed = t.state === 'čakám' && !Number.isNaN(alarm) && alarm < now - MISSED_MS;
+    const away = !!t.holder && !!t.holder.machine && !!data.machine && t.holder.machine !== data.machine;
     let lane = 'idle';
     if (running) lane = 'run';
-    else if (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed) lane = 'you';
+    else if (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed) lane = away ? 'away' : 'you';
     else if (t.state === 'čakám') lane = 'wait';
-    return { ...t, thread, running, needs, missed, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
+    return { ...t, thread, running, needs, missed, away, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
   });
   const byKey = new Map(topics.map((t) => [t.key, t]));
   // The domain of a T3 project: the one whose topics its threads hold.
@@ -114,9 +120,9 @@ function buildModel(data, threads, now, colors) {
   return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains, byRepo };
 }
 
-/** The topics that hold something for the operator, the stuck ones first, then the newest. */
+/** The topics that hold something for the operator of this machine, the stuck ones first, then the newest. */
 function queueOf(M, domain, oldest = false) {
-  return M.topics.filter((t) => (!domain || t.domain === domain) && (t.lane === 'you' || t.needs > 0))
+  return M.topics.filter((t) => (!domain || t.domain === domain) && !t.away && (t.lane === 'you' || t.needs > 0))
     .sort((a, b) => (b.stuck.length > 0) - (a.stuck.length > 0) || (a.lane === 'idle') - (b.lane === 'idle') || (oldest ? a.at - b.at : b.at - a.at));
 }
 /** The tint of a project (a repo) of a brain; '' when the brain has no such project. */

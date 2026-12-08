@@ -14,12 +14,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { git, toPosix } from '../util.mjs';
 import { recordAuthors } from '../authors.mjs';
-import { machineRoot, machineName, BRAIN_COMMIT_TAG } from '../config.mjs';
+import { machineRoot, machineName, sameMachine, BRAIN_COMMIT_TAG } from '../config.mjs';
 import { domainBrains, subdirs } from '../stores.mjs';
 import { readTopics, readDecisions, readMemory, readSkills, readRules, repoRecords } from '../records.mjs';
 import { readNotes } from '../notes.mjs';
 import { handoverQuestions, handoverTasks, handoverNextStep, sectionItems } from '../brain-checks.mjs';
-import { dataPath, hasData, dataName, dataLayoutVersion, layoutOf } from '../layout.mjs';
+import { dataPath, dataRel, hasData, dataName, dataLayoutVersion, layoutOf } from '../layout.mjs';
 import { isMainTopic } from '../comms.mjs';
 import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { asList } from '../frontmatter.mjs';
@@ -98,6 +98,18 @@ export function brainLog(brainDir, { now = Date.now(), days = ACTIVITY_DAYS } = 
   return out;
 }
 
+/**
+ * Who works at a machine: the author of most of the last commits of its log in the brain ('' when it has none). A holder
+ * names only its machine; the page names the operator a topic of another machine waits for (operator 2026-12-08: one
+ * brain is shared, "waits for you" may be a thread on the machine of another operator).
+ */
+export function machineAuthor(brainDir, machine) {
+  const r = git(['log', '-20', '--format=%an', '--', `${dataRel(brainDir, 'logs')}/${machine}`], { cwd: brainDir });
+  const n = {};
+  for (const a of r.ok ? r.stdout.split('\n').filter(Boolean) : []) n[a] = (n[a] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || '';
+}
+
 /** What the page gets of a knowledge record, by its kind: one shape for a record of the brain and of a repo. */
 const SHAPE = {
   decision: (r) => ({ id: str(r.id || r.key).toUpperCase(), title: str(r.title || r.name), topic: str(r.data.topic), created: str(r.data.created), origin: str(r.origin), relates: r.relates_to, supersedes: asList(r.data.supersedes).map(str) }),
@@ -119,6 +131,9 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const log = safe(() => brainLog(b.dir, { now }), { feed: [], act: [], topics: {}, last: null });
   const L = layoutOf(b.dir);
+  // One read of git for a machine of another operator; this machine needs none (its operator reads the board).
+  const whoAt = new Map();
+  const who = (machine) => { if (!whoAt.has(machine)) whoAt.set(machine, sameMachine(machine) ? '' : safe(() => machineAuthor(b.dir, machine), '')); return whoAt.get(machine); };
 
   const topics = safe(() => readTopics(b.dir), []).map((t) => {
     const done = sectionItems(t.handover, '## Hotové') || [];
@@ -129,7 +144,7 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
       cls: str(t.class), kind: str(t.kind), mode: str(t.mode), project: str(t.project || t.repos?.main),
       state: str(t.turn?.state), alarmAt: iso(t.turn?.alarm_at), stuck: asList(t.turn?.stuck).map(str),
       created: iso(t.created), updated: iso(t.updated) || iso(t.created),
-      holder: t.holder?.thread ? { thread: str(t.holder.thread), machine: str(t.holder.machine), mode: str(t.holder.mode), since: iso(t.holder.since) } : null,
+      holder: t.holder?.thread ? { thread: str(t.holder.thread), machine: str(t.holder.machine), who: who(str(t.holder.machine)), mode: str(t.holder.mode), since: iso(t.holder.since) } : null,
       next: handoverNextStep(t.handover) || [], questions: handoverQuestions(t.handover) || [], tasks: handoverTasks(t.handover) || [],
       done: done.slice(-DONE_SHOWN).map((s) => oneLine(s, 260)), doneN: done.length,
       results: results.length, artifacts: results.filter(([, r]) => r?.url).map(([name, r]) => ({ name, url: str(r.url) })),

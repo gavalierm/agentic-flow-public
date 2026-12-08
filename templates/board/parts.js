@@ -44,7 +44,7 @@ const kv = (pairs) => `<dl class="kv">${pairs.filter(Boolean).map(([k, v]) => `<
 /* ---- The detail ---- */
 /** The head of the detail: `mark` the icon of the thing, `tags`, `dive` the way into the brain (all markup), then its name and one line under it. */
 const detailHead = ({ mark, tags, dive = '', title, sub = '' }) => `<div class="d-head"><div class="row1">${mark}${tags}${dive}<button class="d-close" ${act('close')} title="Zavrieť detail (Esc)">Zavrieť ×</button></div><h2>${title}</h2><div class="sub">${sub}</div></div>`;
-/** A section of the detail. `cls`: `hot` it waits for the operator, `bad` it is stuck. */
+/** A section of the detail. `cls`: `hot` it waits for the reader, `away` for the operator of another machine, `bad` it is stuck. */
 const dSec = (body, { title = '', cls = '' } = {}) => `<div class="d-sec${cls ? ` ${cls}` : ''}">${title ? `<h4>${title}</h4>` : ''}${body}</div>`;
 /** A section with a list of texts (Markdown in a line); '' for no text. */
 const dTexts = (title, texts, cls = '') => (texts.length ? dSec(`<ul>${texts.map((x) => `<li>${mdInline(x)}</li>`).join('')}</ul>`, { title, cls }) : '');

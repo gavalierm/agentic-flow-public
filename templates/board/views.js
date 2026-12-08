@@ -34,10 +34,11 @@ const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" 
 /** The lanes with their counts: the state of the brain and the legend of its colours in one row. */
 function renderKpis() {
   const T = inDomain(M.topics, S.domain);
-  const you = T.filter((t) => t.lane === 'you'), items = sumOf(queueOf(M, S.domain).map((t) => t.needs));
+  const you = T.filter((t) => t.lane === 'you'), away = T.filter((t) => t.lane === 'away'), items = sumOf(queueOf(M, S.domain).map((t) => t.needs));
   const run = inDomain(M.running, S.domain).length, wait = T.filter((t) => t.lane === 'wait').length, idle = T.filter((t) => t.lane === 'idle' && !t.main).length;
   const k = (lane, n, label, title) => `<button class="kpi ${lane}${n ? '' : ' zero'}" ${act('lane', { lane })} title="${esc(title)}">${icon(LANE_ICON[lane])}<b>${n}</b><span>${label}</span></button>`;
   return k('you', you.length, 'na tebe', `${plural(you.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba, spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}`)
+    + (away.length ? k('away', away.length, 'inde', `${plural(away.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na operátora iného stroja (${[...new Set(away.map(seat))].join(', ')}): vlákno je v jeho T3`) : '')
     + k('run', run, 'beží', 'vlákna, ktoré teraz pracujú')
     + k('wait', wait, 'čaká', 'témy, ktoré čakajú na alarm alebo udalosť')
     + k('idle', idle, 'neuzavreté', 'témy s hotovým ťahom, ktoré nie sú uzavreté');
@@ -133,7 +134,17 @@ const LEAF_CAP = 6;
 /** The lane a topic shows: a stuck one first. Its colour and its icon come from it. */
 const laneOf = (t) => (t.stuck.length ? 'stuck' : t.lane);
 const laneVar = (t) => `var(--${laneOf(t)})`;
-const laneRank = { you: 0, run: 1, wait: 2, idle: 3 };
+const laneRank = { you: 0, run: 1, away: 2, wait: 3, idle: 4 };
+/** Whom a topic waits for: the reader of the board, or the operator of the machine its thread is at (else the machine). */
+const whom = (t) => (t.away ? t.holder.who || t.holder.machine : 'teba');
+/** The machine of a topic of another operator and who works at it. */
+const seat = (t) => `${t.holder.machine}${t.holder.who ? ` · ${t.holder.who}` : ''}`;
+/** The lane of a topic in words; a topic of another machine names whom it waits for. */
+const laneText = (t) => (t.lane === 'away' ? `Čaká na ${whom(t)}` : LANE[t.lane].label);
+/** The name of a lane over its topics: the lane of another machine names its operator when all of them wait for one. */
+const laneHead = (l, T) => { const who = l.id === 'away' ? [...new Set(T.map(whom))] : []; return who.length === 1 ? `Čaká na ${who[0]}` : l.label; };
+/** The colour of what a topic asks: the reader's, or the one of another machine. */
+const askVar = (t) => `var(--${t.away ? 'away' : 'you'})`;
 const openTopics = (domain) => inDomain(M.topics, domain).filter((t) => !t.main || t.needs);
 const plain = (x) => String(x).replace(/[`*]/g, '');
 /** What a topic holds next, the most pressing first: where it is stuck, a question, a task, its next step; '' for none. */
@@ -164,7 +175,7 @@ const scanOf = (domain) => (S.scan && S.scan.scan ? S.scan.scan.projects.find((p
 const repoItems = (p) => { const sc = scanOf(p.domain); return sc ? sc.items.filter((x) => x.r === p.name) : []; };
 const kindCounts = (list) => KTYPES.map((k) => `${list.filter((r) => r.type === k.id).length} ${k.label.toLowerCase()}`).join(' · ');
 /** The lane that leads a set of topics: who moves next in it. */
-const leadLane = (T) => (['you', 'run', 'wait', 'idle'].find((l) => T.some((t) => t.lane === l)) || '');
+const leadLane = (T) => (['you', 'run', 'away', 'wait', 'idle'].find((l) => T.some((t) => t.lane === l)) || '');
 /** A leaf of a project of the brain: a dive into its topics, its knowledge and its data. */
 function repoLeaf(p) {
   const size = sumOf(repoItems(p).map((x) => x.b)), lead = leadLane(p.topics);
@@ -198,12 +209,12 @@ function brainAll(W, H) {
     return {
       id: d.domain, name: d.domain, tint: d.tint, parts, size: sumOf(parts.map((p) => p.n)), mark: LANE_ICON[lead] || 'check', pips: LANES.filter((l) => n(l.id)).map((l) => `<i class="b-${l.id}">${icon(LANE_ICON[l.id])}${n(l.id)}</i>`).join(''), color: lead ? `var(--${lead})` : 'var(--line-3)',
       note: d.repos.length ? plural(d.repos.length, 'projekt', 'projekty', 'projektov') : '',
-      flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.map((t) => t.needs)), attrs: act('domain', { domain: d.domain }),
+      flow: you ? 'in' : run ? 'out' : null, weight: sumOf(T.filter((t) => !t.away).map((t) => t.needs)), attrs: act('domain', { domain: d.domain }),
       tip: tip(d.domain, T.length ? `témy: ${LANES.map((l) => (n(l.id) ? `${n(l.id)} ${l.short}` : '')).filter(Boolean).join(' · ')}` : 'žiadna otvorená téma', parts.filter((p) => p.n).map((p) => `${p.n} ${p.label.toLowerCase()}`).join(' · '), d.repos.length ? `projekty: ${d.repos.map((p) => p.name).join(', ')}` : ''),
     };
   });
-  const items = sumOf(queue.map((t) => t.needs));
-  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: act('focus', { key: QUEUE }), tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
+  const items = sumOf(queue.map((t) => t.needs)), away = M.topics.filter((t) => t.lane === 'away').length;
+  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: act('focus', { key: QUEUE }), tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', away ? `${plural(away, 'ďalšia téma čaká', 'ďalšie témy čakajú', 'ďalších tém čaká')} na operátora iného stroja` : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
 }
 function brainQueue(W, H) {
   const queue = queueOf(M, null);
@@ -229,13 +240,14 @@ function brainProject(domain, W, H) {
   if (notes.length) lobes.push({ id: 'notes', icon: 'note', n: notes.length, size: notes.length, name: 'Zápisky', sub: `posledný ${ago(notes[0].at, M.now)}`, subColor: 'var(--text-2)', color: 'var(--k-note)', attrs: act('view', { view: 'notes' }), tip: tip('Zápisky', plural(notes.length, 'otvorený zápisok', 'otvorené zápisky', 'otvorených zápiskov'), 'Klikni: zoznam') });
   const made = (t) => M.know.filter((r) => r.type === 'decision' && r.brain === t.brain && r.topic === t.id).length;
   const leaf = (t) => {
-    const have = made(t), pend = t.questions.length, you = t.lane === 'you';
+    // A question of a topic of another machine is not the reader's: it has no mark on the lobe of the decisions.
+    const have = made(t), pend = t.away ? 0 : t.questions.length, you = t.lane === 'you' || t.lane === 'away';
     return { ...topicLeaf(t), meta: you ? '' : stateLine(t, M.now), sub: you ? needsText(t) : '', n: you ? t.needs : 0, have, pend,
       haveTip: tip(`${plural(have, 'rozhodnutie', 'rozhodnutia', 'rozhodnutí')} z tejto témy`, t.label, 'Klikni: téma a jej poznanie'),
       pendTip: tip(`${plural(pend, 'rozhodnutie čaká', 'rozhodnutia čakajú', 'rozhodnutí čaká')} na teba`, t.label, ...t.questions.slice(0, 2).map((q) => `? ${plain(q)}`)) };
   };
-  const groups = LANES.filter((l) => l.id !== 'idle').map((l) => ({ id: l.id, label: l.label, hicon: LANE_ICON[l.id], color: `var(--${l.id})`, all: T.filter((t) => t.lane === l.id) })).filter((g) => g.all.length)
-    .map((g) => ({ ...g, n: g.all.length, leaves: capped(g.all.map(leaf), act('lane', { lane: g.id }), g.id === 'you' ? 7 : 5) }));
+  const groups = LANES.filter((l) => l.id !== 'idle').map((l) => ({ id: l.id, hicon: LANE_ICON[l.id], color: `var(--${l.id})`, all: T.filter((t) => t.lane === l.id) })).filter((g) => g.all.length)
+    .map((g) => ({ ...g, label: laneHead(LANE[g.id], g.all), n: g.all.length, leaves: capped(g.all.map(leaf), act('lane', { lane: g.id }), g.id === 'you' ? 7 : 5) }));
   const sum = topicsSum(T), idle = sum.idle;
   const quiet = idle ? [{ text: `${plural(idle, 'hotová', 'hotové', 'hotových')} →`, attrs: act('lane', { lane: 'idle' }), tip: tip('Hotové témy, ktoré ešte nie sú uzavreté') }] : [];
   const dom = M.domains.find((d) => d.domain === domain), disk = scanOf(domain);
@@ -274,15 +286,15 @@ function brainTopic(t, W, H) {
   const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
   const branches = [
     { id: 'stuck', label: 'Zaseknuté', icon: 'alert', color: 'var(--stuck)', flow: 'in', leaves: texts(t.stuck) },
-    { id: 'q', label: 'Otázky na teba', icon: 'question', color: 'var(--you)', flow: 'in', leaves: texts(t.questions) },
-    { id: 't', label: 'Úlohy pre teba', icon: 'task', color: 'var(--you)', flow: 'in', leaves: texts(t.tasks) },
+    { id: 'q', label: `Otázky na ${whom(t)}`, icon: 'question', color: askVar(t), flow: 'in', leaves: texts(t.questions) },
+    { id: 't', label: `Úlohy pre ${whom(t)}`, icon: 'task', color: askVar(t), flow: 'in', leaves: texts(t.tasks) },
     { id: 'next', label: 'Ďalší krok', icon: 'next', color: 'var(--accent)', flow: t.running ? 'out' : null, leaves: texts(t.next, 2) },
     { id: 'thread', label: 'Vlákno', icon: 'chat', n: th ? THREAD_STATUS[th.status] || '' : '', color: 'var(--run)', flow: t.running ? 'out' : null, leaves: th && th.link ? [{ tag: 'a', text: th.title || th.id, meta: 'otvoriť →', attrs: `href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer"`, tip: tip('Otvoriť vlákno v aplikácii T3 Code', threadLine(th), 'So Shiftom v prehliadači') }] : [] },
     { id: 'know', label: 'Poznanie z témy', n: know.length, color: 'var(--k-decision)', leaves: capped(know.map(recLeaf), open, 5) },
     { id: 'notes', label: 'Zápisky témy', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map(recLeaf), open, 4) },
     { id: 'all', label: 'Záznam témy', icon: 'doc', n: '', color: 'var(--text-3)', leaves: [{ text: 'Stav, zadanie, hotové kroky a celý handover', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, nav: wayNav(), center: { title: t.label, icon: LANE_ICON[laneOf(t)], sub: t.running ? 'vlákno beží' : LANE[t.lane].label, color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
+  return brainTree({ W, H, branches, nav: wayNav(), center: { title: t.label, icon: LANE_ICON[laneOf(t)], sub: t.running ? 'vlákno beží' : laneText(t), color: laneVar(t), attrs: open, tip: tip(t.label, t.title ? t.subject : '', 'Klikni: celý záznam témy') } });
 }
 /** A kind of the knowledge (decisions, memory, skills) of the brain: where to start, the newest and the most linked. */
 function brainKind(k, W, H) {
@@ -337,19 +349,19 @@ function viewTopics() {
   // A topic names its project when its brain has more than one.
   const multi = new Set(M.domains.filter((d) => d.repos.length > 1).map((d) => d.domain));
   const row = (t) => `<tr class="row${selIs('topic', t.key) ? ' sel' : ''}${S.flash.has(t.key) ? ' flash' : ''}" tabindex="0" ${act('topic', { key: t.key })} data-nav>
-      <td>${laneIcon(laneOf(t), t.stuck.length ? 'Zaseknuté' : LANE[t.lane].label)}</td>
+      <td>${laneIcon(laneOf(t), t.stuck.length ? 'Zaseknuté' : laneText(t))}</td>
       ${S.domain ? '' : `<td class="nowrap">${esc(t.domain)}</td>`}
       <td><div class="id">${esc(t.id)}${t.main ? ` ${tag('main')}` : ''}${t.project && multi.has(t.domain) ? ` ${tag(t.project, { color: repoTint(M, t.brain, t.project), title: 'projekt (repo) témy' })}` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
       <td class="hide-s"><div class="sub" style="color:var(--${t.needs ? 'text' : 'text-2'})">${esc(nextStep(t))}</div></td>
-      <td class="num">${t.needs ? `<span class="b-you">${t.needs}</span>` : '<span class="dim">–</span>'}</td>
+      <td class="num">${t.needs ? `<span class="b-${t.away ? 'away' : 'you'}">${t.needs}</span>` : '<span class="dim">–</span>'}</td>
       <td class="num" title="${esc(stamp(t.updated))}">${ago(t.updated, M.now)}</td>
       <td class="hide-s">${spark(t.act, { w: 70, h: 14, color: `var(--${t.lane})` })}</td>
       <td class="nowrap hide-s"><span class="dim mono">${esc(t.thread ? threadLine(t.thread) : stateLine(t, M.now))}</span></td></tr>`;
   let body = '';
-  if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="8">${laneIcon(l.id)}${esc(l.label)} <span>${part.length}</span></td></tr>${part.map(row).join('')}`; }
+  if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="8">${laneIcon(l.id)}${esc(laneHead(l, part))} <span>${part.length}</span></td></tr>${part.map(row).join('')}`; }
   else body = rows.map(row).join('');
   return viewHead('topics', topicsSum(all), chip('všetky otvorené', act('lane', { lane: '' }), { on: !S.lane, n: all.length }) + LANES.map((l) => chip(`${laneIcon(l.id)}${esc(l.label)}`, act('lane', { lane: l.id }), { on: S.lane === l.id, n: all.filter((t) => t.lane === l.id).length })).join(''))
-    + panel(rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Na tebe')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : empty('Žiadna téma v tomto výbere.'))
+    + panel(rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Položky')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : empty('Žiadna téma v tomto výbere.'))
     + (free.length && !S.lane ? panel(`${free.slice(0, 12).map((x) => `<div class="line">${x.status === 'running' ? laneIcon('run', 'beží') : icon('chat', 'dim')}${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 12 ? empty(`a ďalších ${free.length - 12}`) : ''}`, { title: 'Vlákna bez témy', n: free.length, right: 'nevybavené v T3' }) : '');
 }
 
@@ -436,7 +448,7 @@ function mapData(domain) {
   for (const t of inDomain(M.topics, domain)) {
     if (t.main && !t.needs) continue;
     const up = home(t.brain, t.project);
-    add({ id: `t:${t.key}`, hub: `b:${t.brain}`, type: 'topic', label: t.id, sub: `${LANE[t.lane].label} · ${t.title || t.subject}`.slice(0, 150), r: 8, color: `--${t.lane}`, pick: { type: 'topic', key: t.key } });
+    add({ id: `t:${t.key}`, hub: `b:${t.brain}`, type: 'topic', label: t.id, sub: `${laneText(t)} · ${t.title || t.subject}`.slice(0, 150), r: 8, color: `--${t.lane}`, pick: { type: 'topic', key: t.key } });
     edges.push({ a: `t:${t.key}`, b: up, len: up.startsWith('p:') ? 64 : 92 });
   }
   const anchor = (r) => {
@@ -591,9 +603,9 @@ function detailTopic(t) {
   const facts = [['téma', `<code>${esc(t.id)}</code>${t.main ? ' (hlavná téma persony)' : ''}`], ['ťah', `${esc(t.state || '–')}${t.alarmAt ? ` · alarm ${esc(stamp(t.alarmAt))} (${t.missed ? 'zmeškaný' : ago(t.alarmAt, M.now)})` : ''}`],
     ['zmena', `${esc(stamp(t.updated))} (pred ${ago(t.updated, M.now)})`], ['vznik', esc(stamp(t.created))], t.project ? ['projekt', M.byRepo.has(repo) ? `<button ${act('focus', { key: repo })}>${esc(t.project)}</button>` : esc(t.project)] : null,
     ['druh', esc([t.cls, t.kind, t.mode && t.mode !== 'off' ? `režim ${t.mode}` : ''].filter(Boolean).join(' · ') || '–')], ['výsledky', t.results], ['14 dní', `${spark(t.act, { w: 140, h: 16, color: `var(--${t.lane})` })} ${t.actN} zápisov`]];
-  return detailHead({ mark: laneIcon(laneOf(t)), tags: brainTag(t.domain) + tag(LANE[t.lane].label), dive: diveBtn(t.key), title: escNb(t.label), sub: esc(t.title ? t.subject : '') })
-    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
-    + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts('Otázky na teba', t.questions, 'hot') + dTexts('Úlohy pre teba', t.tasks, 'hot') + dTexts('Ďalší krok', t.next)
+  return detailHead({ mark: laneIcon(laneOf(t)), tags: brainTag(t.domain) + tag(laneText(t)), dive: diveBtn(t.key), title: escNb(t.label), sub: esc(t.title ? t.subject : '') })
+    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? `v T3 stroja ${seat(t)}: otvor ho tam` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
+    + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts(`Otázky na ${esc(whom(t))}`, t.questions, t.away ? 'away' : 'hot') + dTexts(`Úlohy pre ${esc(whom(t))}`, t.tasks, t.away ? 'away' : 'hot') + dTexts('Ďalší krok', t.next)
     + dSec(kv(facts), { title: 'Stav' })
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
     + dLinks('Stránky a artefakty', t.artifacts.map((a) => `<a href="${esc(/^https?:\/\//.test(a.url) ? a.url : '#')}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(a.name)}</span></a>`))

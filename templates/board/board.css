@@ -9,7 +9,7 @@
      tint of a brain as --accent: --text-3 and --idle are the darkest that hold it on a selected row (--panel-3) and on
      the glow of the page; --accent-2 is the strongest ground a text of the tint itself holds it on. */
   /* lanes (status): waits for you, runs, waits for an alarm, done and not closed, stuck */
-  --you: #fbb315; --run: #35d0ff; --wait: #9887ef; --idle: #6a9c75; --stuck: #eb6263; --good: #2bc24a;
+  --you: #fbb315; --away: #c9a27c; --run: #35d0ff; --wait: #9887ef; --idle: #6a9c75; --stuck: #eb6263; --good: #2bc24a;
   /* classes of the disk scan and types of knowledge (categorical, fixed order) */
   --c-v: #00a888; --c-l: #338ced; --c-s: #d28e05; --c-b: #e24d8b; --c-o: #44566a;
   --k-decision: #338ced; --k-memory: #00a888; --k-skill: #e76624; --k-note: #d28e05; --k-topic: #c9529e;
@@ -125,7 +125,7 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .help-btn { flex: none; width: 30px; height: 30px; border-radius: 50%; color: var(--text-3); }
 .kpis { display: flex; gap: 2px; min-width: 0; }
 .kpi { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; white-space: nowrap; }
-.kpi.you { color: var(--you); } .kpi.run { color: var(--run); } .kpi.wait { color: var(--wait); } .kpi.idle { color: var(--idle); }
+.kpi.you { color: var(--you); } .kpi.away { color: var(--away); } .kpi.run { color: var(--run); } .kpi.wait { color: var(--wait); } .kpi.idle { color: var(--idle); }
 .kpi b { font: 600 14px var(--sans); }
 .kpi span { font-size: 12px; color: var(--text-2); }
 .kpi.zero b { color: var(--text-3); }
@@ -146,7 +146,7 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .pips > * { display: inline-flex; align-items: center; gap: 3px; font-style: normal; }
 /* One style of a label: the head of a panel, of a group, of a branch, of a column and of a part of the detail. */
 .panel > h3, .group-row td, .feed-day, .d-sec > h4, .table th, .help-box h3, .bhead { font: 600 11px var(--sans); letter-spacing: .09em; text-transform: uppercase; }
-.b-you { color: var(--you); } .b-run { color: var(--run); } .b-wait { color: var(--wait); } .b-idle { color: var(--idle); } .b-stuck { color: var(--stuck); } .dim { color: var(--text-3); }
+.b-you { color: var(--you); } .b-away { color: var(--away); } .b-run { color: var(--run); } .b-wait { color: var(--wait); } .b-idle { color: var(--idle); } .b-stuck { color: var(--stuck); } .dim { color: var(--text-3); }
 
 .main { grid-area: main; overflow: auto; padding: 16px 20px; outline: none; min-width: 0; container: main / inline-size; }
 .view-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
@@ -311,6 +311,7 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .d-sec > h4 { margin: 0 0 8px; color: var(--text-3); }
 .d-sec.hot { background: rgba(251, 179, 21, .07); }
 .d-sec.hot > h4 { color: var(--you); }
+.d-sec.away > h4 { color: var(--away); }
 .d-sec.bad { background: rgba(235, 98, 99, .08); }
 .d-sec ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 3px 8px; font-size: 12px; }
