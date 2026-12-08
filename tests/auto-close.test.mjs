@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { closeCandidates, ringClose, closeStep, ringText, closeTrigger } from '../scripts/auto-close.mjs';
+import { closeCandidates, ringClose, ringAgain, closeStep, ringText, closeTrigger } from '../scripts/auto-close.mjs';
 import { parsePrompt } from '../hooks/user-prompt-submit.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { threadTimers, recordWaker } from '../scripts/waker.mjs';
@@ -65,6 +65,10 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     assert.equal(closeTrigger(armed), 'idle', 'the timer marks its turn as an auto close');
     assert.ok(closeStep(c).length <= 300, 'a timer keeps 300 characters');
     assert.equal(ringClose(ctx, c, { run: ok }).rung, false, 'a second sweep does not ring again');
+    // Report 2026-12-08: T3 took the ring and the provider failed its run; the alarm was lost. Such a ring goes once more.
+    assert.equal(ringAgain(ctx, { ...c, rung: true }, { run: ok, threadState: () => ({ known: true, failed: true }) }).again, true);
+    assert.deepEqual([sent.length, sent[1].at(-1)], [2, sent[0].at(-1)], 'the same ring, once more');
+    assert.equal(ringAgain(ctx, { ...c, rung: true }, { run: ok, threadState: active }).again, undefined, 'a run that did not fail gets no second ring');
     assert.deepEqual(ids(active), [], 'a rung topic is not picked again before retry_days');
 
     const [q] = closeCandidates(ctx.brainDir, ctx.policy, { threadState: settled });

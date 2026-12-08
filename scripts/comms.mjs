@@ -1029,8 +1029,9 @@ export function addressArgs(a) {
 
 /**
  * Lines of a send the mail resolved (mail model 3): `resolved` (a topic of another brain, step 3 of the resolution), or
- * a 409 `ambiguous` (the topic is open in several brains) or `wrong_brain` (the named brain has no such topic, another
- * one has it open); nothing was written, the line gives the exact addresses to send again.
+ * a 409 `ambiguous` (the topic is open in several brains), `wrong_brain` (the named brain has no such topic, another
+ * one has it open) or `wrong_project` (the project has no such topic, one other project has it open: a topic that
+ * records its project is registered under it); nothing was written, the line gives the exact addresses to send again.
  */
 export function resolvedNote(data) {
   return data?.resolved ? ` (resolved: ${data.resolved})` : '';
@@ -1048,6 +1049,8 @@ export function ambiguousLine(res) {
     if (!m || m[2] === '-') return null;
     return `--to ${m[2]}${m[3] && m[3] !== '?' ? `@${m[3]}` : ''}:${d.project}/${d.topic}`;
   }).filter(Boolean);
-  const lead = d.wrong_brain ? `brain ${d.wrong_brain} has no open topic ${d.project}/${d.topic}; the topic is open in ${list.join(', ')}` : `topic ${d.project}/${d.topic} is open in ${list.length} brains (${list.join(', ')})`;
+  // `wrong_project` (mail 2.0.39): `project` of the details is the right project, so the addresses are right as they are.
+  const lead = d.wrong_project ? `project ${d.wrong_project} has no topic ${d.topic}; the topic is open as ${d.project}/${d.topic} in ${list.join(', ')}`
+    : d.wrong_brain ? `brain ${d.wrong_brain} has no open topic ${d.project}/${d.topic}; the topic is open in ${list.join(', ')}` : `topic ${d.project}/${d.topic} is open in ${list.length} brains (${list.join(', ')})`;
   return `${lead}; nothing sent; send again with one of: ${forms.join(', ') || '(none has a brain: ask the operator)'}`;
 }

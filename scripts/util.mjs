@@ -303,7 +303,7 @@ export function gitRetry(args, opts = {}, attempts = 6) {
 // topic open on it, report-21a57cfb, 2026-12-07). Retried with a short wait.
 const TRANSIENT_REMOTE = /cannot lock ref|Permission denied \(publickey\)|Could not read from remote|Connection (reset|closed|refused|timed out)|kex_exchange_identification|ssh_exchange_identification|Could not resolve host|Operation timed out|early EOF|remote end hung up/i;
 
-function sleepSync(ms) {
+export function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

@@ -30,7 +30,7 @@ import { dataPath } from './layout.mjs';
 import { workEnded, owesNothing, laterRun, SETTLE_OWN_HOW } from './topic.mjs';
 import { t3ThreadState } from './thread-title.mjs';
 import { setTimer, clearTimer } from './waker.mjs';
-import { readJson, writeJson, parseArgs } from './util.mjs';
+import { readJson, writeJson, parseArgs, sleepSync } from './util.mjs';
 import { isMain } from './hooks-io.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -129,21 +129,53 @@ export function ringClose(ctx, c, { now = Date.now(), run = spawnSync, env = pro
   if (!mine) return { ...c, rung: false, error: 'another sweep rang it' };
   const then = closeStep(c);
   const timer = setTimer(ctx.brainDir, c.thread, { delayMs: 0, minMs: 0, then, reason: c.settled ? REASON.settled : REASON.idle }, now);
+  const error = sendRing(ctx, c, { run, env });
+  if (error) {
+    clearTimer(ctx.brainDir, c.thread, (t) => t.then === timer.then);
+    return { ...c, rung: false, error };
+  }
+  return { ...c, rung: true };
+}
+
+/** Send the ring text of a candidate to its thread; the error text, or null when T3 took it. */
+function sendRing(ctx, c, { run = spawnSync, env = process.env } = {}) {
   const cmd = sendCommand(ctx.policy, env);
   const text = ringText(ctx.policy, c);
   const r = cmd.length && text ? run(cmd[0], [...cmd.slice(1), c.thread, text], { encoding: 'utf8', timeout: SEND_TIMEOUT_MS, env }) : { status: 1, stderr: 'no send command or no ring text' };
-  if (r.error || r.status !== 0) {
-    clearTimer(ctx.brainDir, c.thread, (t) => t.then === timer.then);
-    return { ...c, rung: false, error: String(r.error?.message || r.stderr || r.stdout || 'send failed').replace(/\s+/g, ' ').trim().slice(0, 200) };
-  }
-  return { ...c, rung: true };
+  return r.error || r.status !== 0 ? String(r.error?.message || r.stderr || r.stdout || 'send failed').replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+}
+
+/**
+ * The delay of the one check after the rings of a sweep. T3 answers a send with exit 0 and starts a run; the provider can
+ * fail that run at once ("could not find this conversation to resume", 1.5 to 2 s) and nobody learns it: the timer
+ * stays, the mark blocks the next try for retry_days, and the next message to the thread starts a fresh session and
+ * runs (report 2026-12-08: the alarms of 2026-11-29 and 2026-12-08 lost this way). The same rule for the rings of the
+ * mail is in agentic-comms src/adapters/t3/index.mjs (another repo, no shared import).
+ */
+export const RING_RECHECK_MS = 6000;
+
+/**
+ * A ring T3 took, looked at once: when the run of its thread failed and none is active, the same ring goes once more
+ * (`again: true`). A second send T3 refuses takes the timer back, as a first one does.
+ */
+export function ringAgain(ctx, r, { threadState = (thread) => t3ThreadState(ctx.policy, thread, { timeout: 15_000 }), run, env } = {}) {
+  if (!threadState(r.thread).failed) return r;
+  const error = sendRing(ctx, r, { run, env });
+  if (!error) return { ...r, again: true };
+  clearTimer(ctx.brainDir, r.thread, (t) => t.then === closeStep(r));
+  return { ...r, rung: false, error };
 }
 
 const stampFile = (brainDir) => dataPath(brainDir, 'local', 'auto-close.json');
 
 /** One sweep of the brain: ring the holder threads of the topics to close. Returns the result of every ring. */
 export function sweep(ctx, opts = {}) {
-  const results = closeCandidates(ctx.brainDir, ctx.policy, opts).map((c) => (opts.dryRun ? { ...c, rung: false, dry: true } : ringClose(ctx, c, opts)));
+  let results = closeCandidates(ctx.brainDir, ctx.policy, opts).map((c) => (opts.dryRun ? { ...c, rung: false, dry: true } : ringClose(ctx, c, opts)));
+  // One wait for all the rings of the sweep (the sweep runs detached, nothing waits for it), then one look at each.
+  if (opts.recheckMs > 0 && results.some((r) => r.rung)) {
+    sleepSync(opts.recheckMs);
+    results = results.map((r) => (r.rung ? ringAgain(ctx, r, opts) : r));
+  }
   if (!opts.dryRun) writeJson(stampFile(ctx.brainDir), { swept_at: new Date(opts.now || Date.now()).toISOString(), results });
   return results;
 }
@@ -173,7 +205,7 @@ if (isMain(import.meta.url)) {
   try {
     const ctx = loadContext({ project: typeof args.project === 'string' ? args.project : undefined });
     if (!ctx.brainDir) throw new Error('no brain');
-    for (const r of sweep(ctx, { dryRun: !!args['dry-run'] })) process.stdout.write(`${r.topic}\t${r.thread}\t${r.why}\t${r.dry ? 'dry run' : r.rung ? 'rung' : `not rung: ${r.error}`}\n`);
+    for (const r of sweep(ctx, { dryRun: !!args['dry-run'], recheckMs: RING_RECHECK_MS })) process.stdout.write(`${r.topic}\t${r.thread}\t${r.why}\t${r.dry ? 'dry run' : r.rung ? `rung${r.again ? ' (twice: the first run failed)' : ''}` : `not rung: ${r.error}`}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);

@@ -42,7 +42,7 @@ export const THREAD_GONE = /archived|not found|no longer available|does not exis
 
 /**
  * State of thread `thread` in T3, read as the mail's wake adapter reads it (`thread.archived` of `t3 thread show --json`):
- * { known, gone, why }. gone = archived, or the command answered that the thread is not there. Unknown (known: false)
+ * { known, gone, why, settledAt, failed }. gone = archived, or the command answered that the thread is not there. Unknown (known: false)
  * when there is no command, T3 does not answer (timeout, no CLI: another harness) or prints no thread: the caller keeps
  * the safe side.
  */
@@ -53,7 +53,8 @@ export function t3ThreadState(policy, thread, opts = {}) {
     if (!th || typeof th !== 'object') return { known: false, gone: false, why: 'output without a thread object' };
     if (th.archived === true) return { known: true, gone: true, why: `thread ${thread} is archived (T3 status)` };
     // settledAt: the operator marked the thread as settled in T3 (scripts/auto-close.mjs reads it), else null.
-    return { known: true, gone: false, why: null, settledAt: th.settled === true && typeof th.settledAt === 'string' ? th.settledAt : null };
+    // failed: the last run of the thread failed and no run is active (a ring whose run the provider failed, auto-close.mjs).
+    return { known: true, gone: false, why: null, settledAt: th.settled === true && typeof th.settledAt === 'string' ? th.settledAt : null, failed: th.status === 'failed' && !th.activeRunId };
   }
   // A shell that has no such program says "command not found": that is no answer of T3 about the thread.
   if (r.ran && THREAD_GONE.test(r.text) && !/command not found/i.test(r.text)) return { known: true, gone: true, why: r.text.slice(0, 160) };

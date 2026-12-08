@@ -128,7 +128,9 @@ export function diagnose({ thread, state = {}, turn = null, wakeState = null, wa
     if (endState === 'otázka') causes.push({ kind: 'question', workflow: false, text: `the turn ended ${t(endAt)} with a question for the operator ("Stav: otázka"): it waited on the operator's answer` });
     if (endState === 'hotovo' && !close.next) causes.push({ kind: 'done', workflow: false, text: `the turn ended ${t(endAt)} with "Stav: hotovo" and no next step: nothing was due, the nudge gives new work` });
   } else facts.push('last turn: no end recorded in the thread state');
-  const turnOpen = turn && turn.state === 'open';
+  // A record the nudge turn itself opened says nothing about the time before it: the diagnosis runs inside that turn
+  // (report 2026-12-08: "the turn record is open now" named as the cause of an alarm whose run had failed at the provider).
+  const turnOpen = turn && turn.state === 'open' && !(turn.opened_at && Date.parse(turn.opened_at) >= wokeAt - 60_000);
   if (turn) facts.push(`turn record (mail): ${turn.state}${turn.opened_at ? `, opened ${t(turn.opened_at)}` : ''}${turn.closed_at ? `, closed ${t(turn.closed_at)}` : ''}${turn.resume_at ? `, resume ${t(turn.resume_at)}` : ''}${turn.waiting_operator ? ', waiting on the operator' : ''}`);
 
   // 2. Transcript: a call that waited on the operator (approval window, dialog) or still waits.
@@ -178,7 +180,7 @@ export function diagnose({ thread, state = {}, turn = null, wakeState = null, wa
     const reason = near.length ? `wake log: ${clip(near[near.length - 1].replace(/^.*?\] /, ''), 120)}`
       : inWait ? `the turn was open then (${callLabel(inWait.c)} waited since ${t(inWait.start)}); the wake module rings only a closed turn`
         : turnOpen ? 'the turn record is open now; the wake module rings only a closed turn'
-          : 'the wake log names no reason';
+          : 'the wake log names no reason (a ring T3 took whose run failed at the provider leaves no line: look for a failed turn of the thread in T3)';
     facts.push(`timer ${i + 1}: ${t(at)} due, not rung (${dur(now - at)} late); then: ${clip(x.then, 100)}; ${reason}`);
     causes.push({ kind: 'timer-not-rung', workflow: true, text: `the timer of ${t(at)} did not ring (${reason})` });
   });

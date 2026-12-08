@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { machineCacheDir } from './util.mjs';
+import { machineCacheDir, sleepSync } from './util.mjs';
 
 /** Pinned: a later version is taken by changing this line, never by a floating range (a driver update is a code change). */
 export const DRIVER = { name: 'puppeteer-core', version: '25.19.0' };
@@ -71,7 +71,6 @@ export function findBrowser(env = process.env, platform = process.platform) {
 }
 
 const driverVersion = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', DRIVER.name, 'package.json'), 'utf8')).version; } catch { return null; } };
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const npm = (args, dir) => spawnSync('npm', args, { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
 
 /**
@@ -92,7 +91,7 @@ export function ensureDriver(env = process.env) {
       let age = 0; try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
       if (age > 180000) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
       if (waited > 120000) throw new Error(`browser driver: another install holds ${lock} for over 2 minutes`);
-      sleep(250);
+      sleepSync(250);
     }
   }
   try {
