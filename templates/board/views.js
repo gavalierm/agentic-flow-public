@@ -546,7 +546,7 @@ function detailTopic(t) {
   const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
   const sec = (title, items, cls = '') => (items.length ? `<div class="d-sec ${cls}"><h4>${title}</h4><ul>${items.map((x) => `<li>${mdInline(x)}</li>`).join('')}</ul></div>` : '');
   return `<div class="d-head"><div class="row1"><i class="dot ${t.stuck.length ? 'stuck' : t.lane}"></i><span class="tag proj-tag">${esc(t.domain)}</span><span class="tag">${esc(LANE[t.lane].label)}</span>${diveBtn(t.key)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
-      <h2>${esc(t.label)}</h2><div class="sub">${esc(t.title ? t.subject : '')}</div></div>
+      <h2>${escNb(t.label)}</h2><div class="sub">${esc(t.title ? t.subject : '')}</div></div>
     <div class="d-sec"><div class="thread"><div class="ti"><b>${esc(th ? th.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno')}</b><span>${esc(th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '')}</span></div>${threadGo(th, 'Otvoriť vlákno →')}</div></div>
     ${sec('Zaseknuté', t.stuck, 'bad')}${sec('Otázky na teba', t.questions, 'hot')}${sec('Úlohy pre teba', t.tasks, 'hot')}${sec('Ďalší krok', t.next)}
     <div class="d-sec"><h4>Stav</h4><dl class="kv"><dt>téma</dt><dd><code>${esc(t.id)}</code>${t.main ? ' (hlavná téma persony)' : ''}</dd><dt>ťah</dt><dd>${esc(t.state || '–')}${t.alarmAt ? ` · alarm ${esc(stamp(t.alarmAt))} (${t.missed ? 'zmeškaný' : ago(t.alarmAt, M.now)})` : ''}</dd>
@@ -571,7 +571,7 @@ function detailRec(r) {
     r.topic ? ['téma', M.byKey.has(topicKey) ? `<button data-act="topic" data-key="${esc(topicKey)}" style="color:var(--accent)">${esc(r.topic)}</button>` : `${esc(r.topic)} <span class="dim">(uzavretá)</span>`] : null,
     isNote && r.reason ? ['dôvod', esc(r.reason)] : null].filter(Boolean);
   return `<div class="d-head"><div class="row1"><i class="kdot ${r.type}"></i><span class="tag proj-tag">${esc(r.domain)}</span><span class="tag">${esc(isNote ? 'zápisok' : KTYPE[r.type].one)}</span>${diveBtn(`r:${r.ref}`)}<button class="d-close" data-act="close" title="Zavrieť detail (Esc)">Zavrieť ×</button></div>
-      <h2>${esc(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id)}</h2><div class="sub">${esc(r.type === 'decision' || isNote ? '' : r.title)}</div></div>
+      <h2>${escNb(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id)}</h2><div class="sub">${escNb(r.type === 'decision' || isNote ? '' : r.title)}</div></div>
     <div class="d-sec"><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>
     ${out.length ? `<div class="d-sec"><h4>Odkazuje na (${out.length})</h4><div class="linklist">${out.map(recLink).join('')}</div></div>` : ''}
     ${inn.length ? `<div class="d-sec"><h4>Odkazujú naň (${inn.length})</h4><div class="linklist">${inn.map(recLink).join('')}</div></div>` : ''}

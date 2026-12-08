@@ -310,7 +310,7 @@ const tipEl = $('#tip');
 function showTip(text, ev) {
   if (!text) { tipEl.hidden = true; return; }
   const [head, ...rest] = String(text).split('\n');
-  tipEl.innerHTML = `<b>${esc(head)}</b>${rest.map((l) => `<span>${esc(l.length > 170 ? `${l.slice(0, 169)}…` : l)}</span>`).join('<br>')}`;
+  tipEl.innerHTML = `<b>${escNb(head)}</b>${rest.map((l) => `<span>${escNb(l.length > 170 ? `${l.slice(0, 169)}…` : l)}</span>`).join('<br>')}`;
   tipEl.hidden = false;
   const r = tipEl.getBoundingClientRect();
   tipEl.style.left = `${Math.max(6, Math.min(window.innerWidth - r.width - 6, ev.clientX + 14))}px`;

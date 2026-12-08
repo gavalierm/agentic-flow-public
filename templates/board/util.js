@@ -4,6 +4,13 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/**
+ * A name with hyphens (a key, the name of a skill or of a topic, a date) stays in one piece: a line breaks between
+ * words, never at a hyphen (operator 2026-12-08). The hyphen stays a hyphen, so a copied name is the name. An address
+ * and a path may break (a long one would lose its end). nbWords takes escaped text without tags.
+ */
+const nbWords = (escaped) => escaped.replace(/[^\s<>]*[^\s<>-]-[^\s<>-][^\s<>]*/g, (w) => (w.includes('/') ? w : `<span class="nb">${w}</span>`));
+const escNb = (v) => nbWords(esc(v));
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const hash32 = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const sumOf = (a) => (a || []).reduce((x, y) => x + y, 0);
@@ -47,7 +54,9 @@ function mdInline(s) {
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
+    // The text between the tags: a name with hyphens in one piece.
+    .split(/(<[^>]+>)/).map((part, i) => (i % 2 ? part : nbWords(part))).join('');
 }
 /** A record of a brain (Markdown with a front matter) as HTML: { meta: [[key, value]], html }. */
 function md(src) {

@@ -311,7 +311,9 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .help-box dd { margin: 0; color: var(--text-2); }
 .tip { position: fixed; z-index: 40; max-width: 340px; padding: 7px 9px; background: #02060a; border: 1px solid var(--line-3); border-radius: 3px; font-size: 12px; pointer-events: none; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); }
 .tip[hidden] { display: none; }
-.tip b { display: block; } .tip span { color: var(--text-2); }
+.tip b { display: block; } .tip > span { color: var(--text-2); }
+/* A name with hyphens in one piece (util.js escNb); one longer than its box ends with … instead of a break. */
+.nb { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .err { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50; padding: 8px 10px; background: #2a0d0f; border: 1px solid var(--stuck); border-radius: 3px; font: 12px var(--mono); white-space: pre-wrap; }
 .err[hidden] { display: none; }
 .err.info { background: var(--accent-2); border-color: var(--accent); font-family: inherit; }
@@ -382,9 +384,9 @@ button.crumb:not(:disabled):hover { background: var(--panel-2); color: var(--tex
   box-shadow: 0 0 0 10px color-mix(in srgb, var(--c) 6%, transparent), 0 0 70px color-mix(in srgb, var(--c) 30%, transparent); transition: scale .18s; }
 .tcore.flat { border-radius: 22px; }
 .tcore.flat b { -webkit-line-clamp: 1; }
-.tcore.flat span { -webkit-line-clamp: 1; }
+.tcore.flat > span { -webkit-line-clamp: 1; }
 .tcore b { font: 600 16px/1.25 var(--sans); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tcore span { font-size: 12px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tcore > span { font-size: 12px; line-height: 1.3; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* A leaf has no box: a dot at the end of its line and a text. One on the left side has the dot last, at the line. */
 .leaf { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 4px; border-radius: 12px; text-align: left; color: var(--text); transition: translate .15s, background .15s; }
 .leaf.r { flex-direction: row-reverse; padding: 0 4px 0 12px; }

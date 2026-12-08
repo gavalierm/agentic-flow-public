@@ -63,7 +63,7 @@ const leafHeight = (l) => (l.sub ? 46 : 12 + 19 * (l.lines || 1));
  */
 function leafMark(l, box, color, i, W) {
   const tagName = l.tag || 'button';
-  const text = l.sub ? `<span class="lb"><span class="lt">${esc(l.text)}</span><span class="ls">${esc(l.sub)}</span></span>` : `<span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${esc(l.text)}</span>`;
+  const text = l.sub ? `<span class="lb"><span class="lt">${esc(l.text)}</span><span class="ls">${esc(l.sub)}</span></span>` : `<span class="lt" style="-webkit-line-clamp:${l.lines || 1}">${escNb(l.text)}</span>`;
   return `<${tagName} class="leaf${l.sub ? ' two' : ''}${box.right ? ' r' : ''}" style="${box.right ? `right:${f1(W - box.x)}` : `left:${f1(box.x)}`}px;top:${f1(box.top)}px;max-width:${f1(box.width)}px;height:${box.height}px;--c:${l.color || color};--i:${i}${l.tint ? `;--t:${l.tint}` : ''}" ${l.attrs || ''}${l.tip ? ` data-tip="${l.tip}"` : ''}${l.link === undefined ? '' : ` data-l="${l.link}"`} data-nav><i${l.n > 1 ? ` class="num">${l.n}` : '>'}</i>${text}${l.meta ? `<span class="lm">${esc(l.meta)}</span>` : ''}</${tagName}>`;
 }
 
@@ -151,7 +151,7 @@ function brainTree({ W, H, center, branches }) {
       y += GROUP;
     }
   });
-  const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${esc(center.title)}</b>${center.sub ? `<span>${esc(center.sub)}</span>` : ''}</button></div>`;
+  const core = `<div class="bnode" style="left:${f1(cx)}px;top:${f1(cy)}px;--i:0"><button class="tcore${narrow ? ' flat' : ''}" style="width:${CW}px;height:${CH}px;--c:${center.color}" ${center.attrs || ''}${center.tip ? ` data-tip="${center.tip}"` : ''}><b>${escNb(center.title)}</b>${center.sub ? `<span>${escNb(center.sub)}</span>` : ''}</button></div>`;
   return { height, html: `<svg class="blinks" width="${W}" height="${height}" viewBox="0 0 ${W} ${height}" aria-hidden="true">${links}</svg>${core}${html}` };
 }
 
