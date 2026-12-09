@@ -44,7 +44,7 @@ import { CLOSE_NO_ASK } from '../scripts/auto-close.mjs';
 import { republishDeny, newArtifactDeny, proposalDeny } from '../scripts/artifacts.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
 import { knownBrains } from '../scripts/update.mjs';
-import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
+import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 
 export const HOOK_META = { event: 'PreToolUse', class: 'block+c', limit: '1 line', principles: ['P-012', 'P-013', 'P-018', 'P-024', 'P-025', 'P-031', 'P-036', 'P-052', 'P-053', 'P-041', 'P-054'] };
 
@@ -1909,6 +1909,8 @@ export function run(input) {
     if (why) return permissionOutput('deny', `foreground waiting (${why}) keeps the turn open and burns tokens; arm a waker and end the turn: mail reply/TTL (comms send --level blocker|assist), a scheduled re-check (harness scheduler, e.g. T3 schedule_task), or a background watcher (run_in_background) for an event on this machine; a pause up to 10 s is allowed (P-061)`);
   }
 
+  const handStamped = tool === 'Bash' || tool === 'PowerShell' ? handStamp(toolInput.command) : null;
+  if (handStamped) return permissionOutput('deny', handStamped);
   // Subagent: no brain scripts, no mail except reading (P-025).
   if ((input.agent_id || input.agent_type) && (tool === 'Bash' || tool === 'PowerShell')) {
     const cmd = String(toolInput.command || '');

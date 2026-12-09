@@ -289,6 +289,49 @@ export function transcriptTail(transcriptPath, bytes = TRANSCRIPT_TAIL) {
   } catch { return null; }
 }
 
+/** The transcript of session `sessionId` under any project folder of Claude Code (`<config>/projects/<dir>/<id>.jsonl`), or null. */
+export function sessionTranscript(sessionId, env = process.env) {
+  if (!sessionId || !/^[\w-]+$/.test(sessionId)) return null;
+  const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+  try {
+    for (const d of fs.readdirSync(root)) {
+      const f = path.join(root, d, `${sessionId}.jsonl`);
+      if (fs.existsSync(f)) return f;
+    }
+  } catch { /* no transcripts folder */ }
+  return null;
+}
+
+const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Operator stamp (operator 2026-12-09): the answered dialog (AskUserQuestion) of the main agent in this session whose
+ * chosen option shows the whole `text` in its preview or description, with an answer that does not refuse
+ * (REFUSING_ANSWER). The text in the question alone is not enough: a "no" option would approve it too. Returns
+ * `{ at, question, answer }` of the newest such dialog, or null.
+ */
+export function dialogApproval(transcriptPath, text) {
+  const want = flat(text);
+  const tail = want ? transcriptTail(transcriptPath) : null;
+  if (!tail) return null;
+  let found = null;
+  for (const line of tail.split('\n')) {
+    if (!line.includes('"answers"')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    const r = e?.toolUseResult;
+    if (e?.type !== 'user' || e.isSidechain || !r || !Array.isArray(r.questions) || !r.answers || typeof r.answers !== 'object') continue;
+    for (const q of r.questions) {
+      const answer = flat(r.answers[q?.question]);
+      if (!answer || REFUSING_ANSWER.test(answer)) continue;
+      // A multiSelect answer joins the chosen labels with ", ".
+      const chosen = (Array.isArray(q.options) ? q.options : []).filter((o) => o && (o.label === answer || answer.split(', ').includes(o.label)));
+      if (chosen.some((o) => flat(o.preview).includes(want) || flat(o.description).includes(want))) found = { at: e.timestamp || null, question: flat(q.question), answer };
+    }
+  }
+  return found;
+}
+
 /** Waits until the session transcript holds the tool call `toolUseId`, at most `timeoutMs` (P-061, flow-public#32 pilot: the
  * harness appended the turn text and the dialog call 20 ms after PreToolUse had read the transcript, so the plan was not seen).
  * Entries are appended in order, so the text written before the call is there too. Returns whether the call was seen. */
@@ -433,6 +476,16 @@ export function namesPath(text, p, cwd) {
     if (star >= 0 ? target.startsWith(head) : target === head || isInside(head, target)) return true;
   }
   return false;
+}
+
+/**
+ * Operator stamp (operator 2026-12-09): only the workflow's `comms send --stamp` makes a stamp, after it read the
+ * operator's dialog in the session transcript. A stamp written by hand for the mail client (`--stamp '{…}'`) is refused.
+ */
+export function handStamp(command) {
+  return /--stamp(?:=|\s+)['"]?\{/.test(withoutDataHeredocs(String(command || '')))
+    ? 'an operator stamp written by hand is refused: comms.mjs send --stamp makes it from the dialog in which your operator approved the whole text (P-047)'
+    : null;
 }
 
 /**

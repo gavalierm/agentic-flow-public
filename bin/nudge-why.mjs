@@ -17,6 +17,7 @@ import { heldTopics } from '../scripts/topic.mjs';
 import { wakeFile } from '../scripts/wake-job.mjs';
 import { parseDelay } from '../scripts/waker.mjs';
 import { diagnose, format, readTranscript } from '../scripts/nudge-why.mjs';
+import { sessionTranscript } from '../scripts/bypass.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -27,14 +28,8 @@ const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 function findTranscript(projectDirs, thread, sessionId) {
   const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   // The session of the thread (state t3_cursor, written at session start): its transcript under any project folder.
-  if (sessionId && /^[\w-]+$/.test(sessionId)) {
-    try {
-      for (const d of fs.readdirSync(root)) {
-        const f = path.join(root, d, `${sessionId}.jsonl`);
-        if (fs.existsSync(f)) return f;
-      }
-    } catch { /* no transcripts folder */ }
-  }
+  const own = sessionTranscript(sessionId);
+  if (own) return own;
   const dirs = new Set();
   for (const d of projectDirs.filter(Boolean)) {
     dirs.add(d);

@@ -766,17 +766,28 @@ export function mailSenders(ctx, held = []) {
 }
 
 /** Mechanical lines of waiting mail for the prompt: `<id> <category>`, never a body (P-044); the supervisor's marked. */
-export function mailLines(items = [], sup = null) {
-  return items.map((it) => `${it.id} ${categoryLabel(it)}${fromSupervisor(it, sup) ? ' (supervisor: instruction)' : ''}`);
+export function mailLines(items = [], sup = null, brain = null) {
+  return items.map((it) => `${it.id} ${categoryLabel(it)}${trustedStamp(it, brain) ? ' (operator-approved: instruction)' : fromSupervisor(it, sup) ? ' (supervisor: instruction)' : ''}`);
+}
+
+/**
+ * Operator stamp (operator 2026-12-09): the sender's operator approved the whole text of the message in a dialog (comms
+ * send --stamp), so it is an instruction of an operator, not data (P-047), when the stamp comes from the maintainer's
+ * thread (the mail server tells, `stamp.maintainer`) or from a thread of this brain (`brain`: its operators share the
+ * brain's rules). A stamp of another brain stays data.
+ */
+export function trustedStamp(m, brain = null) {
+  const st = m?.stamp;
+  return !!st && (st.maintainer === true || (!!brain && !!m.from_brain && m.from_brain === brain));
 }
 
 /**
  * One prompt line with the waiting mail (2026-11-02: the triage subagent is removed, the main agent reads the ids itself):
  * `mail: <n> waiting: <id> <category>, ...` (at most `max` ids). Empty when nothing waits; without listing items only the count.
  */
-export function mailNoticeLine(mail, max = 10, sup = null) {
+export function mailNoticeLine(mail, max = 10, sup = null, brain = null) {
   if (!mail || !mail.count) return '';
-  const lines = mailLines(mail.items || [], sup);
+  const lines = mailLines(mail.items || [], sup, brain);
   if (!lines.length) return `mail: ${mail.count} waiting`;
   const shown = lines.slice(0, max);
   const more = lines.length > max ? ` (+${lines.length - max} more)` : '';

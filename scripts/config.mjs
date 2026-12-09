@@ -495,10 +495,15 @@ export function supervisorTurn(brainDir, id) {
   return st.turn_source === 'wake' && st.turn_supervisor === true;
 }
 
-/** The operator answered a dialog (AskUserQuestion) in the running turn (PostToolUse sets dialog_answered_at, D-0011). */
+/**
+ * The operator answered a dialog (AskUserQuestion) in the running turn (PostToolUse sets dialog_answered_at, D-0011), or
+ * the thread read in it a message whose whole text an operator approved in a dialog (stamp_at, comms receive; operator
+ * 2026-12-09). Only the locks that a dialog answer opens; a chained dialog still counts dialog_answered_at alone.
+ */
 export function dialogAnsweredInTurn(brainDir, id) {
   const st = readThreadState(brainDir, id);
-  return !!st.dialog_answered_at && !!st.turn_started_at && st.dialog_answered_at >= st.turn_started_at;
+  const at = [st.dialog_answered_at, st.stamp_at].filter(Boolean).sort().pop();
+  return !!at && !!st.turn_started_at && at >= st.turn_started_at;
 }
 
 /**

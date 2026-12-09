@@ -34,3 +34,9 @@ export function brainId(brainDir) {
   ids.set(key, id);
   return id;
 }
+
+/** Brain id of `brainDir`, or null without a brain or when it cannot be told (a check that only compares ids). */
+export function brainIdOrNull(brainDir) {
+  if (!brainDir) return null;
+  try { return brainId(brainDir); } catch { return null; }
+}
