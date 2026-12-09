@@ -10,10 +10,10 @@ import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
-import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy } from '../scripts/brain.mjs';
+import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch } from '../scripts/brain.mjs';
 import { startResultsRefresh } from '../scripts/target.mjs';
 import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote } from '../scripts/update.mjs';
-import { PLUGIN_ROOT } from '../scripts/util.mjs';
+import { PLUGIN_ROOT, git } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
 import { catalogBoot } from '../scripts/catalog/hooks.mjs';
 import { recordAuthors, foreignRecords } from '../scripts/authors.mjs';
@@ -52,9 +52,12 @@ export async function run(input) {
   // start (no boot, no topics): the clone of the other machine is pulled first.
   // A brain that stays behind origin stops it the same way, first: the layout check reads the brain (operator 2026-12-07).
   const stale = brainPullRefusal(pull, ctx.brainDir);
+  // The release of the workflow is set before a refusal: a machine whose brain cannot be updated got no new release, so a
+  // fix of that very refusal never reached it (report-f02efebf, 2026-12-09). A brain behind origin reads the pin of origin.
+  const pin = pinWorkflow(stale ? { ...ctx, policy: { ...ctx.policy, workflow_version: originPin(ctx) } } : ctx);
   const refusal = stale || layoutGuard(ctx);
-  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.`);
-  const notes = [brainPullNote(pull), ...resultNotes, pinWorkflow(ctx), projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
+  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.${pin ? `\n${pin}` : ''}`);
+  const notes = [brainPullNote(pull), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
@@ -106,6 +109,14 @@ export function projectMcpEnv(ctx, env = process.env) {
 /** The fetch of the results repos of the topics this thread holds (target.mjs startResultsRefresh); never fails the boot. */
 function heldResults(ctx) {
   try { return ctx.brainDir && ctx.thread ? startResultsRefresh(ctx, topicsHeldBy(ctx.brainDir, ctx.thread)).catch(() => []) : Promise.resolve([]); } catch { return Promise.resolve([]); }
+}
+
+/** `workflow_version` of the brain policy as origin has it (the start fetched it; the files here are of an older state). */
+function originPin(ctx) {
+  try {
+    const show = git(['show', `origin/${currentBranch(ctx.brainDir)}:${dataRel(ctx.brainDir, 'policy')}`], { cwd: ctx.brainDir });
+    return show.ok ? JSON.parse(show.stdout).workflow_version : ctx.policy?.workflow_version;
+  } catch { return ctx.policy?.workflow_version; }
 }
 
 export function pullBrain(ctx) {

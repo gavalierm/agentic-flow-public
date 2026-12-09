@@ -119,6 +119,7 @@ function repoStore(brainDir, id, repo) {
     },
     left: leftNow,
     inRepo: (n) => tree.has(n),
+    blob: (n) => tree.get(n),
     brain,
   };
 }
@@ -410,8 +411,9 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
  * The move of the results still in the topic folder of the brain into the project repo of the topic (`store`, resultsHome),
  * in two writes, so no failure loses a result: `copy` are the ops of the repo (a result origin of the repo does not hold
  * yet), `remove` the ops of the brain for a result that is read on origin of the repo (written by an earlier sync).
- * Both places hold another content (a machine on an older workflow saved into the brain after the move): the later
- * commit holds, the history of git keeps the other. Used by the sync of a topic and by scripts/results-move.mjs.
+ * Both places hold another content (a machine on an older workflow saved into the brain after the move): the brain file
+ * holds when the copy in the repo is one of its earlier versions, else the later commit; the history of git keeps the
+ * other. Used by the sync of a topic and by scripts/results-move.mjs.
  */
 export function moveOps(brainDir, store, { skip = () => false } = {}) {
   const out = { copy: [], remove: [], moved: [] };
@@ -423,7 +425,11 @@ export function moveOps(brainDir, store, { skip = () => false } = {}) {
     if (!cur) continue;
     const brainRel = store.brain.rel(n);
     const brainTime = () => Number(git(['log', '-1', '--format=%ct', '--', brainRel], { cwd: brainDir }).stdout) * 1000;
-    if (store.inRepo(n) && (store.same(n, cur) || store.time(n) >= brainTime())) out.remove.push({ path: brainRel, remove: true });
+    // The copy in the repo is an earlier version of this very file (the move copied it, and a machine on an older workflow
+    // or with unpushed commits changed the brain file since): the brain file is its successor, whatever the times say (the
+    // commit of a move carries the time of the move, not of the content; report-f02efebf, 2026-12-09).
+    const successor = () => git(['log', '--format=', '--raw', '--no-abbrev', '--', brainRel], { cwd: brainDir }).stdout.includes(store.blob(n));
+    if (store.inRepo(n) && (store.same(n, cur) || (!successor() && store.time(n) >= brainTime()))) out.remove.push({ path: brainRel, remove: true });
     else { out.copy.push({ path: rel, content: cur }); out.moved.push(n); }
   }
   return out;

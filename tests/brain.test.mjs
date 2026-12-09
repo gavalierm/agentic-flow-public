@@ -88,6 +88,28 @@ test('handover changed on two machines: both versions kept with a notice, pushed
   } finally { fx.cleanup(); }
 });
 
+// report-f02efebf (2026-12-09): the results of topics moved from the brain to the repos of their projects; a machine with
+// unpushed changes of two of them read the removal as a conflict, and the start of every session there was refused.
+test('a file of a topic removed on origin and changed on this machine is no disagreement: the sync keeps the changed file byte for byte and pushes', () => {
+  const fx = setup({ second: true });
+  try {
+    assert.equal(fx.run('topic.mjs', ['create', 'ho', '--subject', 'Ho', '--class', 'ops']).status, 0);
+    const rel = 'topics/ho/obrazok.bin';
+    fs.writeFileSync(path.join(fx.brain, rel), Buffer.from([0, 1, 2, 255, 10, 10]));
+    fx.git(fx.brain, 'add', '-A'); fx.git(fx.brain, 'commit', '-q', '--no-verify', '-m', 'a result'); fx.git(fx.brain, 'push', '-q', 'origin', 'HEAD');
+    fx.git(fx.brainB, 'pull', '-q', '--rebase', 'origin', 'main');
+    fx.git(fx.brain, 'rm', '-q', rel); fx.git(fx.brain, 'commit', '-q', '--no-verify', '-m', 'results moved'); fx.git(fx.brain, 'push', '-q', 'origin', 'HEAD');
+    fs.writeFileSync(path.join(fx.brainB, rel), Buffer.from([0, 1, 2, 255, 13, 7]));
+    fx.git(fx.brainB, 'commit', '-q', '--no-verify', '-am', 'b changes the result');
+    const r = fx.runB('brain.mjs', ['sync']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /topic ho: obrazok\.bin was removed on origin and changed on this machine; the changed file is kept/);
+    assert.match(r.stdout, /^pushed; unpushed: 0/m);
+    assert.equal(fx.git(fx.origin, 'rev-parse', `main:${rel}`), fx.git(fx.brainB, 'hash-object', rel), 'the bytes of this machine, unchanged');
+    assert.deepEqual([...fs.readFileSync(path.join(fx.brainB, rel))], [0, 1, 2, 255, 13, 7]);
+  } finally { fx.cleanup(); }
+});
+
 // flow-public#7: a hand edit of policy.json is refused by the pre-commit and blocks the update from origin.
 test('layout 3: a write into memory/ of the brain root commits and pushes; a topic in topics/ is written only by its holder', () => {
   const fx = setup3({ thread: 'b3' });

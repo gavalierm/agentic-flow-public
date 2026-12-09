@@ -281,11 +281,12 @@ const parseJson = (text) => { try { return JSON.parse(text || '{}'); } catch { r
  */
 function resolveConflict(brainDir, file, how) {
   const stage = (n) => git(['show', `:${n}:${file}`], { cwd: brainDir });
+  const has = (n) => git(['cat-file', '-e', `:${n}:${file}`], { cwd: brainDir }).ok;
+  // The side as git holds it, byte for byte (a result of a topic may be an image; a text read back as a string lost its
+  // last bytes and changed a binary file).
   const take = (n) => {
-    const side = stage(n);
-    if (!side.ok) return git(['rm', '--quiet', '--', file], { cwd: brainDir }).ok;
-    fs.writeFileSync(path.join(brainDir, file), side.stdout + (side.stdout.endsWith('\n') ? '' : '\n'));
-    return git(['add', '--', file], { cwd: brainDir }).ok;
+    if (!has(n)) return git(['rm', '--quiet', '--', file], { cwd: brainDir }).ok;
+    return git(['checkout', n === 2 ? '--ours' : '--theirs', '--', file], { cwd: brainDir }).ok && git(['add', '--', file], { cwd: brainDir }).ok;
   };
   let m;
   const P = patternsOf(brainDir);
@@ -326,7 +327,24 @@ function resolveConflict(brainDir, file, how) {
     if (!git(['add', '--', file], { cwd: brainDir }).ok) return null;
     return `topic ${m[1]}: handover changed on two machines, both versions kept in ${file}; the holder merges them into one (save handover, P-026)`;
   }
+  // A file of a topic's data removed on one side and changed on the other: the content stays, whichever side holds it.
+  const onOrigin = has(2);
+  if ((m = P.topicPath.exec(file)) && onOrigin !== has(3)) {
+    return take(onOrigin ? 2 : 3) ? `topic ${m[1]}: ${m[2]} was removed on ${onOrigin ? 'this machine' : 'origin'} and changed on ${onOrigin ? 'origin' : 'this machine'}; the changed file is kept (the sync of results moves it to the repo of its project, P-078)` : null;
+  }
   return null;
+}
+
+/**
+ * A file of a topic's data (not its record or handover) that one of the two commits holds and the other does not: one side
+ * removed it, the other changed it. No disagreement about content: the results of a topic moved to the repo of its
+ * project (results.mjs) while a machine on an older workflow, or one with unpushed commits, changed them in the brain. The
+ * sync read it as a conflict and refused the start of every session of that machine (report-f02efebf, 2026-12-09).
+ */
+function removedOnOneSide(brainDir, file, P, a, b) {
+  if (!P.topicPath.test(file) || P.topicFile.test(file) || P.handoverFile.test(file) || P.holderFile?.test(file)) return false;
+  const on = (rev) => git(['cat-file', '-e', `${rev}:${file}`], { cwd: brainDir }).ok;
+  return on(a) !== on(b);
 }
 
 /**
@@ -428,7 +446,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
         // The same change made on two machines (e.g. one template migration) is no disagreement; a handover and a file
         // with a chosen side are settled in the rebase.
         const P = patternsOf(brainDir);
-        const settled = (f) => isException(f, P) || P.handoverFile.test(f) || P.topicFile.test(f) || resolutions[f] || (f === INDEX_FILE && hasDataIndex(brainDir));
+        const settled = (f) => isException(f, P) || P.handoverFile.test(f) || P.topicFile.test(f) || resolutions[f] || (f === INDEX_FILE && hasDataIndex(brainDir)) || removedOnOneSide(brainDir, f, P, 'HEAD', remoteHead);
         const both = localChanged.filter((f) => remoteChanged.includes(f) && !settled(f) && !git(['diff', '--quiet', 'HEAD', remoteHead, '--', f], { cwd: brainDir }).ok);
         if (both.length) {
           result.conflict = both;

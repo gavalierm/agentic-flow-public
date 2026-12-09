@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { domain3, gitq } from './layout-2-helpers.mjs';
 import { syncResults, citedWork, resultsHome } from '../scripts/results.mjs';
 import { ownCloneDir } from '../scripts/own-clone.mjs';
@@ -168,6 +169,14 @@ test('results of a topic with a project repo: the end of a turn writes them into
     const head = gitq(fx.projectOrigin, 'rev-parse', 'main');
     stop(fx);
     assert.equal(gitq(fx.projectOrigin, 'rev-parse', 'main'), head);
+    // report-f02efebf: a machine on an older workflow changed a moved result in the brain again. The copy in the repo is an
+    // earlier version of that file, so the brain file goes into the repo, also when its commit is the older one by time.
+    write(path.join(fx.brain, 'topics', 't1', 'stary.md'), '# starý, doplnený\n');
+    gitq(fx.brain, 'add', '-A');
+    const old = spawnSync('git', ['commit', '-q', '--no-verify', '-m', 'a result saved by an older workflow'], { cwd: fx.brain, env: { ...process.env, GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' } });
+    assert.equal(old.status, 0);
+    stop(fx);
+    assert.equal(inRepo(fx, 'topics/t1/stary.md'), '# starý, doplnený', 'the newer content of the brain file is not dropped');
     // Another machine saved a result of the topic: the session start pulls the brain and brings the repo of the project too.
     gitq(other, 'clone', '-q', fx.projectOrigin, 'repo');
     write(path.join(other, 'repo', 'topics', 't1', 'iny-stroj.md'), 'x\n');
