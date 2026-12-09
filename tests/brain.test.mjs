@@ -152,7 +152,7 @@ test('layout 3: a write into memory/ of the brain root commits and pushes; a top
 
 // Spec 4.1 last row, plan B8 (O8): the project repo and the operator repo are written through the own clone of the workflow
 // with a local lock: pull, write, commit, push; a refused push pulls again and retries; INDEX.md is generated again on a
-// conflict, a conflict in another file is a question to the operator and writes nothing.
+// conflict, a conflict in another file writes nothing and the agent settles it (operator 2026-12-09).
 const gitIn = (cwd, ...args) => {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${r.stderr}`);
@@ -232,13 +232,13 @@ test('own clone: a push refused by a newer commit pulls again and retries; INDEX
   } finally { fx.cleanup(); }
 });
 
-test('own clone: the same file changed on origin meanwhile is not merged: question to the operator, nothing written', () => {
+test('own clone: the same file changed on origin meanwhile is not merged: nothing written, the agent settles it', () => {
   const fx = cloneFixture();
   try {
     competitor(fx, `printf 'from the other writer\\n' > notes/alpha.md && git add -A`);
     const r = runWriter(fx, 'alpha', 'from us');
     assert.equal(r.status, 1, r.out);
-    assert.match(r.stderr, /notes\/alpha\.md changed on origin meanwhile as well; save does not merge another file \(spec 4\.1\): ask the operator which version holds/);
+    assert.match(r.stderr, /notes\/alpha\.md changed on origin meanwhile as well; save does not merge another file by lines \(spec 4\.1\)\. Origin's version: git -C \S+ show origin\/main:<file> after a fetch\. settle it yourself, with no question to the operator/);
     assert.equal(gitIn(fx.origin, 'show', 'main:notes/alpha.md'), 'from the other writer');
     assert.equal(gitIn(fx.origin, 'log', '-1', '--format=%s', 'main'), 'other');
     const clone = path.join(fx.root, '.worktrees', 'repo', '.clone');

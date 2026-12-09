@@ -1,7 +1,7 @@
 // Single writer for the brain repository (P-040, P-037, P-025, P-013).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe } from './util.mjs';
+import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, readThreadState } from './config.mjs';
 import { rightsChanges, rightsRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
@@ -708,7 +708,7 @@ export function brainPullNote(res) {
  */
 export function brainPullRefusal(res, brainDir) {
   if (!res?.behind) return null;
-  return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (settle a conflict in content yourself: the right version, else the newer one), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
+  return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (a conflict in content: ${SETTLE_CONFLICT}), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
 }
 
 function withDiagnosis(msg, stderr) {
@@ -1004,7 +1004,7 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
 
 /** Disagreement report with the exact command per file (P-040). */
 export function conflictText(files) {
-  return `conflict: ${files.join(', ')} (changed on both sides; not merged, P-040); settle each file yourself, with no question to the operator (the right version, else the newer one): ${files.map(resolveCommand).join('; ')}`;
+  return `conflict: ${files.join(', ')} (changed on both sides; not merged, P-040); ${SETTLE_CONFLICT}; per file: ${files.map(resolveCommand).join('; ')}`;
 }
 
 export function formatWriteResult(res, paths) {

@@ -127,7 +127,7 @@ export function personText({ name, aliases = [], domains = [], created = today()
 /**
  * Write files into the operator repo with INDEX.md in one commit, through the own clone of the workflow (spec 4.1, plan B8):
  * pull, write, commit, push on the branch of the operator's checkout; a refused push pulls again and retries, a conflict in
- * INDEX.md is settled by writing it again, one in a person file is a question to the operator. The checkout is fast-forwarded
+ * INDEX.md is settled by writing it again, one in a person file the agent settles (SETTLE_CONFLICT). The checkout is fast-forwarded
  * afterwards when it has no change of its own. files: { rel: text }. Returns lines for the output.
  */
 export function writeOperatorRepo(repoDir, files, message) {

@@ -303,7 +303,7 @@ export function checkKnowledgeFile(rel, content, policy, version = 1) {
  * B8): pull, write, commit, push on the target branch (topic/<topic>--obsah when it is protected), never in the checkout of a human or in a topic worktree. ops are
  * relative to the knowledge root (`<repo>/agentic/` in layout 1, the repo in layout 2 and 3): [{ path, content }] or
  * [{ path, remove: true }]. INDEX.md and the deploy ignore files of the repo go into the same commit; a conflict in
- * INDEX.md after a refused push is settled by writing it again, one in another file is a question to the operator. A
+ * INDEX.md after a refused push is settled by writing it again, one in another file the agent settles (SETTLE_CONFLICT). A
  * refused commit (the repo's pre-commit) or push leaves nothing behind.
  * rewrite(knowledgeDir): extra ops computed from the clone the write lands in (references save move rewrites), the same commit.
  */

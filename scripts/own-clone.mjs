@@ -2,11 +2,11 @@
 // and into the operator repo never in a checkout of a human nor in a topic worktree, but in a clone only the workflow uses
 // on this machine. A local lock of the clone puts the writes of the threads of one machine in a row; each write is
 // pull -> write -> commit -> push, a refused push pulls again and retries. On a conflict the generated index (INDEX.md)
-// is written again; a conflict in another file is never merged by code: it is a question to the operator.
+// is written again; a conflict in another file is never merged by code: the agent settles it (SETTLE_CONFLICT).
 // The brain itself is no such repo: its checkout is the clone of the workflow (O8), brainWrite keeps writing it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, gitRemoteStart, toPosix, dropStaleGitLocks } from './util.mjs';
+import { git, gitRetry, gitRemote, gitRemoteStart, toPosix, dropStaleGitLocks, SETTLE_CONFLICT } from './util.mjs';
 import { WORKTREES_DIR, mainCheckout } from './config.mjs';
 import { withLock } from './brain.mjs';
 
@@ -180,7 +180,7 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
           git(['rebase', '--abort'], { cwd: dir });
           drop();
           if (!unmerged.length) throw new Error(`${name}: pull after a refused push failed, nothing written: ${firstLine(rebase.stderr)}`);
-          throw new Error(`${name} (${branch}): ${other.join(', ')} changed on origin meanwhile as well; save does not merge another file (spec 4.1): ask the operator which version holds, then save again; nothing written`);
+          throw new Error(`${name} (${branch}): ${other.join(', ')} changed on origin meanwhile as well; save does not merge another file by lines (spec 4.1). Origin's version: git -C ${toPosix(repoDir)} show origin/${branch}:<file> after a fetch. ${SETTLE_CONFLICT}, then save the full right content again; nothing written`);
         }
         // The generated index is written again from the merged files, never merged by lines.
         if (index) index(dir);
@@ -283,7 +283,7 @@ function cloneMergeLocked(repoDir, dir, { branch, from, message, env, index, ind
       if (!unmerged.length || other.length || !index) {
         git(['merge', '--abort'], { cwd: dir });
         resetClone(dir, branch);
-        throw new Error(unmerged.length ? `${name}: merge of ${from} into ${branch} conflicts in ${(other.length ? other : unmerged).join(', ')}; nothing merged: merge origin/${branch} into ${from} in the topic worktree, settle the conflict there (a conflict in content, not code, is a question to the operator, spec 4.1), commit, then run done again` : `${name}: merge of ${from} into ${branch} failed, nothing merged: ${firstLine(merge.stderr || merge.stdout)}`);
+        throw new Error(unmerged.length ? `${name}: merge of ${from} into ${branch} conflicts in ${(other.length ? other : unmerged).join(', ')}; nothing merged: merge origin/${branch} into ${from} in the topic worktree, settle the conflict there (code and content alike: ${SETTLE_CONFLICT}), commit, then run done again` : `${name}: merge of ${from} into ${branch} failed, nothing merged: ${firstLine(merge.stderr || merge.stdout)}`);
       }
       index(dir);
       notes.push(`${unmerged.join(', ')}: conflict, generated again`);

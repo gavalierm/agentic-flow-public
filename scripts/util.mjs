@@ -6,6 +6,12 @@ import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * What an agent does with a conflict in content (operator 2026-12-09: "the agent settles it, why ask the operator how to
+ * settle a conflict"). One text for every place that reports one (brain sync, own clone, merge of a topic, outputs).
+ */
+export const SETTLE_CONFLICT = 'settle it yourself, with no question to the operator: read both versions, keep what is right, else the newer one (P-040)';
 /** Folder of the machine files of the workflow (projects root, pins, mail of the machine, timer and watch indexes). */
 export const machineConfigDir = (env = process.env) => path.join(env.HOME || os.homedir(), '.config', 'agentic-flow');
 /** Folder of machine files the workflow can make again (the browser driver of scripts/browser.mjs); not in git, not config. */

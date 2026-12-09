@@ -25,7 +25,7 @@
 // unless the message was the supervisor's instruction (plan O7: done within the mandate, spec 5.2).
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe } from '../scripts/util.mjs';
+import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
 import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv } from '../scripts/config.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
@@ -695,7 +695,7 @@ function writeOutputs(ctx, id, main, moves, leave = []) {
       if (fs.existsSync(abs)) {
         // A rerun (a merge failed before) finds its own output there: unchanged, nothing to write.
         if (Buffer.compare(fs.readFileSync(abs), Buffer.from(m.content)) === 0) return [];
-        throw new Error(`${main.name}/${m.to} exists already with other content; rename ${m.from} in the topic, or ask the operator which version holds (a conflict in content, spec 4.1)`);
+        throw new Error(`${main.name}/${m.to} exists already with other content (a conflict in content, spec 4.1): ${SETTLE_CONFLICT}; put the right content into ${m.from} in the topic, or rename it when both hold`);
       }
       return [{ path: m.to, content: m.content }];
     }), ...leave.map((rel) => ({ path: rel, remove: true }))],
