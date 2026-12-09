@@ -9,7 +9,7 @@
 //                                                       thread is set on the mail server, instance.json maintainer.thread)
 //   brain.mjs supervisor [--persona <name>|none] [--comms <project>/<topic>|@<persona>/main|none]   who the supervisor is
 //                                            (the sender of its mail) and its mail address (policy supervisor, plan O5)
-//   brain.mjs resolve <file> --keep local|remote   settle a disagreement on one file (this machine's version or origin's)
+//   brain.mjs resolve <file> --keep local|remote   settle a disagreement the sync could not settle by itself (P-040)
 //   brain.mjs freeze [on --until <version> --reason "<why>" [--allow <topic>,..] [--repos <repo>,..] | off | allow <topic>,..]
 //                                            freeze of the workflow and the mail during a rebuild (policy freeze, P-074,
 //                                            agent-alice/D-0092): no new code topic outside the allowed (reports are still taken in)
@@ -21,7 +21,7 @@ import { turnLifts } from '../scripts/bypass.mjs';
 import { maintainerOf, repoSlug } from '../scripts/report.mjs';
 import { supervisorOf, parseAddress } from '../scripts/comms.mjs';
 import { pinValue, knownBrains } from '../scripts/update.mjs';
-import { brainWrite, brainSync, unpushedCount, formatWriteResult, conflictText } from '../scripts/brain.mjs';
+import { brainWrite, brainSync, unpushedCount, formatWriteResult, conflictText, takeSyncTasks } from '../scripts/brain.mjs';
 import { dataPath, dataRel } from '../scripts/layout.mjs';
 import { freezeOf, freezeLine } from '../scripts/freeze.mjs';
 
@@ -55,7 +55,7 @@ try {
       resolutions[target.replace(/^\.\//, '')] = args.keep;
     }
     const res = brainSync(ctx.brainDir, { resolutions });
-    for (const n of res.notices || []) process.stdout.write(`${n}\n`);
+    for (const n of [...(res.notices || []), ...takeSyncTasks(ctx.brainDir)]) process.stdout.write(`${n}\n`);
     if (cmd === 'resolve') {
       if (res.conflict) { fs.mkdirSync(path.dirname(store), { recursive: true }); fs.writeFileSync(store, JSON.stringify(resolutions, null, 2) + '\n'); }
       else fs.rmSync(store, { force: true });

@@ -22,7 +22,7 @@ import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
-import { brainWrite } from '../scripts/brain.mjs';
+import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, foldDefault, foldShown as foldShownOf, FOLD_ON_LINE, FOLD_OFF_LINE, FOLD_SHOW_LINE } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 
@@ -594,7 +594,10 @@ export async function run(input) {
   // Nothing new: empty context (contextOutput leaves additionalContext out).
   // After a compaction: the operator messages its summary lost, outside the line limit (they are the operator's words).
   const kept = state ? keptLine(ctx, input) : null;
-  return contextOutput('UserPromptSubmit', limited.text + rulesBlock + (split.block ? `\n\n${split.block}` : '') + (kept ? `\n\n${kept}` : ''));
+  // What a sync of this machine settled by itself since the last prompt (a hook's sync has no output an agent sees):
+  // outside the line limit, each line is a task (scripts/brain.mjs keepWhole).
+  const settle = ctx.brainDir ? takeSyncTasks(ctx.brainDir).join('\n') : '';
+  return contextOutput('UserPromptSubmit', limited.text + rulesBlock + (split.block ? `\n\n${split.block}` : '') + (kept ? `\n\n${kept}` : '') + (settle ? `\n\n${settle}` : ''));
 }
 
 if (isMain(import.meta.url)) {

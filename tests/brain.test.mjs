@@ -53,31 +53,45 @@ test('record with a diacritic key or a file in local/ is refused', () => {
   } finally { fx.cleanup(); }
 });
 
-test('same file changed on both sides is a disagreement: not merged, reported with the exact resolve command; resolve --keep local settles it and pushes', () => {
+// Operator 2026-12-09: a file changed on two machines stopped the sync and the start of every session of the machine
+// until the operator chose a side. The sync settles it and the agent gets the task.
+test('same file changed on two machines: never mixed by lines, the newer version is kept whole, both are in the pushed history and the agent gets the task', () => {
   const fx = setup({ second: true });
   try {
-    assert.equal(fx.run('brain.mjs', ['write', 'memory/service-x.md', '--message', 'a', '--content', memoryRecord('service-x', 'from A')]).status, 0);
-    const r = fx.runB('brain.mjs', ['write', 'memory/service-x.md', '--message', 'b', '--content', memoryRecord('service-x', 'from B')]);
+    const record = (line) => memoryRecord('service-x', `first\nsecond\nthird\n${line}`);
+    const write = (run, text, env = {}) => run('brain.mjs', ['write', 'memory/service-x.md', '--message', 'x', '--content', text], { env });
+    const at = (date, env = {}) => ({ ...env, GIT_COMMITTER_DATE: date });
+    assert.equal(write(fx.run, record('base'), at('2026-01-01T00:00:00Z')).status, 0);
+    fx.git(fx.brainB, 'pull', '-q', '--rebase', 'origin', 'main');
+    // Machine A changes the last line. Machine B changed the first line before that and had not pushed.
+    assert.equal(write(fx.run, record('last of A'), at('2026-03-01T00:00:00Z')).status, 0);
+    const ofA = fx.git(fx.origin, 'rev-parse', 'main:memory/service-x.md');
+    let r = write(fx.runB, record('base').replace('first', 'first of B'), at('2026-02-01T00:00:00Z', fx.envB));
     assert.equal(r.status, 0, r.out);
-    assert.match(r.stdout, /conflict: memory\/service-x\.md/);
-    assert.match(r.stdout, /unpushed: 1/);
-    assert.match(fx.git(fx.origin, 'show', 'main:memory/service-x.md'), /from A/);
-    assert.match(r.stdout, /settle each file: node \S+\/bin\/brain\.mjs resolve memory\/service-x\.md --keep local\|remote/);
-    // Several operators on one brain (operator 2026-12-09): a machine that cannot take origin in gives no number to a
-    // decision. Numbered from its old state, it gave the ID of a decision another machine had saved meanwhile.
-    const dec = (run, title) => run('save.mjs', ['decision', title, '--what', 'x', '--reason', 'y', '--origin', 'agent', '--relates-to', 'service-x']);
-    assert.equal(dec(fx.run, 'Of machine A').status, 0);
-    const d = dec(fx.runB, 'Of machine B');
+    assert.doesNotMatch(r.stdout, /conflict|unpushed/);
+    assert.equal(fx.git(fx.origin, 'rev-parse', 'main:memory/service-x.md'), ofA, "origin's newer version, not the two changes mixed by lines");
+    const ofB = fx.git(fx.origin, 'rev-parse', 'main~1:memory/service-x.md');
+    assert.match(fx.git(fx.origin, 'cat-file', '-p', ofB), /first of B\nsecond\nthird\nbase/, 'the version of machine B, whole, is in the history of origin');
+    assert.equal(fx.git(fx.brainB, 'status', '--porcelain'), '', 'the clone is clean');
+    r = fx.runB('brain.mjs', ['sync']);
+    assert.match(r.stdout, new RegExp(`^brain: memory/service-x\\.md was changed on two machines \\(this machine 2026-02-01 00:00 UTC, origin 2026-03-01 00:00 UTC\\)\\. The newer version, origin's, is kept whole and the work goes on\\. Settle it yourself, with no question to the operator: read the other version \\(git -C \\S+ cat-file -p ${ofB}\\)`, 'm'));
+    // The newer one is of this machine: it stays. The sync of a hook has no output, so the next prompt carries the task.
+    assert.equal(write(fx.run, record('newer of A'), at('2026-04-01T00:00:00Z')).status, 0);
+    const older = fx.git(fx.origin, 'rev-parse', 'main:memory/service-x.md');
+    r = write(fx.runB, record('newest of B'), at('2026-05-01T00:00:00Z', fx.envB));
+    assert.equal(r.status, 0, r.out);
+    assert.doesNotMatch(r.stdout, /conflict|unpushed/);
+    assert.match(fx.git(fx.origin, 'show', 'main:memory/service-x.md'), /^first\nsecond\nthird\nnewest of B/m);
+    const prompt = () => fx.hook('user-prompt-submit.mjs', { prompt: 'x' }, { cwd: fx.projectB, env: fx.envB }).context || '';
+    assert.match(prompt(), new RegExp(`brain: memory/service-x\\.md was changed on two machines .*The newer version, this machine's, is kept whole .*cat-file -p ${older}\\)`));
+    assert.doesNotMatch(prompt(), /changed on two machines/, 'shown once');
+    // A machine that cannot take origin in gives no number to a decision: numbered from its old state, it gave the ID of a
+    // decision another machine had saved meanwhile (reproduced 2026-12-09).
+    fs.renameSync(fx.origin, `${fx.origin}.off`);
+    const d = fx.runB('save.mjs', ['decision', 'Of machine B', '--what', 'x', '--reason', 'y', '--origin', 'agent', '--relates-to', 'service-x']);
     assert.equal(d.status, 1, d.out);
-    assert.match(d.stderr, /decision not saved: the brain could not be brought to the state of origin \(conflict: memory\/service-x\.md/);
-    const s = fx.runB('brain.mjs', ['resolve', 'memory/service-x.md', '--keep', 'local']);
-    assert.equal(s.status, 0, s.out);
-    assert.match(s.stdout, /this machine's version kept/);
-    assert.match(s.stdout, /^pushed; unpushed: 0/m);
-    assert.match(fx.git(fx.origin, 'show', 'main:memory/service-x.md'), /from B/);
-    const again = dec(fx.runB, 'Of machine B');
-    assert.equal(again.status, 0, again.out);
-    assert.match(again.stdout, /decision D-0002/);
+    assert.match(d.stderr, /decision not saved: the brain could not be brought to the state of origin \(fetch failed/);
+    assert.equal(fx.git(fx.brainB, 'ls-files', 'decisions/d-*'), '');
   } finally { fx.cleanup(); }
 });
 

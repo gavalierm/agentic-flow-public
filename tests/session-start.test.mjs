@@ -92,7 +92,7 @@ test('missing brain: one notice line proposing brain-init, nothing created', () 
 });
 
 // Several PCs on one brain (alice/main 2026-11-05): session start pulls what another machine pushed.
-test('session start fast-forwards the brain to origin; a clone with own changes is reported, not touched', () => {
+test('session start fast-forwards the brain to origin; a change the update does not touch stays, one it touches is set aside with a task for the agent', () => {
   const fx = setup({ second: true });
   try {
     assert.equal(fx.runB('save.mjs', ['memory', 'tool', 'from-b', '--content', 'pushed by machine B']).status, 0);
@@ -112,17 +112,20 @@ test('session start fast-forwards the brain to origin; a clone with own changes 
     assert.match(r.context, /brain: updated from origin \(1 commit\(s\)/);
     assert.notEqual(fx.git(fx.brain, 'rev-parse', 'HEAD'), head);
     assert.match(fx.read('.gitattributes'), /# local edit/, 'the local change stays');
-    // The update changes the file changed here: nothing moves, the change stays, the boot names the file.
+    // The update changes the file changed here (operator 2026-12-09: it refused every session of the machine): the hand
+    // edit is set aside, origin's version comes in, the session starts and the agent gets the task with the edit.
     assert.equal(fx.runB('save.mjs', ['memory', 'tool', 'second', '--content', 'changed by machine B']).status, 0);
     const rel = fx.git(fx.brain, 'ls-files').split('\n').find((f) => /second/.test(f));
     fs.appendFileSync(path.join(fx.brain, rel), 'local line\n');
-    const kept = fx.git(fx.brain, 'rev-parse', 'HEAD');
     r = fx.hook('session-start.mjs', { source: 'startup' });
-    // Operator 2026-12-07 (report-4777e411): a brain that stays behind stops the session start, no boot with old rules.
-    assert.match(r.context, /STOP, work refused: the brain .* is 1 commit\(s\) behind origin and was not updated \(uncommitted changes in files the update also changes: [^)]*second/);
-    assert.doesNotMatch(r.context, /## Pravidlá|from-b/, 'no boot of the old state');
-    assert.equal(fx.git(fx.brain, 'rev-parse', 'HEAD'), kept);
-    assert.match(fx.read(rel), /local line/);
+    assert.doesNotMatch(r.context, /STOP, work refused/);
+    assert.match(r.context, /brain: updated from origin \(1 commit\(s\)/);
+    const task = /brain: \S*second\S* held an uncommitted hand edit and origin changed the same file\(s\)\. Origin's version is in place and the edit is set aside \(git -C \S+ stash show -p ([0-9a-f]{12})\)\. Settle it yourself, with no question to the operator/.exec(r.context);
+    assert.ok(task, r.context);
+    assert.equal(fx.git(fx.brain, 'rev-parse', 'HEAD'), fx.git(fx.origin, 'rev-parse', 'main'));
+    assert.match(fx.read(rel), /changed by machine B/);
+    assert.equal(fx.git(fx.brain, 'status', '--porcelain').trim(), 'M .gitattributes', 'only the change the update does not touch is left');
+    assert.match(fx.git(fx.brain, 'stash', 'show', '-p', task[1]), /\+local line/);
   } finally { fx.cleanup(); }
 });
 

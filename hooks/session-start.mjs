@@ -10,7 +10,7 @@ import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { handleT3Session } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
-import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch } from '../scripts/brain.mjs';
+import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch, takeSyncTasks } from '../scripts/brain.mjs';
 import { startResultsRefresh } from '../scripts/target.mjs';
 import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote } from '../scripts/update.mjs';
 import { PLUGIN_ROOT, git } from '../scripts/util.mjs';
@@ -57,7 +57,8 @@ export async function run(input) {
   const pin = pinWorkflow(stale ? { ...ctx, policy: { ...ctx.policy, workflow_version: originPin(ctx) } } : ctx);
   const refusal = stale || layoutGuard(ctx);
   if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.${pin ? `\n${pin}` : ''}`);
-  const notes = [brainPullNote(pull), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
+  // What the sync settled by itself and this agent checks (a file changed on two machines, a hand edit set aside).
+  const notes = [brainPullNote(pull), ...(ctx.brainDir ? takeSyncTasks(ctx.brainDir) : []), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });

@@ -45,6 +45,30 @@ let lockDepth = 0;
 const journalPath = (brainDir) => path.join(brainDir, '.git', 'workflow-write.journal');
 const cleanupPath = (brainDir) => path.join(brainDir, '.git', 'workflow-write.cleanup');
 const syncNotePath = (brainDir) => path.join(brainDir, '.git', 'workflow-sync.note');
+const syncTasksPath = (brainDir) => path.join(brainDir, '.git', 'workflow-sync.tasks');
+
+/**
+ * What a sync settled by itself and the agent has to check (keepWhole, setAside): one line per task, kept in the clone
+ * until an agent of this machine reads it. A sync runs in hooks whose output no agent sees (Stop, the pull of the session
+ * start), so the result of the sync does not carry these lines.
+ */
+function leaveSyncTasks(brainDir, lines) {
+  if (!lines.length) return;
+  try { fs.appendFileSync(syncTasksPath(brainDir), lines.map((l) => `${l}\n`).join('')); } catch { /* a read-only clone had no sync either */ }
+}
+
+/** The tasks of leaveSyncTasks, taken once: the caller shows them to the agent (session start, prompt, brain.mjs sync). */
+export function takeSyncTasks(brainDir) {
+  const file = syncTasksPath(brainDir);
+  if (!fs.existsSync(file)) return [];
+  const taken = `${file}.${process.pid}`;
+  try {
+    fs.renameSync(file, taken);
+    const lines = fs.readFileSync(taken, 'utf8').split('\n').filter(Boolean);
+    fs.rmSync(taken, { force: true });
+    return [...new Set(lines)];
+  } catch { return []; }
+}
 // The last fetch or push of this process that passed, per brain. A sync of a write path (`recent`) that has nothing to push
 // takes origin as read for SYNC_RECENT_MS: one save verifies the held locks, syncs before the write and after it, and the
 // Stop hook writes several handovers in one run. Only inside one process, as ctx.presynced: a mark on the disk let the old
@@ -277,17 +301,32 @@ const parseJson = (text) => { try { return JSON.parse(text || '{}'); } catch { r
 /**
  * One conflicted file during the rebase onto origin. In a rebase stage 2 is origin's side, stage 3 this machine's commit.
  * holder.json: origin wins (a claim pushed first stands), the new holder is reported. handover.md: both versions are
- * kept, origin's first, with a notice for the holder. A file in `resolutions` takes the chosen side. Else null.
+ * kept, origin's first, with a notice for the holder. A file in `resolutions` takes the chosen side. Any other file takes
+ * this machine's version and is added to `whole` (keepWhole decides it after the rebase). null: not settled.
  */
-function resolveConflict(brainDir, file, how) {
+function resolveConflict(brainDir, file, how, whole = null) {
+  const note = resolveByRule(brainDir, file, how);
+  if (note !== null) return note;
+  // No rule of its own: this machine's version goes through the rebase (a later commit of this machine applies on it);
+  // keepWhole then keeps the newer of the two versions.
+  if (!whole || !takeStage(brainDir, file, 3)) return null;
+  whole.add(file);
+  return '';
+}
+
+/**
+ * One side of a conflicted file as git holds it, byte for byte (a result of a topic may be an image; a text read back as a
+ * string lost its last bytes and changed a binary file). Stage 2 is origin's side, stage 3 this machine's commit.
+ */
+function takeStage(brainDir, file, n) {
+  if (!git(['cat-file', '-e', `:${n}:${file}`], { cwd: brainDir }).ok) return git(['rm', '--quiet', '--', file], { cwd: brainDir }).ok;
+  return git(['checkout', n === 2 ? '--ours' : '--theirs', '--', file], { cwd: brainDir }).ok && git(['add', '--', file], { cwd: brainDir }).ok;
+}
+
+function resolveByRule(brainDir, file, how) {
   const stage = (n) => git(['show', `:${n}:${file}`], { cwd: brainDir });
   const has = (n) => git(['cat-file', '-e', `:${n}:${file}`], { cwd: brainDir }).ok;
-  // The side as git holds it, byte for byte (a result of a topic may be an image; a text read back as a string lost its
-  // last bytes and changed a binary file).
-  const take = (n) => {
-    if (!has(n)) return git(['rm', '--quiet', '--', file], { cwd: brainDir }).ok;
-    return git(['checkout', n === 2 ? '--ours' : '--theirs', '--', file], { cwd: brainDir }).ok && git(['add', '--', file], { cwd: brainDir }).ok;
-  };
+  const take = (n) => takeStage(brainDir, file, n);
   let m;
   const P = patternsOf(brainDir);
   if (how === 'remote' || how === 'local') {
@@ -347,6 +386,57 @@ function removedOnOneSide(brainDir, file, P, a, b) {
   return on(a) !== on(b);
 }
 
+const blobOf = (brainDir, rev, file) => { const r = git(['rev-parse', '--verify', '--quiet', `${rev}:${file}`], { cwd: brainDir }); return r.ok ? r.stdout : null; };
+const changedAt = (brainDir, range, file) => Number(git(['log', '-1', '--format=%ct', range, '--', file], { cwd: brainDir }).stdout) || 0;
+const stampOf = (s) => (s ? `${new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'time unknown');
+
+/**
+ * Files changed on two machines, after the rebase (operator 2026-12-09: such a file stopped the sync and the start of
+ * every session of the machine until the operator chose a side; the work must not stop and the agent settles it). The
+ * two versions are never mixed by lines (P-040): the version changed later is kept whole. Both are in the history that
+ * is pushed (this machine's first, then origin's when that is the newer one), so the agent that gets the task reads the
+ * other one by its blob on any machine. Returns the tasks, or null when a commit failed.
+ */
+function keepWhole(brainDir, files, { base, local, remote, env }) {
+  const put = (rev, list, message) => {
+    const off = list.filter((f) => blobOf(brainDir, 'HEAD', f) !== blobOf(brainDir, rev, f));
+    if (!off.length) return true;
+    // Past the pre-commit check: each version passed it on the machine that wrote it (the removal of a decision needs the
+    // name of its writer there). A step that fails leaves the files as the commit before holds them.
+    const done = off.every((f) => (blobOf(brainDir, rev, f) ? git(['checkout', rev, '--', f], { cwd: brainDir, env }).ok : git(['rm', '--quiet', '--', f], { cwd: brainDir, env }).ok))
+      && gitRetry(['commit', '--quiet', '--no-verify', '-m', `${BRAIN_COMMIT_TAG} ${message}`, '--', ...off], { cwd: brainDir, env }).ok;
+    if (!done) { git(['reset', '--quiet', '--', ...off], { cwd: brainDir, env }); git(['checkout', 'HEAD', '--', ...off], { cwd: brainDir, env }); }
+    return done;
+  };
+  const names = (list) => `${list.slice(0, 3).join(', ')}${list.length > 3 ? ', …' : ''}`;
+  const sides = files.map((file) => {
+    const times = { local: changedAt(brainDir, `${base}..${local}`, file), remote: changedAt(brainDir, `${base}..${remote}`, file) };
+    // The same second: origin's version (it was pushed first).
+    return { file, times, origin: times.remote >= times.local };
+  });
+  if (!put(local, files, `sync: ${names(files)} changed on two machines, the version of this machine (${machineName()}) whole`)) return null;
+  const origins = sides.filter((s) => s.origin).map((s) => s.file);
+  if (!put(remote, origins, `sync: ${names(origins)} changed on two machines, the newer version of origin kept`)) return null;
+  return sides.map(({ file, times, origin }) => {
+    const other = blobOf(brainDir, origin ? local : remote, file);
+    const read = other ? `read the other version (git -C ${toPosix(brainDir)} cat-file -p ${other})` : `the other side removed the file${blobOf(brainDir, 'HEAD', file) ? '' : ' and that is kept'}`;
+    return `brain: ${file} was changed on two machines (this machine ${stampOf(times.local)}, origin ${stampOf(times.remote)}). The newer version, ${origin ? "origin's" : "this machine's"}, is kept whole and the work goes on. Settle it yourself, with no question to the operator: ${read}, decide what is right, and when the kept file lacks something that holds, save the full right content with the script that owns the file (workflow:save, brain.mjs write) (P-040)`;
+  });
+}
+
+/**
+ * An uncommitted hand edit in a file the update from origin changes, at the session start: set aside into the stash of
+ * the clone, so origin's version comes in and the session starts (it refused every session of the machine). The edit is
+ * not committed here: it did not pass the checks of a workflow write. Returns the task for the agent, or null.
+ */
+function setAside(brainDir, files) {
+  const before = git(['rev-parse', '--verify', '--quiet', 'refs/stash'], { cwd: brainDir }).stdout;
+  if (!git(['stash', 'push', '--quiet', '-m', 'workflow sync: hand edit set aside', '--', ...files], { cwd: brainDir, env: brainScriptEnv() }).ok) return null;
+  const sha = git(['rev-parse', '--verify', '--quiet', 'refs/stash'], { cwd: brainDir }).stdout;
+  if (!sha || sha === before) return null;
+  return `brain: ${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''} held an uncommitted hand edit and origin changed the same file(s). Origin's version is in place and the edit is set aside (git -C ${toPosix(brainDir)} stash show -p ${sha.slice(0, 12)}). Settle it yourself, with no question to the operator: save what still holds with the script that owns the file (workflow:save, brain.mjs write) (P-040)`;
+}
+
 /**
  * Fetch, detect disagreement, rebase, push (P-040 items 2-4).
  * Returns { pushed, unpushed, conflict: string[] | null, error: string | null, remoteAhead, notices: string[] }.
@@ -400,7 +490,7 @@ function finishTopicRemovals(brainDir, dirty) {
   return notices;
 }
 
-function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } = {}) {
+function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, aside = false } = {}) {
   const branch = currentBranch(brainDir);
   const result = { pushed: false, unpushed: 0, conflict: null, error: null, remoteAhead: false, notices: [] };
   // Notices of this function's own repairs: they stay when a later step of the sync clears the others.
@@ -447,14 +537,12 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
         // with a chosen side are settled in the rebase.
         const P = patternsOf(brainDir);
         const settled = (f) => isException(f, P) || P.handoverFile.test(f) || P.topicFile.test(f) || resolutions[f] || (f === INDEX_FILE && hasDataIndex(brainDir)) || removedOnOneSide(brainDir, f, P, 'HEAD', remoteHead);
-        const both = localChanged.filter((f) => remoteChanged.includes(f) && !settled(f) && !git(['diff', '--quiet', 'HEAD', remoteHead, '--', f], { cwd: brainDir }).ok);
-        if (both.length) {
-          result.conflict = both;
-          result.unpushed = unpushedCount(brainDir);
-          return done();
-        }
+        // A file with no rule of its own: the newer version is kept whole after the rebase (keepWhole).
+        const whole = new Set(localChanged.filter((f) => remoteChanged.includes(f) && !settled(f) && !git(['diff', '--quiet', 'HEAD', remoteHead, '--', f], { cwd: brainDir }).ok));
+        const localHead = git(['rev-parse', 'HEAD'], { cwd: brainDir }).stdout;
+        const tasks = [];
         // Uncommitted changes make the rebase refuse; that is not a disagreement with origin (it read as "disagreement: ").
-        const dirty = git(['diff', '--name-only', 'HEAD'], { cwd: brainDir }).stdout.split('\n').filter(Boolean);
+        let dirty = git(['diff', '--name-only', 'HEAD'], { cwd: brainDir }).stdout.split('\n').filter(Boolean);
         if (dirty.length) {
           // The removal of a closed topic is finished; the checks above run again on the new commit.
           const removals = finishTopicRemovals(brainDir, dirty);
@@ -463,7 +551,11 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
           // removed by hand) stays as it is, set aside for the rebase (--autostash): it blocked the sync and the start of
           // every session of the machine, and no thread but its maker could settle it (report-dd808277, 2026-12-08).
           const touched = dirty.filter((f) => remoteChanged.includes(f) || localChanged.includes(f));
-          if (touched.length) {
+          // At the session start it is set aside (setAside). In a turn it stays: a result the holder writes now is
+          // committed by the end of its turn, and the next sync takes it as a commit.
+          const set = aside && touched.length ? setAside(brainDir, touched) : null;
+          if (set) { leaveSyncTasks(brainDir, [set]); dirty = dirty.filter((f) => !touched.includes(f)); }
+          else if (touched.length) {
             result.error = `uncommitted changes in brain block the update from origin: ${touched.slice(0, 3).join(', ')}${touched.length > 3 ? ', …' : ''}; a hand edit, not a workflow write (an interrupted one is rolled back by itself): save it through the workflow (brain.mjs write) or the operator restores it (git -C <brain> checkout HEAD -- <file>) (P-040)`;
             result.unpushed = unpushedCount(brainDir);
             return done();
@@ -475,7 +567,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
           // INDEX.md last: it is generated from the other files of the commit once they are resolved.
           const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: brainDir }).stdout.split('\n').filter(Boolean)
             .sort((a, b) => (a === INDEX_FILE) - (b === INDEX_FILE));
-          const notes = unmerged.map((f) => resolveConflict(brainDir, f, resolutions[f]));
+          const notes = unmerged.map((f) => resolveConflict(brainDir, f, resolutions[f], whole));
           if (!unmerged.length || notes.some((n) => n === null)) {
             git(['rebase', '--abort'], { cwd: brainDir });
             const open = unmerged.filter((_, i) => notes[i] === null);
@@ -498,6 +590,13 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false } 
           result.unpushed = unpushedCount(brainDir);
           return done();
         }
+        if (whole.size) {
+          const kept = keepWhole(brainDir, [...whole], { base, local: localHead, remote: remoteHead, env });
+          // Not kept whole (a commit failed): the files hold this machine's version and are named, as before.
+          if (kept) tasks.push(...kept);
+          else result.notices.push(conflictText([...whole]));
+        }
+        leaveSyncTasks(brainDir, tasks);
         // The changes set aside are back in the files; one git could not put back (a file written meanwhile) is in the stash.
         if (dirty.length) {
           const back = new Set(git(['diff', '--name-only', 'HEAD'], { cwd: brainDir }).stdout.split('\n'));
@@ -564,7 +663,7 @@ export function brainPull(brainDir) {
     // session does not start behind origin.
     if (unpushed > 0) {
       // The sync sets aside an uncommitted change in a file the update does not touch, and names one it does.
-      const sync = brainSyncUnlocked(brainDir);
+      const sync = brainSyncUnlocked(brainDir, { aside: true });
       if (sync.pushed) { result.pulled = result.behind; result.behind = 0; return result; }
       // A sync that rebased and only could not push left the clone with all of origin: it is not behind.
       const left = git(['rev-list', '--count', `HEAD..origin/${branch}`], { cwd: brainDir });
@@ -575,11 +674,14 @@ export function brainPull(brainDir) {
     // The note says what a killed fast-forward left (undoHalfForward).
     const note = syncNotePath(brainDir);
     try { fs.writeFileSync(note, JSON.stringify({ ...stamp(), forward: { from: git(['rev-parse', 'HEAD'], { cwd: brainDir }).stdout, to: git(['rev-parse', `origin/${branch}`], { cwd: brainDir }).stdout } })); } catch { /* a read-only repo: no fast-forward either */ }
+    const incoming = new Set(dirty.length ? git(['diff', '--name-only', 'HEAD', `origin/${branch}`], { cwd: brainDir }).stdout.split('\n') : []);
+    let overlap = dirty.filter((rel) => incoming.has(rel));
+    // A hand edit in a file the update changes is set aside; the fast-forward then passes.
+    const set = overlap.length ? setAside(brainDir, overlap) : null;
+    if (set) { leaveSyncTasks(brainDir, [set]); overlap = []; }
     const ff = git(['merge', '--ff-only', '--quiet', `origin/${branch}`], { cwd: brainDir, env: brainScriptEnv() });
     fs.rmSync(note, { force: true });
     if (!ff.ok) {
-      const incoming = new Set(git(['diff', '--name-only', 'HEAD', `origin/${branch}`], { cwd: brainDir }).stdout.split('\n'));
-      const overlap = dirty.filter((rel) => incoming.has(rel));
       if (overlap.length) result.reason = `uncommitted changes in files the update also changes: ${overlap.slice(0, 3).join(', ')}${overlap.length > 3 ? ', …' : ''}`;
       else result.error = `fast-forward failed: ${firstLine(ff.stderr)}${gitLockHint(ff.stderr)}`;
       return result;
@@ -606,7 +708,7 @@ export function brainPullNote(res) {
  */
 export function brainPullRefusal(res, brainDir) {
   if (!res?.behind) return null;
-  return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (a change that is not yours, or a conflict in content, is a question to the operator), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
+  return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (settle a conflict in content yourself: the right version, else the newer one), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
 }
 
 function withDiagnosis(msg, stderr) {
@@ -902,7 +1004,7 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
 
 /** Disagreement report with the exact command per file (P-040). */
 export function conflictText(files) {
-  return `conflict: ${files.join(', ')} (changed on both sides; not merged, P-040); settle each file: ${files.map(resolveCommand).join('; ')}`;
+  return `conflict: ${files.join(', ')} (changed on both sides; not merged, P-040); settle each file yourself, with no question to the operator (the right version, else the newer one): ${files.map(resolveCommand).join('; ')}`;
 }
 
 export function formatWriteResult(res, paths) {
