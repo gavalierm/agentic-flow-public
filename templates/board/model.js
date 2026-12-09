@@ -1,7 +1,7 @@
 // Brain board, the model of the page: what the views read, computed once from the state of the server, the threads of
 // T3 and the clock. A topic gets one lane, the answer to "who moves next":
 //   you   the operator of this machine: the turn ended with a question, or the handover holds a question, a task or a
-//         stuck step;
+//         stuck step, and the operator did not settle the thread in T3;
 //   away  the operator of another machine: the same, but the thread of the topic is in the T3 of that machine. A brain
 //         is shared by the machines of several operators, so such a topic does not wait for the reader of this board
 //         (operator 2026-12-08: "the centre can mislead, it may wait for a thread on Štepán's machine");
@@ -43,15 +43,19 @@ function buildModel(data, threads, now, colors) {
   const topics = data.topics.map((t) => {
     const thread = t.holder ? th[t.holder.thread] || null : null;
     const running = !!thread && thread.status === 'running' && !thread.archived;
-    const needs = t.questions.length + t.tasks.length + t.stuck.length;
+    // The operator settled the holder thread in T3 (operator 2026-12-09: "the board shows a thread I settled among the
+    // tasks"): the settle is the operator's word that the topic waits for nothing of them, also with questions left in
+    // its handover (auto-close.mjs closes such a topic). A new turn takes the settle away in T3.
+    const settled = !running && thread?.settled === true;
+    const needs = settled ? 0 : t.questions.length + t.tasks.length + t.stuck.length;
     const alarm = ms(t.alarmAt);
     const missed = t.state === 'čakám' && !Number.isNaN(alarm) && alarm < now - MISSED_MS;
     const away = !!t.holder && !!t.holder.machine && !!data.machine && t.holder.machine !== data.machine;
     let lane = 'idle';
     if (running) lane = 'run';
-    else if (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed) lane = away ? 'away' : 'you';
-    else if (t.state === 'čakám') lane = 'wait';
-    return { ...t, thread, running, needs, missed, away, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
+    else if (!settled && (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed)) lane = away ? 'away' : 'you';
+    else if (t.state === 'čakám' && !(settled && missed)) lane = 'wait';
+    return { ...t, thread, running, settled, needs, missed, away, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
   });
   const byKey = new Map(topics.map((t) => [t.key, t]));
   // The domain of a T3 project: the one whose topics its threads hold.
