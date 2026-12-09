@@ -51,7 +51,7 @@ import { replyEndLine } from '../scripts/topic-turn.mjs';
 import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
-import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText } from '../scripts/brain.mjs';
+import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText, conflictText } from '../scripts/brain.mjs';
 import { parseFrontmatter, serializeFrontmatter, asList } from '../scripts/frontmatter.mjs';
 import { makeKey, normalizeKey, hasDiacritics, isValidId, KEY_TYPES } from '../scripts/keys.mjs';
 import { find, findSimilar } from '../scripts/find.mjs';
@@ -553,6 +553,15 @@ function replaceable(parsed, oldId, origin) {
 const markedReplaced = (d) => /^superseded-by /.test(String(d.status || ''));
 /** Decisions of the brain a write that replaces `ids` deletes: those and every one only marked as replaced. */
 const replacedInBrain = (ctx, ids) => readDecisions(ctx.brainDir).filter((d) => ids.includes(d.id || d.key) || markedReplaced(d));
+/** Another decision of the folder `dir` carries the number of the decision file `rel` (the name of a decision starts d-NNNN-). */
+function numberTaken(dir, rel) {
+  const own = path.posix.basename(toPosixPath(rel));
+  const number = /^d-(\d+)/i.exec(own)?.[1];
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch { return false; }
+  return !!number && files.some((f) => f !== own && Number(/^d-(\d+)/i.exec(f)?.[1]) === Number(number));
+}
+
 /** brainWrite options of a commit that deletes the decisions `gone` (the brain hook lets only named files go). */
 const replacedWrite = (gone) => (gone.length ? { env: { [DECISION_REMOVED_ENV]: gone.map((d) => d.path).join(',') } } : {});
 const goneIds = (gone) => gone.map((d) => d.id || d.key);
@@ -634,21 +643,34 @@ function saveDecision(ctx) {
   const slug = normalizeKey(title).slice(0, 40);
   // The ID is assigned under the brain lock after a sync: two threads saving at once both got D-0033 when the ID was taken
   // before the lock (report-392ea415, 2026-11-13).
-  let id; let rel;
+  // Several machines and operators on one brain (operator 2026-12-09): the number is free only by the state of origin. A
+  // machine that could not take origin in (no connection, a conflict that waits for the operator) numbered from its old
+  // state, and both decisions landed on origin under one ID (reproduced 2026-12-09). Such a save is refused; a number a
+  // second machine took between this sync and this push is given up before anybody reads it (renumber below).
+  let id; let rel; let refused = null;
   const res = withBrainLock(ctx.brainDir, () => {
-    if (hasRemote(ctx.brainDir)) brainSync(ctx.brainDir);
-    id = nextDecisionId(ctx.brainDir);
-    rel = dataRel(ctx.brainDir, 'decisions', `${id.toLowerCase()}-${slug}.md`);
-    // Read again after the sync; checked above, before the lock (no fail() here: process.exit skips the release of the lock).
+    const first = hasRemote(ctx.brainDir) ? brainSync(ctx.brainDir) : null;
+    // No fail() here: process.exit skips the release of the lock.
+    if (first && !first.pushed) { refused = first.conflict ? conflictText(first.conflict) : first.error; return null; }
+    // Read again after the sync; checked above, before the lock.
     const gone = replacedInBrain(ctx, supers);
-    const ops = gone.map((old) => ({ path: old.path, remove: true }));
     // The topic this thread works on (frontmatter `topic`): the decision names the topic it was made in.
     const topic = heldTopics(ctx.brainDir, ctx.thread).find((t) => t.kind !== 'main')?.id;
-    const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: supers.length > 1 ? supers : supers[0], ...(topic ? { topic } : {}), created: today() };
-    const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
-    ops.push({ path: rel, content: serializeFrontmatter(data, body) });
-    return brainWrite(ctx, { ops, message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
+    const record = () => {
+      id = nextDecisionId(ctx.brainDir);
+      rel = dataRel(ctx.brainDir, 'decisions', `${id.toLowerCase()}-${slug}.md`);
+      const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: supers.length > 1 ? supers : supers[0], ...(topic ? { topic } : {}), created: today() };
+      const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
+      return { path: rel, content: serializeFrontmatter(data, body) };
+    };
+    let write = brainWrite(ctx, { ops: [...gone.map((old) => ({ path: old.path, remove: true })), record()], message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
+    for (let turn = 0; turn < 3 && numberTaken(dataPath(ctx.brainDir, 'decisions'), rel); turn++) {
+      const was = { id, path: rel };
+      write = brainWrite(ctx, { ops: [{ path: was.path, remove: true }, record()], message: `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)`, ...replacedWrite([was]) });
+    }
+    return write;
   });
+  if (refused) fail(`decision not saved: the brain could not be brought to the state of origin (${refused}), and the number of a decision is free only by that state (two machines would give one ID to two decisions). Settle the brain (node ${toPosixPath(ctx.pluginRoot)}/bin/brain.mjs sync), then save the decision again`);
   finish(ctx, res, [rel]);
   out(`decision ${id}: reference it in the commit message of the change it drives (P-008)`);
   // Report 2026-11-17: a decision of one topic set the output of a skill another topic edited, and never reached it.
@@ -674,15 +696,27 @@ function saveRepoDecision(ctx, repo, title, relates, meta) {
 }
 
 function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
-  const id = nextRepoDecisionId(ctx.domain, repo);
   const slug = normalizeKey(title).slice(0, 40);
-  const rel = dataRel(recordRoot(ctx, repo), 'decisions', `${id.toLowerCase()}-${slug}.md`);
-  const ops = [];
-  if (old) ops.push({ path: knowledgeRel(ctx, old.path), remove: true });
-  const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: args.supersedes ? String(args.supersedes).replace(new RegExp(`^${repo}/`), '') : undefined, created: today() };
-  const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
-  ops.push({ path: rel, content: serializeFrontmatter(data, body) });
-  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save decision ${id} ${slug}${replacedSuffix(old ? [decisionKey(repo, args.supersedes)] : [])}` })));
+  let id; let rel;
+  // The number is taken inside the write, from the own clone as origin has it now (repoWrite calls `ops` after its
+  // fetch): taken before, from the state of the last write of this machine, it was the number a second machine had given
+  // meanwhile (operator 2026-12-09, several operators on one repo).
+  const record = () => {
+    id = nextRepoDecisionId(ctx.domain, repo);
+    rel = dataRel(recordRoot(ctx, repo), 'decisions', `${id.toLowerCase()}-${slug}.md`);
+    const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: args.supersedes ? String(args.supersedes).replace(new RegExp(`^${repo}/`), '') : undefined, created: today() };
+    const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
+    return { path: rel, content: serializeFrontmatter(data, body) };
+  };
+  const message = () => `save decision ${id} ${slug}${replacedSuffix(old ? [decisionKey(repo, args.supersedes)] : [])}`;
+  let write = repoWrite(ctx, repo, { ops: () => [...(old ? [{ path: knowledgeRel(ctx, old.path), remove: true }] : []), record()], message });
+  // A push refused by a newer commit is put on top of it as it is: a number that commit took is given up here.
+  const decisions = () => dataPath(dataPath(write.clone, 'projectKnowledge'), 'decisions');
+  for (let turn = 0; turn < 3 && write.clone && numberTaken(decisions(), rel); turn++) {
+    const was = { id, rel };
+    write = repoWrite(ctx, repo, { ops: () => [{ path: was.rel, remove: true }, record()], message: () => `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)` });
+  }
+  out(formatRepoWrite(write));
   out(`decision ${repo}/${id}: reference it as ${repo}/${id} in the commit message of the change it drives (P-008)`);
   overlapHint(ctx, repo, id, old ? [decisionKey(repo, args.supersedes)] : []);
 }

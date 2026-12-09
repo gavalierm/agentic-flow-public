@@ -310,10 +310,16 @@ export function checkKnowledgeFile(rel, content, policy, version = 1) {
 export function repoWrite(ctx, repoName, { ops: given, message, rewrite = null }) {
   const repo = repoByName(ctx.domain, repoName, ctx.brainDir);
   if (repoPublic(repo.dir)) throw new Error(`${repo.name} is public on GitHub ("visibility": "public" in ${repo.name}/${WORKFLOW_CONFIG}): its knowledge would be pushed publicly; save it into brain without --repo (a project-${repo.name} record needs no --brain), secrets into local/`);
-  if (!message || !String(message).trim()) throw new Error('commit message required');
+  if (typeof message !== 'function' && (!message || !String(message).trim())) throw new Error('commit message required');
   const version = dataLayoutVersion(repo.dir);
-  const errors = given.flatMap((op) => checkKnowledgeFile(op.path, op.remove ? null : op.content, ctx.policy, version));
-  if (errors.length) throw new Error(errors.join('\n'));
+  const checked = (list) => {
+    const errors = list.flatMap((op) => checkKnowledgeFile(op.path, op.remove ? null : op.content, ctx.policy, version));
+    if (errors.length) throw new Error(errors.join('\n'));
+    return list;
+  };
+  // `ops` and `message` as functions are read inside the write, once the own clone holds origin (the number of a new
+  // decision is free only by that state, save.mjs saveRepoDecisionLocked).
+  if (typeof given !== 'function') checked(given);
   // Spec 4.1, 4.6: the target branch, or topic/<topic>--obsah of the held topic when only a human writes into it.
   const work = workTopic(ctx);
   const where = contentTarget(repo.dir, work && work !== 'main' ? work : null);
@@ -325,13 +331,13 @@ export function repoWrite(ctx, repoName, { ops: given, message, rewrite = null }
     branch,
     base: where.protected ? where.target : null,
     name: repo.name,
-    message: `${BRAIN_COMMIT_TAG} ${message}`,
+    message: typeof message === 'function' ? () => `${BRAIN_COMMIT_TAG} ${message()}` : `${BRAIN_COMMIT_TAG} ${message}`,
     env,
     indexFiles: [INDEX_FILE],
     // The given records were made from the checkout; the links the rewrite adds are read from the clone.
     derived: true,
     ops: (dir) => {
-      let ops = given;
+      let ops = typeof given === 'function' ? checked(given()) : given;
       if (rewrite) {
         const extra = rewrite(dataPath(dir, 'projectKnowledge')).filter((op) => !ops.some((o) => toPosix(o.path) === toPosix(op.path)));
         const bad = extra.flatMap((op) => checkKnowledgeFile(op.path, op.content, ctx.policy, version));
@@ -349,7 +355,7 @@ export function repoWrite(ctx, repoName, { ops: given, message, rewrite = null }
       if (added.length) deployIgnores = added;
     },
   });
-  return { committed: res.committed, sha: res.sha, pushed: res.pushed, repo: repo.name, branch, paths, deployIgnores, notes: res.notes };
+  return { committed: res.committed, sha: res.sha, pushed: res.pushed, repo: repo.name, branch, paths, deployIgnores, notes: res.notes, clone: res.clone };
 }
 
 export function formatRepoWrite(res) {

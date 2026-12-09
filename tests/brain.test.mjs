@@ -63,11 +63,21 @@ test('same file changed on both sides is a disagreement: not merged, reported wi
     assert.match(r.stdout, /unpushed: 1/);
     assert.match(fx.git(fx.origin, 'show', 'main:memory/service-x.md'), /from A/);
     assert.match(r.stdout, /settle each file: node \S+\/bin\/brain\.mjs resolve memory\/service-x\.md --keep local\|remote/);
+    // Several operators on one brain (operator 2026-12-09): a machine that cannot take origin in gives no number to a
+    // decision. Numbered from its old state, it gave the ID of a decision another machine had saved meanwhile.
+    const dec = (run, title) => run('save.mjs', ['decision', title, '--what', 'x', '--reason', 'y', '--origin', 'agent', '--relates-to', 'service-x']);
+    assert.equal(dec(fx.run, 'Of machine A').status, 0);
+    const d = dec(fx.runB, 'Of machine B');
+    assert.equal(d.status, 1, d.out);
+    assert.match(d.stderr, /decision not saved: the brain could not be brought to the state of origin \(conflict: memory\/service-x\.md/);
     const s = fx.runB('brain.mjs', ['resolve', 'memory/service-x.md', '--keep', 'local']);
     assert.equal(s.status, 0, s.out);
     assert.match(s.stdout, /this machine's version kept/);
     assert.match(s.stdout, /^pushed; unpushed: 0/m);
     assert.match(fx.git(fx.origin, 'show', 'main:memory/service-x.md'), /from B/);
+    const again = dec(fx.runB, 'Of machine B');
+    assert.equal(again.status, 0, again.out);
+    assert.match(again.stdout, /decision D-0002/);
   } finally { fx.cleanup(); }
 });
 

@@ -156,7 +156,8 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
     fastForwardCheckout(repoDir, branch, dir);
     return overlap ? Promise.resolve(result) : result;
   }
-  const commit = gitRetry(['commit', '--quiet', '-m', message], { cwd: dir, env });
+  // `message` as a function: read after `ops`, which may set what it names (the number of a decision, repo-knowledge.mjs).
+  const commit = gitRetry(['commit', '--quiet', '-m', typeof message === 'function' ? message() : message], { cwd: dir, env });
   if (!commit.ok) { drop(); throw new Error(`commit into ${name} (${branch}) failed, nothing written: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}`); }
   result.committed = true;
   const pushArgs = ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`];

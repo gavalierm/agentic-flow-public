@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
 import { domain2, domain3 } from './layout-2-helpers.mjs';
@@ -275,6 +276,20 @@ test('default store: a new decision and project record go into the repo of the s
     r = dec('Shared again', ['--supersedes', 'D-0001']);
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(brainDecisions(), ['d-0002-shared-again.md']);
+    // Several operators on one repo (operator 2026-12-09): a second machine saved a decision meanwhile. The number is
+    // taken from origin, so this machine does not give the same ID to another decision.
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-other-'));
+    try {
+      const git = (...a) => { const g = spawnSync('git', a, { cwd: path.join(other, 'repo'), encoding: 'utf8' }); assert.equal(g.status, 0, g.stderr); };
+      assert.equal(spawnSync('git', ['clone', '-q', fx.projectOrigin, 'repo'], { cwd: other }).status, 0);
+      fs.writeFileSync(path.join(other, 'repo', '.brain', 'decisions', 'd-0002-second-machine.md'), fs.readFileSync(path.join(other, 'repo', '.brain', 'decisions', 'd-0001-own.md'), 'utf8').replace(/D-0001/g, 'D-0002'));
+      const who = (key) => `${key}=${fx.git(fx.project, 'config', key).trim()}`;
+      git('add', '-A'); git('-c', who('user.name'), '-c', who('user.email'), 'commit', '-q', '--no-verify', '-m', 'a decision of a second machine'); git('push', '-q', 'origin', 'HEAD:main');
+    } finally { fs.rmSync(other, { recursive: true, force: true }); }
+    r = dec('Third');
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /^decision project\/D-0003:/m);
+    assert.deepEqual(files().filter((f) => f.startsWith('.brain/decisions/d-')), ['.brain/decisions/d-0001-own.md', '.brain/decisions/d-0002-second-machine.md', '.brain/decisions/d-0003-third.md']);
     // Protected target branch: the record would wait for a human on topic/<t>--obsah, so brain stays the default.
     fs.writeFileSync(path.join(fx.project, '.workflow.json'), JSON.stringify({ brain: '../brain', target_protected: true }) + '\n');
     r = fx.run('save.mjs', ['memory', 'project', 'other', '--content', 'Another fact.', '--new']);
