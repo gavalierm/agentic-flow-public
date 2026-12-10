@@ -73,7 +73,7 @@ test('generated config.toml, hooks.json, AGENTS.md and .agents/skills match poli
     assert.ok(agents.startsWith('# Projekt\n\nVlastné pokyny.\n'));
     assert.ok(agents.includes(AGENTS_BEGIN) && agents.trimEnd().endsWith(AGENTS_END));
     assert.match(agents, /### P-001/); assert.match(agents, /WORKFLOW_THREAD_ID/); assert.match(agents, /lehotu \(TTL\)/);
-    const rules = fx.run('rules.mjs', ['--harness', 'codex']).stdout;
+    const rules = fx.run('rules.mjs', []).stdout;
     assert.ok(agents.includes(agentsBlock(rules, '../brain')));
 
     // committed files: no absolute paths (P-004); local files listed in .gitignore

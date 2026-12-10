@@ -94,7 +94,7 @@ export function agentsBlock(rulesText, brainRel) {
     AGENTS_BEGIN,
     '# Workflow (generovaný blok, P-017)',
     '',
-    `Tento blok generuje \`node <plugin>/bin/adapter.mjs codex\`; neupravuj ho ručne, ďalšie generovanie ho prepíše. Zdroj pravidiel je repo workflow (\`rules/*.md\` a výnimky v brain).`,
+    `Tento blok generuje \`node <plugin>/bin/adapter.mjs codex\`; neupravuj ho ručne, ďalšie generovanie ho prepíše. Zdroj pravidiel je repo workflow (\`rules/*.md\`) a pravidlá projektu v brain.`,
     '',
     '## Ako workflow beží v Codexe',
     '',
@@ -159,9 +159,8 @@ export function generateCodex({ projectDir, brainRel: brainRelArg = null }) {
   written.push('.codex/hooks.json (local)');
 
   // AGENTS.md (committed): rules assembled with the codex harness layer.
-  const rules = assembleRules({ brainDir: hasBrain ? brainDir : null, policy, harness: 'codex', layers: composed.layers });
+  const rules = assembleRules({ brainDir: hasBrain ? brainDir : null, policy, layers: composed.layers });
   if (rules.overLimit.length) notes.push(`limit: ${rules.overLimit.join('; ')} (P-022)`);
-  if (rules.errors.length) notes.push(`refused exceptions: ${rules.errors.join('; ')}`);
   const agentsFile = path.join(projectDir, 'AGENTS.md');
   writeText(agentsFile, mergeAgentsMd(readText(agentsFile, ''), agentsBlock(rules.text, brainRel)));
   written.push('AGENTS.md');

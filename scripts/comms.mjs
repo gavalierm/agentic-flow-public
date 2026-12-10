@@ -142,7 +142,7 @@ export function markMaintainerMail(why, env = process.env, now = new Date()) {
 export function maintainerMailLine(env = process.env) {
   const rec = readJson(maintainerMailFile(env), null);
   if (!rec?.broken_at) return null;
-  return `mail to the maintainer does NOT work since ${rec.broken_at} (${rec.why || 'unknown'}): error reports go to GitHub issues only as a fallback; tell the operator in your reply and keep the fix in Úlohy pre operátora: ${MAIL_FIX()}`;
+  return `mail to the maintainer does not work since ${rec.broken_at} (${rec.why || 'unknown'}): error reports go to GitHub issues only as a fallback; tell the operator in your reply and keep the fix in Úlohy pre operátora: ${MAIL_FIX()}`;
 }
 
 /** Resolve the comms settings of a project. Never throws. */
@@ -190,7 +190,7 @@ export function noMailConfigLine(ctx) {
   if (!ctx?.brainDir || ctx.config?.comms === false || ctx.config?.comms?.config) return null;
   const s = commsSettings(ctx);
   if (!s.enabled || s.configFile) return null;
-  return `mail: NOT set up for this brain (no ${toPosix(dataPath(ctx.brainDir, 'local', 'comms.json'))}, no ${toPosix(machineMailFile())}): every mail call goes to instance default without a key; a mail server on this machine: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail ${toPosix(ctx.projectDir)}; another server (tunnel), once for the machine: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail-machine --url <server url> --instance-id <id> --key-file <file> (flow-public#103)`;
+  return `mail: not set up for this brain (no ${toPosix(dataPath(ctx.brainDir, 'local', 'comms.json'))}, no ${toPosix(machineMailFile())}): every mail call goes to instance default without a key; a mail server on this machine: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail ${toPosix(ctx.projectDir)}; another server (tunnel), once for the machine: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail-machine --url <server url> --instance-id <id> --key-file <file> (flow-public#103)`;
 }
 
 export function commsConfigured(ctx) {

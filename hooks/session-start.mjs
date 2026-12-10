@@ -56,7 +56,7 @@ export async function run(input) {
   // fix of that very refusal never reached it (report-f02efebf, 2026-12-09). A brain behind origin reads the pin of origin.
   const pin = pinWorkflow(stale ? { ...ctx, policy: { ...ctx.policy, workflow_version: originPin(ctx) } } : ctx);
   const refusal = stale || layoutGuard(ctx);
-  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: STOP, work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.${pin ? `\n${pin}` : ''}`);
+  if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.${pin ? `\n${pin}` : ''}`);
   // What the sync settled by itself and this agent checks (a file changed on two machines, a hand edit set aside).
   const notes = [brainPullNote(pull), ...(ctx.brainDir ? takeSyncTasks(ctx.brainDir) : []), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.

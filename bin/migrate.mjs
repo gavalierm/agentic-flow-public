@@ -91,7 +91,7 @@ try {
       for (const n of res.notes || []) out(`note: ${n}`);
       for (const c of res.commits) out(`committed ${c.name}: ${c.sha} (not pushed)`);
       for (const l of res.moved) out(`moved outside git (a revert does not move it back): ${l}`);
-      for (const l of res.notMoved || []) out(`NOT moved outside git: ${l}`);
+      for (const l of res.notMoved || []) out(`not moved outside git: ${l}`);
       if (res.notMoved?.length) out(`the commits above are made and stay; close the program that holds the folder and run the same command again: it moves only what is left (migrate.mjs ${target} --to 2.1 --apply)`);
       if (res.pruned.length) out(`removed empty folders of data 2.0: ${res.pruned.join(', ')}`);
       for (const l of res.catalogs || []) out(l);

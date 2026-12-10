@@ -10,18 +10,6 @@ import { setup, memoryRecord } from './helpers.mjs';
 import { setup3 } from './layout-2-helpers.mjs';
 import { PLUGIN_ROOT } from '../scripts/util.mjs';
 
-// flow-public#49: semicolons inside the sentences of items made the handover too long twice; the refusal names the items per option.
-test('write commits with the script tag and pushes to origin', () => {
-  const fx = setup();
-  try {
-    const r = fx.run('brain.mjs', ['write', 'memory/operator-operator.md', '--message', 'test write', '--content', memoryRecord('operator-operator', 'name: X')]);
-    assert.equal(r.status, 0, r.out);
-    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /^\[brain-script\] test write$/);
-    assert.match(fx.git(fx.origin, 'log', '-1', '--format=%s'), /^\[brain-script\] test write$/);
-    assert.doesNotMatch(r.stdout, /unpushed/);
-  } finally { fx.cleanup(); }
-});
-
 test('write into a topic by a thread that is not the holder is refused', () => {
   const fx = setup({ second: true });
   try {
@@ -134,13 +122,14 @@ test('a file of a topic removed on origin and changed on this machine is no disa
   } finally { fx.cleanup(); }
 });
 
-// flow-public#7: a hand edit of policy.json is refused by the pre-commit and blocks the update from origin.
 test('layout 3: a write into memory/ of the brain root commits and pushes; a topic in topics/ is written only by its holder', () => {
   const fx = setup3({ thread: 'b3' });
   try {
     let r = fx.run('brain.mjs', ['write', 'memory/project-site.md', '--message', 'test write', '--content', memoryRecord('project-site', 'Web.')]);
     assert.equal(r.status, 0, r.out);
+    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /^\[brain-script\] test write$/);
     assert.match(fx.git(fx.origin, 'log', '-1', '--format=%s'), /^\[brain-script\] test write$/);
+    assert.doesNotMatch(r.stdout, /unpushed/);
     assert.ok(fx.exists('memory/project-site.md'));
     assert.equal(fx.run('topic.mjs', ['create', 't3', '--subject', 'Test topic', '--class', 'discussion']).status, 0);
     assert.ok(fx.exists('topics/t3/.tema.json') && fx.exists('topics/t3/handover.md'));

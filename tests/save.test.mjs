@@ -273,8 +273,8 @@ test('default store: a new decision and project record go into the repo of the s
     assert.equal(r.status, 0, r.out);
     const brainDecisions = () => fs.readdirSync(path.join(fx.brain, 'decisions')).filter((f) => /^d-\d+/.test(f));
     assert.deepEqual(brainDecisions(), ['d-0001-shared.md']);
-    // A decision that replaces a brain decision is saved beside it.
-    r = dec('Shared again', ['--supersedes', 'D-0001']);
+    // A decision that replaces a brain decision is saved beside it (the repo has a D-0001 too: the command names the brain).
+    r = dec('Shared again', ['--supersedes', 'D-0001', '--brain', 'every project of the domain acts on it']);
     assert.equal(r.status, 0, r.out);
     assert.deepEqual(brainDecisions(), ['d-0002-shared-again.md']);
     // Several operators on one repo (operator 2026-12-09): a second machine saved a decision meanwhile. The number is
@@ -291,6 +291,16 @@ test('default store: a new decision and project record go into the repo of the s
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /^decision project\/D-0003:/m);
     assert.deepEqual(files().filter((f) => f.startsWith('.brain/decisions/d-')), ['.brain/decisions/d-0001-own.md', '.brain/decisions/d-0002-second-machine.md', '.brain/decisions/d-0003-third.md']);
+    // report-fcef98c4 (2026-12-10): the brain and the repo both have D-0002. A bare number meant the brain, and a thread
+    // of the repo deleted a decision of the operator there. Both entries of the check refuse it (saveDecision and
+    // decisionStore of --remove, --supersede, --relink), name both stores and delete nothing.
+    for (const extra of [['decision', 'Fourth', '--what', 'Fourth', '--reason', 'r', '--relates-to', 'service-api', '--supersedes', 'D-0002'], ['decision', '--remove', 'D-0002', '--reason', 'operator 2026-12-10: test']]) {
+      r = fx.run('save.mjs', extra);
+      assert.notEqual(r.status, 0, r.out);
+      assert.match(r.out, /decision D-0002: the brain and repo project both have this number.*--repo project.*--brain "<why>"/);
+    }
+    assert.deepEqual(brainDecisions(), ['d-0002-shared-again.md']);
+    assert.ok(files().includes('.brain/decisions/d-0002-second-machine.md'));
     // Protected target branch: the record would wait for a human on topic/<t>--obsah, so brain stays the default.
     fs.writeFileSync(path.join(fx.project, '.workflow.json'), JSON.stringify({ brain: '../brain', target_protected: true }) + '\n');
     r = fx.run('save.mjs', ['memory', 'project', 'other', '--content', 'Another fact.', '--new']);

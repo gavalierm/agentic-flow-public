@@ -35,7 +35,7 @@ test('startup: items 3-7 in order under 9 500 chars; item 1 from the rules hook 
     }
     const all = parts.join('\n');
     assert.match(all, /### P-001/);
-    assert.match(all, /Výnimky: žiadne/);
+    assert.doesNotMatch(all, /Výnimk/);
     const st = readThreadState(fx.brain, 'a1');
     assert.ok(st.rules_hash && st.rules_sections && st.rules_hook, 'the main hook records the hash and the sections');
   } finally { fx.cleanup(); }
@@ -70,7 +70,7 @@ test('resume and clear keep the same thread id; compact adds the handover of the
       assert.doesNotMatch(r.context, /Po kompakcii \(P-019\)/);
     }
     const c = fx.hook('session-start.mjs', { source: 'compact' });
-    assert.match(c.context, /Po kompakcii \(P-019\): pravidlá, výnimky a pokyny platia iba z kontextu tohto štartu/, 'the summary is no source of rules (agentic-flow-public#18)');
+    assert.match(c.context, /Po kompakcii \(P-019\): pravidlá a pokyny platia iba z kontextu tohto štartu/, 'the summary is no source of rules (agentic-flow-public#18)');
     assert.match(rulesHook(fx, 'compact').context, /### P-001/, 'the rules come again after a compaction');
     assert.match(c.context, /Handover \(podklad zadania a stavu, P-026\):\n### Zadanie\nDo the thing/);
     assert.match(c.context, /open: work \(working, a1, next: step 2\)/);
@@ -118,7 +118,7 @@ test('session start fast-forwards the brain to origin; a change the update does 
     const rel = fx.git(fx.brain, 'ls-files').split('\n').find((f) => /second/.test(f));
     fs.appendFileSync(path.join(fx.brain, rel), 'local line\n');
     r = fx.hook('session-start.mjs', { source: 'startup' });
-    assert.doesNotMatch(r.context, /STOP, work refused/);
+    assert.doesNotMatch(r.context, /work refused/);
     assert.match(r.context, /brain: updated from origin \(1 commit\(s\)/);
     const task = /brain: \S*second\S* held an uncommitted hand edit and origin changed the same file\(s\)\. Origin's version is in place and the edit is set aside \(git -C \S+ stash show -p ([0-9a-f]{12})\)\. Settle it yourself, with no question to the operator/.exec(r.context);
     assert.ok(task, r.context);
@@ -146,7 +146,7 @@ test('data 2.1: the block "Dáta tohto repa" names topics/ of the brain and vyst
   try {
     const r = bad.hook('session-start.mjs', { source: 'startup' });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.context, /STOP, work refused: data of repo .* is 2\.0, the brain of its domain .* has 2\.1 .*pull/);
+    assert.match(r.context, /work refused: data of repo .* is 2\.0, the brain of its domain .* has 2\.1 .*pull/);
     assert.doesNotMatch(r.context, /Dáta tohto repa/);
   } finally { bad.cleanup(); }
 });

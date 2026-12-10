@@ -13,8 +13,6 @@
 //   tracked in git; a new link that resolves to none of them is refused (scripts/links.mjs)
 //   save.mjs decision --remove D-XXXX [--repo [<repo>]] [--path <file>] --reason "operator <YYYY-MM-DD>: <why>"   only on an explicit operator order (P-008); --path when two decisions share the ID
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
-//   save.mjs exception P-XXX --wording "..." --reason "..." [--layer project|harness|machine|local] [--title "..."]
-//   save.mjs exception P-XXX --remove --reason "..." [--layer project|harness|machine|local]   removes its section (one commit; an empty file goes)
 //   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
@@ -48,7 +46,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { replyEndLine } from '../scripts/topic-turn.mjs';
-import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, machineName, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText, conflictText } from '../scripts/brain.mjs';
@@ -206,7 +204,7 @@ function finish(ctx, res, paths) {
   const idx = buildIndexes(ctx.brainDir, ctx.policy);
   for (const w of idx.warnings) out(`limit: ${w}`);
   // P-022: the agent keeps its own rules within the limit; nobody else hands it the task (operator 2026-11-01).
-  const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, harness: 'claude-code', layers: ctx.layers });
+  const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, layers: ctx.layers });
   if (rules.overLimit.length) out(`limit: ${rules.overLimit.join('; ')}: condense your project rules after the current unit of work (skill workflow:consolidate; mandated by the workflow, not out of scope, P-002): merge overlapping ones, shorten wording, remove those a core principle covers (save rule <name> --remove --reason "superseded by P-XXX"), P-022`);
 }
 
@@ -442,12 +440,10 @@ function removeDecision(ctx) {
   // The operator's answer in a dialog of this turn is the order (D-0011), as in done --topic (report-f52368f8).
   if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail('decisions cannot be removed in a turn started by a message, and the operator answered no dialog in it: ask the operator with AskUserQuestion (P-047, D-0011)');
   if (!args.reason || !OPERATOR_REASON_RE.test(String(args.reason))) fail('--remove needs --reason "operator <YYYY-MM-DD>: <why>": a decision is removed only on an explicit operator order; otherwise replace it with --supersedes (P-008)');
-  const repo = repoTarget(ctx);
+  const repo = decisionStore(ctx, [id]);
   if (repo) {
-    const held = heldRepoTopic(ctx, repo)?.topic || null;
-    const key = id.replace(new RegExp(`^${repo}/`), '').toUpperCase();
-    const old = find(ctx.brainDir, key, ctx.domain).find((m) => m.kind === 'decision' && m.repo === repo && (!m.topic || m.topic === held));
-    if (!old) fail(`decision ${id} not found in repo ${repo}`);
+    const key = decisionKey(repo, id);
+    const old = decisionHit(ctx, repo, id);
     out(formatRepoWrite(repoWrite(ctx, repo, { ops: [{ path: knowledgeRel(ctx, old.path), remove: true }], message: `remove decision ${key}: ${args.reason}` })));
     return out(`decision ${repo}/${key} removed; references to it elsewhere stay as they are, and consolidate reports them as history (removed in <commit>), not as references that do not resolve`);
   }
@@ -500,7 +496,7 @@ function removeMemory(ctx, type, name) {
 function relinkDecision(ctx) {
   const id = String(args.relink === true ? rest[0] || '' : args.relink).trim();
   if (!/^([a-z0-9-]+\/)?D-\d{4}$/i.test(id) || (args['relates-to'] === undefined && args.unrelate === undefined)) fail('usage: save.mjs decision --relink D-XXXX [--repo [<repo>]] (--relates-to x,y | --unrelate x,y)');
-  const repo = repoTarget(ctx);
+  const repo = decisionStore(ctx, [id]);
   const target = targetStore(ctx, repo);
   const key = decisionKey(repo, id);
   const hit = decisionHit(ctx, repo, id);
@@ -526,15 +522,31 @@ function relinkDecision(ctx) {
 /** ID of a decision inside its store: `<repo>/D-0001` and `d-0001` are D-0001. */
 const decisionKey = (repo, id) => (repo ? String(id).replace(new RegExp(`^${repo}/`), '') : String(id)).toUpperCase();
 
-/** The saved decision `id` of the store a save writes into (the brain, or with `repo` that repo); fails when it has none. */
-function decisionHit(ctx, repo, id) {
+/** The saved decision `id` of the store a save writes into (the brain, or with `repo` that repo), or null. */
+function decisionMatch(ctx, repo, id) {
   const key = decisionKey(repo, id);
-  let hit;
-  if (repo) {
-    const held = heldRepoTopic(ctx, repo)?.topic || null;
-    hit = find(ctx.brainDir, key, ctx.domain).find((m) => m.kind === 'decision' && m.repo === repo && (!m.topic || m.topic === held));
-  } else hit = readDecisions(ctx.brainDir).find((d) => (d.id || d.key) === key);
-  return hit || fail(`decision ${id} not found${repo ? ` in repo ${repo}` : ''}`);
+  if (!repo) return readDecisions(ctx.brainDir).find((d) => (d.id || d.key) === key) || null;
+  const held = heldRepoTopic(ctx, repo)?.topic || null;
+  return find(ctx.brainDir, key, ctx.domain).find((m) => m.kind === 'decision' && m.repo === repo && (!m.topic || m.topic === held)) || null;
+}
+/** decisionMatch, which fails when the store has no such decision. */
+const decisionHit = (ctx, repo, id) => decisionMatch(ctx, repo, id) || fail(`decision ${id} not found${repo ? ` in repo ${repo}` : ''}`);
+
+/**
+ * A bare D-NNNN that a replacing save takes from the brain, in a thread whose new records go into repo `own`
+ * (projectRepo; null when the command names the store): fails before anything is written when that repo has the number
+ * too. A thread of the repo replaced a decision of the operator in the brain it never meant (report-fcef98c4, 2026-12-10).
+ */
+function bareDecisionStore(ctx, own, ids) {
+  const bare = ids.map((v) => String(v ?? '').trim().toUpperCase()).filter((v) => /^D-\d{4}$/.test(v));
+  const both = own ? bare.filter((id) => decisionMatch(ctx, null, id) && decisionMatch(ctx, own, id)) : [];
+  if (both.length) fail(`decision ${both.join(', ')}: the brain and repo ${own} both have this number, and a bare D-NNNN here means the brain. Name the store: --repo ${own} (the decision of the repo) or --brain "<why>" (the decision of the brain); nothing written`);
+}
+/** Store of the existing decisions `ids` a command changes: the named repo (--repo), else the brain once bareDecisionStore lets it. */
+function decisionStore(ctx, ids) {
+  const repo = repoTarget(ctx);
+  if (!repo) bareDecisionStore(ctx, projectRepo(ctx), ids);
+  return repo;
 }
 
 /**
@@ -571,8 +583,9 @@ const goneIds = (gone) => gone.map((d) => d.id || d.key);
  * written the new one): save.mjs decision --supersede D-0001[,D-0002] --by D-0003 [--repo [<repo>]].
  */
 function supersedeDecision(ctx) {
-  const repo = repoTarget(ctx);
-  const ids = [...new Set(asList(args.supersede === true ? rest[0] : args.supersede).map((v) => decisionKey(repo, v)))];
+  const given = asList(args.supersede === true ? rest[0] : args.supersede);
+  const repo = decisionStore(ctx, [...given, args.by]);
+  const ids = [...new Set(given.map((v) => decisionKey(repo, v)))];
   const by = typeof args.by === 'string' ? decisionKey(repo, args.by) : '';
   if (!ids.length || !ids.every((v) => /^D-\d{4}$/.test(v)) || !/^D-\d{4}$/.test(by) || ids.includes(by)) fail('usage: save.mjs decision --supersede D-XXXX[,D-YYYY] --by D-ZZZZ [--repo [<repo>]]');
   const rel = (hit) => (repo ? knowledgeRel(ctx, hit.path) : hit.path);
@@ -622,6 +635,7 @@ function saveDecision(ctx) {
   // A new decision goes into the repo of the project (projectRepo); one that replaces decisions is saved where they are:
   // `<repo>/D-0001` in that repo, a bare D-0001 in brain.
   const own = projectRepo(ctx);
+  bareDecisionStore(ctx, own, asList(args.supersedes));
   const byDefault = own && asList(args.supersedes).every((v) => String(v).startsWith(`${own}/`)) ? newRecordRepo(ctx, own, 'decision', [title, args.what, args.alternatives, args.reason, ...relates]) : null;
   const repo = repoTarget(ctx) || byDefault;
   const refs = checkDecisionRefs(ctx, targetStore(ctx, repo), [title, args.what, args.alternatives, args.reason, ...relates, args.supersedes].map((v) => (typeof v === 'string' ? v : '')));
@@ -722,7 +736,7 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
 }
 
 const PRECEDENCE_RE = /prednos[tť]|\boverrid|takes? precedence/i;
-// P-007: a rule is a gate (MUST / MUST NOT, or a pointer to a skill); steps and commands belong in a skill (Bob 2026-11-02).
+// P-007: a rule is a gate (required or forbidden, or a pointer to a skill); steps and commands belong in a skill (Bob 2026-11-02).
 const STEP_LINE_RE = /^\s*(\d+[.)]|[-*]\s*(najprv|potom|nakoniec|first|then|finally)\b)/i;
 const COMMAND_RE = /`[^`\n]*\b(node|npm|npx|git|sudo|systemctl|docker|curl|ssh|scp|sed|awk|apt|pip|python3?)\s[^`\n]*`/;
 
@@ -773,19 +787,15 @@ function enforcementOf(ctx, existing, opts = args, extraRoots = []) {
 function ruleGate(ctx, name, content, oldBody, isNew, enforcedBy, target = null) {
   // A repo rule (D-0025) is judged within the rules of that repo's sessions: workflow, domain brain, project brain, repo.
   const where = target || { brainDir: ctx.brainDir, policy: ctx.policy, layers: ctx.layers, id: name };
-  const rules = assembleRules({ brainDir: where.brainDir, policy: where.policy, harness: 'claude-code', layers: where.layers });
+  const rules = assembleRules({ brainDir: where.brainDir, policy: where.policy, layers: where.layers });
   const grow = content.trim().length - oldBody.trim().length + (isNew ? name.length + 6 : 0);
   if (grow > 0 && rules.projectChars + grow > rules.projectLimit) fail(`project rules would have ${rules.projectChars + grow} chars > ${rules.projectLimit}: a rule must not grow the project rules over the limit; put the gate into the code (hook, script) or into an existing rule by rewording it shorter, and condense first (skill workflow:consolidate, P-022)`);
   // Condensing a rule (fewer words, none new) is what the limit asks for; judging it again only re-reports the old wording.
   if (!isNew && onlyCondenses(content, oldBody)) return;
-  // agent-alice/D-0094: the exceptions of the project (exceptions/*.md of the brain that grants them) replace their principle
-  // here as in the session; a conflict with a principle the project has an exception to is no conflict (3 false refusals).
-  const excepted = new Set((rules.exceptions || []).map((e) => e.id));
-  const corpus = ruleCorpus({ brainDir: where.brainDir, coreDir: path.join(ctx.pluginRoot, 'rules'), skip: where.id, layers: where.layers, exceptions: rules.exceptions });
-  const judged = judgeRule({ id: where.id, text: content, enforcedBy, oldText: isNew ? '' : oldBody }, corpus, { spawn: spawnSync });
-  const verdict = { ...judged, conflicts: judged.conflicts.filter((c) => !excepted.has(c.id)) };
+  const corpus = ruleCorpus({ brainDir: where.brainDir, coreDir: path.join(ctx.pluginRoot, 'rules'), skip: where.id, layers: where.layers });
+  const verdict = judgeRule({ id: where.id, text: content, enforcedBy, oldText: isNew ? '' : oldBody }, corpus, { spawn: spawnSync });
   const list = (a) => a.map((x) => `${x.id} (${x.how})`).join('; ');
-  const fix = (id) => (/^P-\d{3}$/.test(id) ? `${id} is a workflow principle: report it to the workflow maintainer (error.mjs report --title ... --text ...) or save an exception`
+  const fix = (id) => (/^P-\d{3}$/.test(id) ? `${id} is a workflow principle: report it to the workflow maintainer (error.mjs report --title ... --text ...)`
     : id.includes('/') ? `save.mjs rule ${id.split('/')[1]} --repo ${id.split('/')[0]} --content "<reworded>"` : `save.mjs rule ${id} --content "<reworded>"`);
   if (verdict.conflicts.length) fail(`rule ${name} conflicts with ${list(verdict.conflicts)}: two rules must not order different behaviour; resolve the conflict in that rule first (${verdict.conflicts.map((c) => fix(c.id)).join('; ')}), then save this one only if something is left [${verdict.by}]`);
   if (!isNew) return;
@@ -851,7 +861,7 @@ function saveRule(ctx) {
   // Overlapping rules are resolved by moving the boundary into one rule, never by a rule that overrides another (operator 2026-11-02).
   if (PRECEDENCE_RE.test(String(args.content))) fail('a rule must not take precedence over another rule: move the boundary into one rule and narrow or remove the other (skill workflow:consolidate, P-007)');
   const proc = procedureSignal(args.content);
-  if (proc) fail(`rule content reads as a procedure (${proc}): save the steps as a skill (save.mjs skill <name> --description "Použi, keď ..." --origin routine) and keep in the rule only the gate (MUST / MUST NOT, "skill <name>"), P-007`);
+  if (proc) fail(`rule content reads as a procedure (${proc}): save the steps as a skill (save.mjs skill <name> --description "Použi, keď ..." --origin routine) and keep in the rule only the gate (what is required or forbidden, "skill <name>"), P-007`);
   const refs = checkDecisionRefs(ctx, targetStore(ctx, repo), [String(args.content), typeof args.title === 'string' ? args.title : '']);
   if (refs) fail(refs);
   const existing = parseFrontmatter(readText(file, ''));
@@ -916,58 +926,6 @@ function applySed(body, expr) {
     return `$${n}`;
   }).replace(/\\n/g, '\n');
   return body.replace(re, repl);
-}
-
-function saveException(ctx) {
-  const [id] = rest;
-  if (!/^P-\d{3}$/.test(id || '')) fail('usage: save.mjs exception P-XXX --wording "..." --reason "..." [--layer project|harness|machine|local] | --remove --reason "..."');
-  if (args.remove) {
-    if (!args.reason || args.reason === true) fail(`--remove needs --reason "<why>": nothing removed (${id})`);
-  } else if (!args.wording || !args.reason) fail('exception needs --wording and --reason (P-035)');
-  if (!args.remove && (ctx.policy.immutable_principles || []).includes(id)) fail(`${id} is immutable and cannot be overridden (P-035)`);
-  if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('exceptions cannot change in a turn started by a message (P-047)');
-  const layer = args.layer || 'project';
-  const file = layer === 'project' ? dataRel(ctx.brainDir, 'exceptions', 'project.md')
-    : layer === 'harness' ? dataRel(ctx.brainDir, 'exceptions', `harness-${normalizeKey(args.harness || 'claude-code')}.md`)
-      : layer === 'machine' ? dataRel(ctx.brainDir, 'exceptions', `machine-${normalizeKey(args.machine || machineName())}.md`)
-        : layer === 'local' ? dataRel(ctx.brainDir, 'local', 'exceptions.md') : null;
-  if (!file) fail('layer must be project | harness | machine | local');
-  const current = readText(path.join(ctx.brainDir, file), '');
-  const blocks = current.split(/^(?=### )/m).filter((b) => b.trim());
-  if (args.remove) return removeException(ctx, { id, layer, file, blocks });
-  const entry = `### ${id}${args.title ? `: ${args.title}` : ''}\nZnenie: ${args.wording}\nDôvod: ${args.reason}\n`;
-  const kept = blocks.filter((b) => !new RegExp(`^###\\s+${id}\\b`).test(b));
-  const content = [...kept.map((b) => b.trim()), entry.trim()].join('\n\n') + '\n';
-  if (layer === 'local') {
-    fs.mkdirSync(dataPath(ctx.brainDir, 'local'), { recursive: true });
-    fs.writeFileSync(path.join(ctx.brainDir, file), content);
-    out(`written: ${file} (local layer, not committed)`);
-    return;
-  }
-  const res = brainWrite(ctx, { ops: [{ path: file, content }], message: `save exception ${id} (${layer})` });
-  finish(ctx, res, [file]);
-}
-
-/**
- * `exception P-XXX --remove --reason "..."`: the section of the exception leaves the file of its layer in one commit
- * (brainWrite); a file left without content is removed. An exception the layer does not have fails with the layer and
- * the file, nothing written. The locks of a write hold (a bell turn is refused, P-047).
- */
-function removeException(ctx, { id, layer, file, blocks }) {
-  const own = (b) => new RegExp(`^###\\s+${id}\\b`).test(b);
-  if (!blocks.some(own)) fail(`exception ${id} is not in layer ${layer} (${file}): nothing removed`);
-  const kept = blocks.filter((b) => !own(b)).map((b) => b.trim()).filter(Boolean);
-  const content = kept.length ? `${kept.join('\n\n')}\n` : null;
-  const reason = String(args.reason).replace(/\s+/g, ' ').trim();
-  if (layer === 'local') {
-    const abs = path.join(ctx.brainDir, file);
-    if (content) fs.writeFileSync(abs, content); else fs.rmSync(abs, { force: true });
-    out(`exception ${id} removed: ${file} ${content ? 'rewritten' : 'removed (empty)'} (local layer, not committed)`);
-    return;
-  }
-  const res = brainWrite(ctx, { ops: [content ? { path: file, content } : { path: file, remove: true }], message: `remove exception ${id} (${layer}): ${reason}` });
-  finish(ctx, res, [file]);
-  out(`exception ${id} removed from layer ${layer}${content ? '' : ` (${file} had no other exception: file removed)`}`);
 }
 
 /**
@@ -1856,8 +1814,8 @@ try {
   if (foreign) fail(foreign);
   // Spec 11.10, plan O18: the guard of the session start, again before a write (a session started before the migration).
   if (ctx.brainDir && ctx.projectDir) { const refusal = layoutRefusal(ctx.brainDir, ctx.projectDir); if (refusal) fail(`save.mjs refused, nothing written: ${refusal}`); }
-  const handlers = { memory: saveMemory, decision: saveDecision, rule: saveRule, exception: saveException, skill: saveSkill, handover: saveHandover, docs: saveDocs, move: saveMove, person: savePerson, source: saveSource, result: saveResult, share: saveShare, note: saveNote };
-  if (!handlers[category]) fail('usage: save.mjs memory|decision|rule|exception|skill|handover|docs|move|person|source|result|share|note ...');
+  const handlers = { memory: saveMemory, decision: saveDecision, rule: saveRule, skill: saveSkill, handover: saveHandover, docs: saveDocs, move: saveMove, person: savePerson, source: saveSource, result: saveResult, share: saveShare, note: saveNote };
+  if (!handlers[category]) fail('usage: save.mjs memory|decision|rule|skill|handover|docs|move|person|source|result|share|note ...');
   if (args.repo !== undefined && !['memory', 'decision', 'rule', 'skill', 'handover', 'move', 'source'].includes(category)) fail(`--repo: ${category} lives in brain only (memory, decision, rule, skill, handover, move and source take --repo)`);
   // Spec 4.2.4 (plan B5): a thread that holds a topic pulls and verifies its locks before any write; a lost one stops the
   // save with nothing written, whatever it writes (not only the files of the topic).

@@ -18,7 +18,7 @@ export function agentsNotice(ctx, rulesText) {
   const block = extractAgentsBlock(text);
   if (!block) return 'AGENTS.md has no workflow block: run node <plugin>/bin/adapter.mjs codex (P-017)';
   const brainRel = ctx.brainInfo?.brainRel || '../<brain>';
-  return block === agentsBlock(rulesText, brainRel) ? null : 'AGENTS.md stale (rules or exceptions changed): run node <plugin>/bin/adapter.mjs codex (P-017)';
+  return block === agentsBlock(rulesText, brainRel) ? null : 'AGENTS.md stale (rules changed): run node <plugin>/bin/adapter.mjs codex (P-017)';
 }
 
 /** SessionStart: items 3-7 of the boot sequence; item 1 (rules) is carried by AGENTS.md. Same output shape as Claude Code. */

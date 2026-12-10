@@ -70,7 +70,7 @@ test('no maintainer thread on the mail server: the report goes to a public issue
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /reported: issue https:\/\/github\.com\/example\/flow\/issues\/999 \(no maintainer thread on this mail server/);
     // Operator 2026-11-18: the issue is a fallback, not a quiet end: the broken mail is said with a task for the operator.
-    assert.match(r.out, /The mail to the maintainer does NOT work .*say it to the operator in this reply; task for the operator .*mail-machine/);
+    assert.match(r.out, /The mail to the maintainer does not work .*say it to the operator in this reply; task for the operator .*mail-machine/);
     assert.equal(fx.ghCalls().length, 1);
   } finally { fx.cleanup(); }
 });
@@ -81,7 +81,7 @@ test('no maintainer thread and no issue: a draft in the held topic and an operat
     assert.equal(fx.run('topic.mjs', ['create', 'work', '--subject', 'Work', '--class', 'discussion', '--here']).status, 0);
     const r = fx.report(['--title', 'skript zlyhal', '--text', 'chyba: x; príčina: y; uložené: z']);
     assert.equal(r.status, 0, r.out);
-    assert.match(r.out, /NOT reported: no maintainer thread on this mail server .*gh issue create in \S+\/agentic-flow-public failed/);
+    assert.match(r.out, /not reported: no maintainer thread on this mail server .*gh issue create in \S+\/agentic-flow-public failed/);
     const draft = /koncept (\S+?\.md)/.exec(r.out)?.[1];
     assert.ok(draft, r.out);
     assert.match(draft, /topics\/work\/error-report-[^/]+\.md$/, r.out);

@@ -113,7 +113,7 @@ export function brainInit(target, { attach = false, adopt = false, remote = null
       }
     }
     const map = layoutFor(version);
-    for (const dir of [['memory'], ['decisions'], ['rules'], ['skills', 'operator'], ['skills', 'agentic'], ['topicArchive'], ['topics'], ['exceptions'], ['logs']]) {
+    for (const dir of [['memory'], ['decisions'], ['rules'], ['skills', 'operator'], ['skills', 'agentic'], ['topicArchive'], ['topics'], ['logs']]) {
       if (map[dir[0]] === null) continue;
       fs.mkdirSync(dataPath(brainDir, ...dir), { recursive: true });
     }

@@ -201,8 +201,8 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   const parts = [];
   const who = ctx.brainDir ? authors || recordAuthors(ctx.brainDir) : null;
 
-  // 1. rules + applied exceptions (a rule of another operator applies to the project too, marked [by <name>])
-  const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, harness, foreign: (rel) => foreignAuthor(who, rel), layers: ctx.layers });
+  // 1. rules (a rule of another operator applies to the project too, marked [by <name>])
+  const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, foreign: (rel) => foreignAuthor(who, rel), layers: ctx.layers });
   if (includeRules && !rulesHook) parts.push(`${BOOT_MARKERS[0]}\n${rules.shown.trim()}`);
   // On resume the rules hook injects nothing when a hash is recorded, so the hash stays that of the rules in the transcript.
   const recordRules = includeRules && !(rulesHook && source === 'resume');
@@ -248,7 +248,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   if (source === 'compact' && ctx.brainDir) {
     // The compaction summary is no source of rules (agentic-flow-public#18: a thread begun before a migration took the
     // rules of the old brain from its summary as valid and passed its own script default off as the operator's rule).
-    status += `\nPo kompakcii (P-019): pravidlá, výnimky a pokyny platia iba z kontextu tohto štartu („## Pravidlá“ a tento blok), z brainu (find) a z handoveru; pravidlo, hodnota alebo pokyn iba zo zhrnutia (stará pamäť, iný brain, archív migrácie) je nepotvrdený: over ho alebo sa spýtaj operátora; vlastnú hodnotu nevydávaj za pokyn operátora`;
+    status += `\nPo kompakcii (P-019): pravidlá a pokyny platia iba z kontextu tohto štartu („## Pravidlá“ a tento blok), z brainu (find) a z handoveru; pravidlo, hodnota alebo pokyn iba zo zhrnutia (stará pamäť, iný brain, archív migrácie) je nepotvrdený: over ho alebo sa spýtaj operátora; vlastnú hodnotu nevydávaj za pokyn operátora`;
     const held = info.held;
     if (held.length && held[0].handover) {
       // A handover saved long before the compaction must not overrule the newer summary (operator 2026-11-16).

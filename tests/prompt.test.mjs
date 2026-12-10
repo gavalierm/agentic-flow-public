@@ -37,9 +37,6 @@ test('P-047: sensitive scripts refuse in a wake turn and work again after an ope
     const rule = fx.run('save.mjs', ['rule', 'no-force', '--content', 'x']);
     assert.notEqual(rule.status, 0);
     assert.match(rule.out, /P-047/);
-    const exception = fx.run('save.mjs', ['exception', 'P-021', '--wording', 'x', '--reason', 'y']);
-    assert.notEqual(exception.status, 0);
-    assert.match(exception.out, /P-047/);
 
     const claim = fx.run('topic.mjs', ['claim', 'alpha', '--force']);
     assert.notEqual(claim.status, 0);

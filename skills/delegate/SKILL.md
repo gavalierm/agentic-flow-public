@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Použi, keď treba prieskum, zber alebo prípravu dát (čítanie viacerých súborov, grep, logy, dokumentácia) alebo ohraničenú úlohu, ktorej výsledkom má byť záver, nie obsah. Spúšťa pracovníka workflow:worker.
+description: Použi pri rozsiahlom prieskume, zbere alebo príprave dát (veľa súborov, logov, stránok či dokumentácie), ktoré by zaplnili kontext, alebo pri ohraničenej úlohe, ktorej výsledkom má byť záver, nie obsah. Malé čítanie rob sám. Spúšťa pracovníka workflow:worker.
 argument-hint: "prepare --task \"...\" | prepare --task-file <file> [--agent <type>] [--topic <id>] [--implement [web|code|ops] [--topic <id>] [--task-copy <task>]] | check --file <result>"
 ---
 
@@ -22,4 +22,4 @@ nie rozsah zápisu iba slovami zadania, lebo pracovník s povolenou skúškou na
 nie zmena stavu produktov podľa zmienky jedného predajcu z výsledku pracovníka, lebo dodávateľ ich mal na sklade a operátor ich vracal do predaja (agentic-flow-public#104).
 Pracovné súbory pracovníka sú pracovné súbory témy (v brainu v dátach 2.0, inak v repe projektu; cesta v zadaní).
 
-Sám čítaj iba to, čo potrebuješ na rozhodnutie alebo overenie (P-019, P-020).
+Malé čítanie (pár súborov, jedno hľadanie) rob sám: pracovník by ho urobil drahšie a výsledok by si aj tak čítal (P-027).

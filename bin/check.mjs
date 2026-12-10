@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check.mjs --loaded <sha> [--harness claude-code|codex]
+// check.mjs --loaded <sha>
 // Suspected workflow malfunction: first update a release install to the newest release tag of its major version (a new
 // major version is only announced, P-066), then compare the version
 // loaded in this session (boot line `workflow <sha>`) with the installed plugin clone. Newer clone: print the current
@@ -52,7 +52,7 @@ if (same && held) {
 } else {
   try {
     const ctx = loadContext({ requireBrain: false });
-    const res = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, harness: args.harness || 'claude-code', layers: ctx.layers });
+    const res = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, layers: ctx.layers });
     out('newer workflow installed: the rules below replace the rules loaded at session start; skills and hooks change only in a new session or after /clear (tell the operator)');
     out('');
     process.stdout.write(res.text.endsWith('\n') ? res.text : res.text + '\n');

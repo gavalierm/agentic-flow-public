@@ -7,7 +7,7 @@
 //   project.mjs connect <name> [--owner <account|org>] [--repo <repo>] [--brain <repo>] [--rename-brain] [--adopt] [--brain-branch <b>] [--set-aside [<folder>,...]] [--domain "<folder>"] [--root <dir>]
 //     --owner: the repositories of that account or organization the operator's token reaches (as a collaborator too); the
 //     brain is the owner's <name>-brain when it has one, else one in the operator's account; the agent account gets push
-//     access by an invitation only an owner or admin can give: otherwise a NOT line names the step, connect goes on
+//     access by an invitation only an owner or admin can give: otherwise a "not" line names the step, connect goes on
 //     --domain of a domain that exists (its .agentic-domain names a brain): the repo joins that brain, no <name>-brain
 //   project.mjs create <name> [--repo <repo>] --purpose "<one sentence>" [--domain "<folder>"] [--root <dir>]
 // Layout: ~/agentic/<Name>/<repo> (code repositories, each a T3 project) and ~/agentic/<Name>/<name>-brain;
@@ -150,8 +150,8 @@ const mailStep = (r) => [issueMailKey({ projectDir: r.projectDir, brainDir: r.br
 /** restore: the mail key of each separate brain, as `project.mjs mail`; one not set up is a line with the command for later. */
 const restoreMail = (r) => r.brains.map(({ brainDir, projectDir }) => {
   let line;
-  try { line = issueMailKey({ projectDir, brainDir, sessionBrain: session.brainDir }); } catch (err) { line = `mail: NOT set up (${err.message.split('\n')[0]})`; }
-  const later = line.startsWith('mail: NOT') ? `; later, when mail runs: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail ${toPosix(projectDir)}` : '';
+  try { line = issueMailKey({ projectDir, brainDir, sessionBrain: session.brainDir }); } catch (err) { line = `mail: not set up (${err.message.split('\n')[0]})`; }
+  const later = line.startsWith('mail: not set up') ? `; later, when mail runs: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail ${toPosix(projectDir)}` : '';
   return `${path.basename(brainDir)}: ${line}${later}`;
 });
 /** --owner <account|org>: a value, never a bare flag. */

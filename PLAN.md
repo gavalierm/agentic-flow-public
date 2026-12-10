@@ -11,7 +11,7 @@ Repozitáre: `agentic-flow` (tento, plugin `workflow`), `agentic-comms` (pošta 
 | Manifest pluginu, README, inštalácia, aktualizácia | P-048, P-014, P-015 | `agentic-flow/.claude-plugin/plugin.json`, `README.md` |
 | Špecifikácia (zdroj pravdy) | všetky | `agentic-flow/docs/principles/` |
 | Jadro pravidiel | P-001, P-002, P-018, P-019, P-020, P-012, P-047 (text), P-022 | `agentic-flow/rules/*.md` |
-| Zostavenie pravidiel z vrstiev, výnimky | P-035, P-022 | `agentic-flow/bin/rules.mjs`, `<brain>/exceptions/`, `<brain>/local/exceptions.md` |
+| Zostavenie pravidiel z vrstiev | P-035, P-022 | `agentic-flow/bin/rules.mjs`, `rules/` vrstiev |
 | Politika a adaptéry | P-015, P-017, P-026 | `agentic-flow/policy/policy.json`, `bin/adapter.mjs`, `adapters/claude`, `adapters/codex` |
 | Štartovacia sekvencia a rozpočet | P-021, P-022, P-024, P-026 | `agentic-flow/hooks/session-start.mjs` |
 | Stavový riadok, identita vlákna, príznak budenia | P-023 e, P-038, P-047 | `hooks/user-prompt-submit.mjs`, `bin/thread.mjs` |
@@ -54,7 +54,7 @@ Poradie je zvolené tak, aby pilot mohol začať čo najskôr: po M0 sa dá over
 
 ### M2: Štartovacia sekvencia, pravidlá, stavový riadok, adaptér Claude Code
 
-- `rules/*.md` (jadro, krátke), `bin/rules.mjs` (vrstvy, výnimky, odmietnutie výnimky z nemenného princípu, limity 200 riadkov, jadro 10 000 znakov, pravidlá projektu 3 000 znakov).
+- `rules/*.md` (jadro, krátke), `bin/rules.mjs` (vrstvy, limity 200 riadkov, jadro 10 000 znakov, pravidlá projektu 3 000 znakov).
 - `hooks/session-start.mjs` pre všetky zdroje (`startup`, `resume`, `compact`, `clear`): položky P-021 skladané hookom (1, 3–7) v poradí (položku 2 dodáva harness, do kontroly nepatrí), kontrola `.workflow.json` a dostupnosti brain, riadok `workflow <sha>`, pri `compact` navyše handover držanej témy; skopíruje skilly brain (`skills/operator/`, `skills/agentic/`) do `<project>/.claude/skills/` (generované, `.gitignore`, prepíše sa pri každom štarte, žiadne symlinky, P-017); tvrdý limit 15 000 znakov, pri prekročení oznam, nikdy orezanie.
 - `hooks/user-prompt-submit.mjs`: jeden riadok `thread <id> | topic <id> (<state>, mode <mode>) | mail: <n>` (mail: 0 do M4); rozpoznanie šablóny budenia → `WORKFLOW_TURN_SOURCE=wake` v `<brain>/local/threads/<id>.json`; rozpoznanie fráz hlásenia chyby a „ulož“ (bez vkladania obsahu, iba 1 riadok odkazu na skill, trieda c).
 - `hooks/pre-tool-use.mjs`: nebezpečný cieľ cez `git status`/`git check-ignore`, netriviálna zmena (50 riadkov / polovica / 5 súborov) → požiadavka potvrdenia; `find --relates-to` pri úprave súboru → 1 riadok.
@@ -209,7 +209,7 @@ Rozpory alebo medzery špecifikácie rozhodnuté pri implementácii najjednoduch
 10. **SubagentStop** blokuje všetkých subagentov okrem vstavaných `Explore`, `Plan` a `triage` (`policy.harness.subagent_stop_exempt_agent_types`), lebo P-028 sa týka pracovníkov.
 11. **Handover po kompakcii** sa pripája k položke 3 (stav vlákna) hneď za stavový riadok.
 12. **Príznak ťahu** `turn_source` sa nastaví na `operator` pri SessionStart a pri každom prompte bez šablóny budenia; `wake` iba pri šablóne „you have mail in topic“.
-13. **Odmietnuté výnimky** (bez ID, bez dôvodu, nemenný princíp) `rules.mjs` preskočí a vypíše riadok „Odmietnuté výnimky: …“; štart nezastaví.
+13. **Výnimky** workflow nečíta (P-035, operátor 2026-12-10); súbor v `exceptions/` odmietne pre-commit brainu.
 14. **Lint mien (P-004).** Zoznam mien osôb by sám porušil P-004; test namiesto toho kontroluje e-mailové adresy, absolútne domovské cesty a hostname a používateľské meno stroja, na ktorom test beží.
 15. **`brain-init --attach`** v prázdnom klone (vzdialený HEAD mimo `main`) najprv checkoutne `origin/main`.
 16. **Pošta do M4:** `scripts/comms.mjs` je rozhranie (`mailCount`, `registerTopic`) vracajúce „not configured“ bez čakania; stavový riadok má `mail: 0`.
@@ -280,7 +280,7 @@ Workflow pozná dve verzie dát repa (brain aj repo projektu), vybrané kľúčo
 
 Brain (anglické názvy) a repo projektu majú v dátach 2.1 oddelené role (`scripts/layout.mjs`, rola podľa miesta `data_layout`: `policy.json` v koreni = brain, `.brain/policy.json` = repo projektu).
 
-- **Brain:** `topics/<téma>/` (`.tema.json`, `handover.md`, výsledky práce; `tmp/` mimo gitu), `memory/`, `decisions/`, `rules/`, `skills/`, `exceptions/`, `logs/`, `policy.json`, `INDEX.md`; bez výstupov, zdrojov a archívu tém.
+- **Brain:** `topics/<téma>/` (`.tema.json`, `handover.md`, výsledky práce; `tmp/` mimo gitu), `memory/`, `decisions/`, `rules/`, `skills/`, `logs/`, `policy.json`, `INDEX.md`; bez výstupov, zdrojov a archívu tém.
 - **Repo projektu:** kód, `vystupy/<typ>/` (iba triážou pri `done --topic`, téma v hlavičke `topic:`), `zdroje/<téma>/` (`save.mjs source` hneď), `.brain/` (politika, `sources.json`, vedomosti repa), `INDEX.md`. Nekódový obsah zapisuje `save` vo vlastnom klone workflow do cieľovej vetvy (`target_branch`, pri `target_protected` do `topic/<téma>--obsah`).
 - **Osoby:** `osoby/<id>.md` repa operátora (`bin/people.mjs`, `save.mjs person`).
 - **Zhoda dát:** štart session a `save` odmietnu prácu, keď jedno z repa a brainu má dáta 2.1 a druhé iný (`layoutGuard`).

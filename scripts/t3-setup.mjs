@@ -71,7 +71,7 @@ export function linkPluginToProviders({ env = process.env, settingsFile = path.j
       fs.symlinkSync(install, target, 'junction');
       lines.push(`workflow linked into the Claude account ${id} of T3 (${toPosix(target)}): its threads ran without workflow, they load it at their next start`);
     } catch (err) {
-      lines.push(`workflow NOT linked into the Claude account ${id} of T3 (${err.message}): its threads run without workflow`);
+      lines.push(`workflow not linked into the Claude account ${id} of T3 (${err.message}): its threads run without workflow`);
     }
   }
   return lines;
@@ -122,7 +122,7 @@ export function setupT3(dir, { name, repo = path.basename(dir), policy = {}, wel
   if (previous.length) {
     const olds = previous.map((p) => toPosix(p)).join(' or ');
     pending.push(`t3_project_update (project with workspaceRoot ${olds}): workspaceRoot ${toPosix(dir)}; t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when no T3 project has that workspaceRoot`);
-    lines.push(`t3: project NOT added: the setup set aside may have a T3 project with its threads at ${olds}; with the T3 tools: t3_project_list, then t3_project_update its workspaceRoot to ${toPosix(dir)} (its threads stay); t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when none points there; then project.mjs t3 ${toPosix(dir)} --registered`);
+    lines.push(`t3: project not added: the setup set aside may have a T3 project with its threads at ${olds}; with the T3 tools: t3_project_list, then t3_project_update its workspaceRoot to ${toPosix(dir)} (its threads stay); t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when none points there; then project.mjs t3 ${toPosix(dir)} --registered`);
     if (deferWelcome) lines.push(`t3: welcome thread "${WELCOME_TITLE}" starts at wizard end (adoption: records and tidying come first)`);
     return { lines, pending, added: false, deferred: !!(welcome && deferWelcome) };
   }
@@ -136,7 +136,7 @@ export function setupT3(dir, { name, repo = path.basename(dir), policy = {}, wel
   else if (exists) lines.push(`t3: project ${repo} already in T3${welcome && !deferWelcome ? `; its welcome thread "${WELCOME_TITLE}" is not started again: when the project has none (a setup that stopped), start it with project.mjs t3 ${toPosix(dir)} --welcome` : ''}`);
   else {
     pending.push(`t3_project_create (title ${repo}, workspaceRoot ${dir})`);
-    lines.push(`t3: project NOT added (${add.reason}): create it with the T3 tool t3_project_create (title ${repo}, workspaceRoot ${dir})`);
+    lines.push(`t3: project not added (${add.reason}): create it with the T3 tool t3_project_create (title ${repo}, workspaceRoot ${dir})`);
   }
   if (!welcome || exists) return { lines, pending, added };
   if (deferWelcome) {
@@ -157,7 +157,7 @@ export function startWelcome(dir, { name, repo = path.basename(dir), policy = {}
   const start = ready ? runCli(startCmd, ['--title', WELCOME_TITLE, dir, '-'], { run, platform, input: message }) : { ok: false, reason: 'the T3 project is not added yet' };
   if (start.ok) return { lines: [`t3: welcome thread "${WELCOME_TITLE}" started`], pending: [] };
   return {
-    lines: [`t3: welcome thread NOT started (${start.reason}): start it with the T3 tool t3_thread_launch in project ${dir}, title "${WELCOME_TITLE}", message:\n${message}`],
+    lines: [`t3: welcome thread not started (${start.reason}): start it with the T3 tool t3_thread_launch in project ${dir}, title "${WELCOME_TITLE}", message:\n${message}`],
     pending: [`t3_thread_launch (project ${dir}, title ${WELCOME_TITLE}, message: ${message.split('\n')[0]} …)`],
   };
 }

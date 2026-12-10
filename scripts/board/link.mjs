@@ -66,7 +66,7 @@ export function mdPaths(text) {
 }
 
 /** Where the rules of a brain and of the workflow live: the knowledge of the brain and the principles and rules of the workflow. */
-const RULE_KINDS = ['decisions', 'memory', 'skills', 'rules', 'exceptions'];
+const RULE_KINDS = ['decisions', 'memory', 'skills', 'rules'];
 const ruleDirs = (brainDir) => [
   ...(brainDir ? RULE_KINDS.map((k) => dataPath(brainDir, k)) : []),
   path.join(PLUGIN_ROOT, 'docs', 'principles'), path.join(PLUGIN_ROOT, 'rules'),

@@ -493,14 +493,14 @@ export async function run(input) {
   // D-0022 (report 2026-11-17): mail held for the discussion is named once per change of its ids, never hidden as `mail: 0`.
   const heldKey = (info.mail.held || []).map((it) => it.id).join(',');
   if (heldKey && heldKey !== (state?.mail_held_signaled || '')) extras.push(heldMailLine(info.mail));
-  // P-021: rules changed during the session (workflow, brain rules or exceptions) -> once, the changed sections.
+  // P-021: rules changed during the session (workflow or brain rules) -> once, the changed sections.
   // Only the changed sections: 43 of 50 full re-injections arrived as a 2 KB preview, over the 10 000 chars of one hook
   // output (audit 2026-11-11); a state without section hashes (a session begun before) gets the rules in full once.
   let rulesBlock = '';
   let hash = state?.rules_hash ?? null;
   let sections = state?.rules_sections ?? null;
   if (state && (hash || state.rules_hook)) {
-    const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, harness: 'claude-code', layers: ctx.layers });
+    const rules = assembleRules({ brainDir: ctx.brainDir, policy: ctx.policy, layers: ctx.layers });
     const now = rulesHash(rules.text);
     if (hash && now !== hash) {
       const diff = sections ? changedRules(rules.text, sections) : null;

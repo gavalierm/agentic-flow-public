@@ -22,7 +22,7 @@ test('a brain without local/comms.json gets the line; the brain config or the ma
   fs.mkdirSync(brain); fs.mkdirSync(project);
   const client = path.join(root, 'comms.mjs'); fs.writeFileSync(client, '');
   const ctx = { brainDir: brain, projectDir: project, config: { comms: { client } } };
-  assert.match(noMailConfigLine(ctx), /mail: NOT set up for this brain .*project\.mjs mail .*proj.*mail-machine --url/);
+  assert.match(noMailConfigLine(ctx), /mail: not set up for this brain .*project\.mjs mail .*proj.*mail-machine --url/);
   // The machine config (a tunnel) serves the brain: no line, settings use it, install issues no brain key.
   fs.mkdirSync(path.dirname(process.env.WORKFLOW_MACHINE_COMMS), { recursive: true });
   fs.writeFileSync(process.env.WORKFLOW_MACHINE_COMMS, '{"url":"https://posta.example/","key":"k","instance_id":"i1"}');
@@ -40,7 +40,7 @@ test('a brain without local/comms.json gets the line; the brain config or the ma
 test('a failed mail to the maintainer is said at every session start until a report is mailed again', () => {
   assert.equal(maintainerMailLine(), null);
   markMaintainerMail('no maintainer thread on this mail server (404)');
-  assert.match(maintainerMailLine(), /mail to the maintainer does NOT work since .*no maintainer thread.*Úlohy pre operátora.*mail-machine/);
+  assert.match(maintainerMailLine(), /mail to the maintainer does not work since .*no maintainer thread.*Úlohy pre operátora.*mail-machine/);
   markMaintainerMail(null);
   assert.equal(maintainerMailLine(), null);
 });

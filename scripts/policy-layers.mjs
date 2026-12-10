@@ -20,7 +20,6 @@ export const POLICY_KEY_CLASSES = {
   'harness.deny_commands': 'union',
   'harness.subagent_deny_commands': 'union',
   'harness.worker_full_test_commands': 'union',
-  immutable_principles: 'union',
   'harness.ask_commands_except': 'intersect',
   'harness.subagent_stop_exempt_agent_types': 'intersect',
   'domain.allow_outside': 'intersect',
@@ -123,13 +122,12 @@ export function policyIgnoredLine(ignored) {
 
 /**
  * Policy sections that set what an agent may do: the write boundary and its exceptions, the deny, ask and tool lists of
- * the harness, the principles no exception overrides, the limits of a destructive change and the release whose hooks
- * enforce all of it. An agent changes none of them by its own decision, in either direction (operator 2026-11-22: an
+ * the harness, the limits of a destructive change and the release whose hooks enforce all of it. An agent changes none of them by its own decision, in either direction (operator 2026-11-22: an
  * agent with the home folder in domain.allow_outside could rewrite its own policy, and one removed the entry itself and
  * cut its own access). The brain writer asks for the operator's yes (rightsRefusal); the project layer is not concerned,
  * it only tightens (POLICY_KEY_CLASSES).
  */
-export const RIGHTS_SECTIONS = Object.freeze(['domain', 'harness', 'immutable_principles', 'destructive', 'workflow_version']);
+export const RIGHTS_SECTIONS = Object.freeze(['domain', 'harness', 'destructive', 'workflow_version']);
 
 const shown = (e) => (typeof e === 'string' ? e : JSON.stringify(e));
 

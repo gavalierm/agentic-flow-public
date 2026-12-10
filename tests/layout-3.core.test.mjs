@@ -32,7 +32,7 @@ test('the map of layout 3: brain records in the root, no outputs; the project re
   assert.equal(splitRoles(3), true);
   assert.equal(splitRoles(2), false);
   assert.deepEqual(Object.keys(B).sort(), Object.keys(layoutFor(1)).sort());
-  assert.deepEqual(brainEntriesFor(3).slice(0, 8), ['memory/**', 'decisions/**', 'rules/**', 'skills/**', 'exceptions/**', 'logs/**', 'notes/**', 'policy.json']);
+  assert.deepEqual(brainEntriesFor(3).slice(0, 7), ['memory/**', 'decisions/**', 'rules/**', 'skills/**', 'logs/**', 'notes/**', 'policy.json']);
   assert.ok(brainEntriesFor(3).includes('topics/*/.tema.json') && brainEntriesFor(3).includes('topics/*/handover.md'));
 });
 
@@ -83,30 +83,6 @@ test('save and topic write into a brain of layout 3: records in the root, the to
   } finally { fx.cleanup(); }
 });
 
-test('the brain pre-commit of layout 3 checks the records in the root and the handover in topics/; INDEX.md is a valid name', () => {
-  const fx = setup3({ thread: 'l3c' });
-  try {
-    const env = { ...fx.env, WORKFLOW_BRAIN_SCRIPT: '1' };
-    const stage = (rel, content) => {
-      fs.mkdirSync(path.dirname(path.join(fx.brain, rel)), { recursive: true });
-      fs.writeFileSync(path.join(fx.brain, rel), content);
-      gitq(fx.brain, 'add', '-f', rel);
-    };
-    const commit = () => { const c = spawnSync('git', ['commit', '-q', '-m', '[brain-script] x'], { cwd: fx.brain, env, encoding: 'utf8' }); return { status: c.status, out: c.stdout + c.stderr }; };
-    stage('memory/no-key.md', '---\norigin: operator\n---\nx\n');
-    let r = commit();
-    assert.equal(r.status, 1); assert.match(r.out, /record needs frontmatter key/);
-    gitq(fx.brain, 'reset', '-q');
-    stage('topics/t/handover.md', '## Zadanie\na\n');
-    r = commit();
-    assert.equal(r.status, 1); assert.match(r.out, /handover missing section/);
-    gitq(fx.brain, 'reset', '-q');
-    stage('INDEX.md', '# INDEX\n');
-    r = commit();
-    assert.doesNotMatch(r.out, /INDEX\.md: path must be english/, r.out);
-  } finally { fx.cleanup(); }
-});
-
 test('brain-init without --layout makes a brain of layout 3 from templates/brain-3', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-l3-init-'));
   try {
@@ -117,8 +93,8 @@ test('brain-init without --layout makes a brain of layout 3 from templates/brain
     const { brain_id: id, ...policy } = JSON.parse(fs.readFileSync(path.join(brain, 'policy.json'), 'utf8'));
     assert.deepEqual(policy, { data_layout: '2.1' });
     assert.match(id, /^[0-9a-f]{12}$/);
-    for (const d of ['topics', 'memory', 'decisions', 'rules', 'skills/agentic', 'exceptions', 'logs']) assert.ok(fs.existsSync(path.join(brain, d)), d);
-    for (const d of ['.brain', 'vystupy', 'zdroje', 'temy']) assert.ok(!fs.existsSync(path.join(brain, d)), d);
+    for (const d of ['topics', 'memory', 'decisions', 'rules', 'skills/agentic', 'logs']) assert.ok(fs.existsSync(path.join(brain, d)), d);
+    for (const d of ['.brain', 'vystupy', 'zdroje', 'temy', 'exceptions']) assert.ok(!fs.existsSync(path.join(brain, d)), d);
     assert.match(fs.readFileSync(path.join(brain, '.gitignore'), 'utf8'), /^topics\/\*\/tmp\/$/m);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -127,7 +103,7 @@ test('session start and save refuse a project repo whose layout does not fit its
   const fx = setup3({ thread: 'l3d', projectLayout: 2 });
   try {
     const h = fx.hook('session-start.mjs', { source: 'startup' });
-    assert.match(h.context, /STOP, work refused: data of repo .*project is 2\.0, the brain of its domain .*brain has 2\.1/);
+    assert.match(h.context, /work refused: data of repo .*project is 2\.0, the brain of its domain .*brain has 2\.1/);
     assert.match(h.context, new RegExp(`git -C ${fx.project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} pull`));
     assert.doesNotMatch(h.context, /Dáta tohto repa/);
     const r = fx.run('save.mjs', ['memory', 'project', 'site', '--content', 'Web beží na serveri x.']);

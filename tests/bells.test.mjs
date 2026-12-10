@@ -138,18 +138,3 @@ test('message bells of mail model 2: recipient closed, code answer busy / otázk
   // No version branch: a field of model 1 (answer_origin code) is no code answer.
   assert.doesNotMatch(messageBellLine('no-reply', 'm11', { ...base, answer_state: 'busy', answer_origin: 'code' }), /busy/);
 });
-
-test('continuation bell: counted in .tema.json for the topic with a next step; a wake bell is not', () => {
-  const fx = stubbed({ messages: [] });
-  try {
-    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'ops']).status, 0);
-    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--next', 'krok']).status, 0);
-    const turn = () => JSON.parse(fs.readFileSync(path.join(fx.brain, 'topics', 'alpha', 'topic.json'), 'utf8')).turn || {};
-    fx.hook('user-prompt-submit.mjs', { prompt: 'you have mail in topic alpha' });
-    assert.equal(turn().continues ?? null, null);
-    const r = fx.hook('user-prompt-submit.mjs', { prompt: 'turn ended with a next step, continue from handover' });
-    assert.match(r.context, /turn ended with a next step in the handover: do that step now/);
-    assert.equal(turn().continues.n, 1);
-    assert.equal(fx.state().turn_source, 'keepalive');
-  } finally { fx.cleanup(); }
-});

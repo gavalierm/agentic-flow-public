@@ -16,35 +16,16 @@ function tmpBrain() {
   return dir;
 }
 
-test('layers apply in order harness < machine < project < local; applied exceptions are listed', () => {
+// Operator 2026-12-10: no exceptions. The one saved exception (a project brain) was a stale copy of P-003 that ordered the
+// opposite of the core; a file in exceptions/ must never reach the rules again.
+test('exception files are not read: the core principle stays as the workflow wrote it', () => {
   const brain = tmpBrain();
   try {
-    fs.writeFileSync(path.join(brain, 'exceptions', 'harness-claude-code.md'), '### P-034: Node\nZnenie: harness wording\nDôvod: h\n');
-    fs.writeFileSync(path.join(brain, 'exceptions', 'project.md'), '### P-034: Node\nZnenie: project wording\nDôvod: p\n\n### P-010\nZnenie: limit 30\nDôvod: small project\n');
+    fs.writeFileSync(path.join(brain, 'exceptions', 'project.md'), '### P-003: Old\nZnenie: project wording\nDôvod: p\n');
     fs.writeFileSync(path.join(brain, 'local', 'exceptions.md'), '### P-010\nZnenie: local limit 20\nDôvod: test\n');
-    const res = assembleRules({ brainDir: brain, policy: loadPolicy(null), harness: 'claude-code', machine: 'box' });
-    assert.deepEqual(res.errors, []);
-    assert.deepEqual(res.applied, [{ id: 'P-034', layer: 'project' }, { id: 'P-010', layer: 'local' }]);
-    assert.match(res.text, /### P-010[^\n]*\(výnimka: local\)\nlocal limit 20/);
-    assert.doesNotMatch(res.text, /harness wording/);
-    assert.match(res.text, /P-034[^\n]*\(výnimka: project\)\nproject wording/);
-    assert.match(res.text, /Výnimky: P-034 \(project\), P-010 \(local\)/);
-    assert.ok(res.text.indexOf('### P-001') < res.text.indexOf('Výnimky:'));
-  } finally { fs.rmSync(brain, { recursive: true, force: true }); }
-});
-
-test('immutable principle, missing ID and missing reason are refused and reported', () => {
-  const brain = tmpBrain();
-  try {
-    fs.writeFileSync(path.join(brain, 'exceptions', 'project.md'), '### P-001\nZnenie: read everything\nDôvod: speed\n\n### Something\nZnenie: x\nDôvod: y\n\n### P-034\nZnenie: bash ok\n');
     const res = assembleRules({ brainDir: brain, policy: loadPolicy(null) });
-    assert.deepEqual(res.applied, []);
-    assert.equal(res.errors.length, 3);
-    assert.ok(res.errors.some((e) => /P-001 is immutable/.test(e)));
-    assert.ok(res.errors.some((e) => /no principle ID/.test(e)));
-    assert.ok(res.errors.some((e) => /Dôvod/.test(e)));
-    assert.match(res.text, /Odmietnuté výnimky:/);
-    assert.doesNotMatch(res.text, /read everything/);
+    assert.doesNotMatch(res.text, /project wording|local limit 20|Výnimk/);
+    assert.match(res.text, /### P-003/);
   } finally { fs.rmSync(brain, { recursive: true, force: true }); }
 });
 

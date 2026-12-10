@@ -10,7 +10,7 @@
 //     repos of 9 domains is 1 ms a poll, measured 2026-12-07);
 //   - the page never names a path: a record it may open has a `ref` and the server maps the ref to the file (refs). A link
 //     to a rule a reply cites names its file (link.mjs boardLink): the server opens it only as the file of a ref (refOf),
-//     and the refs also hold the text files of the skills, the rules and exceptions of the brain and the principles and
+//     and the refs also hold the text files of the skills, the rules of the brain and the principles and
 //     rules of the workflow (operator 2026-12-10: a cited rule opens with one click).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -187,12 +187,11 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const ruleRecs = safe(() => readRules(b.dir), []);
   const rules = ruleRecs.length;
   const counts = { topics: topics.filter((t) => !t.main).length, decisions: decisions.length, memory: memory.length, skills: skills.length, rules, notesOpen: notes.filter((n) => n.state === 'open').length };
-  // The rules a reply may cite by their file, refs only (no record of the page): the text files beside a SKILL.md, the
-  // rules and the exceptions of the brain.
+  // The rules a reply may cite by their file, refs only (no record of the page): the text files beside a SKILL.md and the
+  // rules of the brain.
   const rel = (abs) => toPosix(path.relative(b.dir, abs));
   for (const r of raw.skill) for (const f of safe(() => mdBeside(r.abs), [])) ref('skill-text', rel(f), f);
   for (const r of ruleRecs) ref('rule', rel(r.abs), r.abs);
-  for (const f of safe(() => mdIn(dataPath(b.dir, 'exceptions')), [])) ref('exception', rel(f), f);
 
   // The projects: the knowledge of the main checkout of each repo (a record a topic worktree changed is not merged yet:
   // `topic` of repoRecords), a skill by its SKILL.md (the text files beside it are parts of the skill).

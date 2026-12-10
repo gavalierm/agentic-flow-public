@@ -211,19 +211,19 @@ function pullIfClean(dir, label) {
 /**
  * Activation of a brain clone on restore, the same as `brain-init.mjs --attach` (P-024): core.hooksPath, executable
  * hooks (a 100644 hook gets 100755 in a brain script commit), local/. What the attach committed goes to origin with brainSync. A brain that
- * cannot be attached is a NOT line with the command, restore goes on.
+ * cannot be attached is a "not" line with the command, restore goes on.
  */
 function attachBrain(brainDir, label) {
   let res;
   try { res = brainInit(brainDir, { attach: true }); } catch (err) {
-    return [`${label}: brain NOT attached (${err.message.split('\n')[0]}): node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'brain-init.mjs'))} ${toPosix(brainDir)} --attach`];
+    return [`${label}: brain not attached (${err.message.split('\n')[0]}): node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'brain-init.mjs'))} ${toPosix(brainDir)} --attach`];
   }
   const lines = [`${label}: brain attached (core.hooksPath .githooks; ${res.created.join('; ')})`];
   // brainSync, not a bare push: a brain left unpulled above (only the hook modes made it dirty) is behind origin.
   if (res.created.some((c) => c.startsWith('committed')) && git(['remote', 'get-url', 'origin'], { cwd: brainDir }).ok) {
     const sync = brainSync(brainDir);
     lines.push(sync.pushed ? `${label}: attach commit pushed (brain synced with origin)`
-      : `${label}: attach commit NOT pushed (${sync.error || `disagreement with origin: ${(sync.conflict || []).join(', ')}`}); the next brain write pushes it`);
+      : `${label}: attach commit not pushed (${sync.error || `disagreement with origin: ${(sync.conflict || []).join(', ')}`}); the next brain write pushes it`);
   }
   return lines;
 }
@@ -321,7 +321,7 @@ function setAsideNamed(root, setAside) {
 // owner: the account or organization of the code repository when it is not the operator's (the operator is a
 // collaborator there). Its brain is cloned from that owner when it has one, else it is the operator's (found or created
 // there: a new repository can be created only in the token's own account). The agent account gets push access where the
-// operator's token can give it; where it cannot (not owner or admin), a NOT line says the step, connect goes on.
+// operator's token can give it; where it cannot (not owner or admin), a "not" line says the step, connect goes on.
 export async function connect({ project, repo = null, brain = null, renameBrain = false, adopt = false, brainBranch = null, setAside = false, domain = null, owner: ownerOpt = null, root = DEFAULT_ROOT, apiUrl = DEFAULT_API_URL, tokenFile = DEFAULT_TOKEN_FILE, agentTokenFile = DEFAULT_AGENT_TOKEN_FILE, remoteFor = sshRemote }) {
   const token = readToken(tokenFile);
   const me = await ghOwner(apiUrl, token);
@@ -463,7 +463,7 @@ async function cloneCodeRepo({ apiUrl, token, owner, repoName, agentTokenFile, f
   const lines = [];
   const access = await grantAgentAccess(apiUrl, token, owner, repoName, agentTokenFile, { foreign });
   if (access) lines.push(access);
-  try { lines.push(cloneInto(remoteFor(owner, repoName), projectDir, repoName)); } catch (err) { throw new Error(access && / NOT /.test(access) ? `${err.message}; ${access}` : err.message); }
+  try { lines.push(cloneInto(remoteFor(owner, repoName), projectDir, repoName)); } catch (err) { throw new Error(access && / not accepted /.test(access) ? `${err.message}; ${access}` : err.message); }
   const info = await gh(apiUrl, token, 'GET', `/repos/${owner}/${repoName}`);
   const parent = info.status === 200 && info.json?.fork ? info.json.parent?.full_name : null;
   if (parent) {
@@ -620,7 +620,7 @@ export function setMachineMail({ url = null, instance = null, instanceId, keyFil
   let got = null; try { got = JSON.parse(String(h.stdout || '')).instance_id; } catch { got = null; }
   return got === instanceId
     ? `mail: machine config written (${toPosix(file)}), the server answers (instance ${instanceId}); brains without their own <brain>/local/comms.json use it`
-    : `mail: machine config written (${toPosix(file)}), but the server did NOT answer with instance ${instanceId} (${String(h.stderr || h.stdout || `exit ${h.status}`).trim().split('\n')[0]}): check --url and the key`;
+    : `mail: machine config written (${toPosix(file)}), but the server did not answer with instance ${instanceId} (${String(h.stderr || h.stdout || `exit ${h.status}`).trim().split('\n')[0]}): check --url and the key`;
 }
 
 export function issueMailKey({ projectDir, brainDir, sessionBrain, client = servicesClient(), run = spawnSync }) {
@@ -637,8 +637,8 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   // Only instance and instance_id are read: the new brain gets a key of its own.
   const src = [sessionBrain && dataPath(sessionBrain, 'local', 'comms.json'), process.env.WORKFLOW_COMMS_CONFIG]
     .filter(Boolean).map((f) => readJson(path.resolve(f), null)).find((c) => c?.instance && c?.instance_id) || null;
-  if (!src) return `mail: NOT set up (this session has no mail config with instance and instance_id): ${how}`;
-  if (!exists(client)) return `mail: NOT set up (mail client ${toPosix(client)} not found): ${how}`;
+  if (!src) return `mail: not set up (this session has no mail config with instance and instance_id): ${how}`;
+  if (!exists(client)) return `mail: not set up (mail client ${toPosix(client)} not found): ${how}`;
   const json = (text) => { try { return JSON.parse(String(text || '')); } catch { return null; } };
   const r = run(process.execPath, [client, 'key', 'add', '--instance', src.instance, '--sender', sender], { encoding: 'utf8', timeout: 15000 });
   let res = json(r.stdout);
@@ -652,7 +652,7 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   }
   if (!res?.key) {
     const why = json(r.stderr)?.error || String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n')[0];
-    return `mail: NOT set up (key add failed: ${why}): ${how}`;
+    return `mail: not set up (key add failed: ${why}): ${how}`;
   }
   // Whole or not at all (a rename): a config cut short reads as "exists" and holds no key.
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -660,5 +660,5 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   fs.renameSync(`${target}.tmp`, target);
   const h = run(process.execPath, [client, 'health', '--config', target], { encoding: 'utf8', timeout: 15000 });
   const ok = h.status === 0 && json(h.stdout)?.instance_id === src.instance_id;
-  return `mail: key issued for sender ${sender} (<brain>/local/comms.json)${ok ? ', service answers' : '; the service did NOT answer: run comms.mjs status in the project'}`;
+  return `mail: key issued for sender ${sender} (<brain>/local/comms.json)${ok ? ', service answers' : '; the service did not answer: run comms.mjs status in the project'}`;
 }

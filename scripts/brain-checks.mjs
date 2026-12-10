@@ -221,27 +221,6 @@ export function checkFrontmatterKeys(text, file) {
   return errors;
 }
 
-export function checkExceptions(text, file, immutable = []) {
-  const errors = [];
-  const blocks = String(text).split(/^(?=### )/m).filter((b) => b.startsWith('### '));
-  const seen = new Set();
-  for (const block of blocks) {
-    const head = block.split('\n')[0];
-    const m = /^###\s+(P-\d{3})\b/.exec(head);
-    if (!m) {
-      errors.push(`${file}: exception heading "${head.trim()}" has no principle ID (P-035)`);
-      continue;
-    }
-    const id = m[1];
-    if (seen.has(id)) errors.push(`${file}: principle ${id} overridden twice in one file (P-035)`);
-    seen.add(id);
-    if (immutable.includes(id)) errors.push(`${file}: ${id} is immutable and cannot be overridden (P-035)`);
-    if (!/^Znenie:\s*\S/m.test(block)) errors.push(`${file}: exception ${id} has no "Znenie:" line (P-035)`);
-    if (!/^Dôvod:\s*\S/m.test(block)) errors.push(`${file}: exception ${id} has no "Dôvod:" line (P-035)`);
-  }
-  return errors;
-}
-
 // Brain paths of the checks below, from the map (layout.mjs) of one layout version (memoized); a check has the relative
 // path only, no brain root, so the caller names the version of the brain (default 1) and the role of the repo (the
 // knowledge of a project repo in layout 3 is in .brain/, scripts/repo-knowledge.mjs).
@@ -294,9 +273,8 @@ export function checkBrainFile(relPath, content, { policy, hasOrigin = true, ver
     const limit = policy?.limits?.skill_description_chars ?? 300;
     if (data.description && String(data.description).length > limit) errors.push(`${rel}: description over ${limit} chars (P-022)`);
   }
-  if (EXCEPTION_PATH.test(rel)) {
-    errors.push(...checkExceptions(content, rel, policy?.immutable_principles ?? []));
-  }
+  // Exceptions are not read since operator 2026-12-10 (P-035): a new or changed file there would be a rule nobody loads.
+  if (EXCEPTION_PATH.test(rel)) errors.push(`${rel}: exceptions are not read (P-035): a different behaviour goes into the scope of the rule; a workflow principle that does not fit the project goes to the workflow maintainer (error.mjs report)`);
   if (RECORD_PATH.test(rel)) {
     const { data } = parseFrontmatter(content);
     if (!data.key) errors.push(`${rel}: record needs frontmatter key (P-031)`);

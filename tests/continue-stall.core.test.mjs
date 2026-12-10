@@ -40,6 +40,7 @@ test('count, cap and stuck: the third continuation wake is the last, marks the s
       assert.equal(turnOf(fx).stuck ?? null, null);
       assert.doesNotMatch(r.context, /stuck:/);
       assert.match(r.context, /turn ended with a next step in the handover: do that step now/);
+      assert.equal(stateOf(fx).turn_source, 'keepalive');
       assert.equal(stop(fx).decision, undefined);
       assert.equal(stateOf(fx).last_close.next, 'krok A', `wake ${n}: the step goes on`);
     }

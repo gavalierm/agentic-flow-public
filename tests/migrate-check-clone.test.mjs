@@ -87,7 +87,7 @@ test('a clone not pulled after the domain moved to data 2.1: the session start r
     makeLayout2Repo(fx.project, 3);
     const opts = { cwd: clone, projectDir: clone };
     let h = fx.hook('session-start.mjs', { source: 'startup' }, opts);
-    assert.match(h.context, /STOP, work refused: data of repo .*project-b is 2\.0, the brain of its domain .* has 2\.1/, h.context);
+    assert.match(h.context, /work refused: data of repo .*project-b is 2\.0, the brain of its domain .* has 2\.1/, h.context);
     assert.match(h.context, /git -C \S*project-b pull/);
     gitq(clone, 'pull', '-q');
     h = fx.hook('session-start.mjs', { source: 'startup' }, opts);

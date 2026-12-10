@@ -23,6 +23,8 @@ Celá sada beží cez `scripts/test-slot.mjs` (D-0069; preťaženie 2026-11-15: 
 
 - Test jadra overuje zmluvu správania (čo platí vždy), nie jednu historickú chybu; podobné prípady patria do jedného testu, nie do nového súboru.
 - Oprava chyby: najprv over, či chybu nepokrýva test jadra; ak áno, dopíš prípad do neho. Inak test opravy so `// ttl:` (30 dní); po vypršaní ho rotácia zmaže.
+- Zmena správania (operátor 2026-12-10): prípad, ktorý na novom kóde padá, nahradí nový prípad na jeho mieste; starý sa zmaže, nepíše sa vedľa a neupravuje sa naslepo, aby prešiel. Zmaže sa iba po zaradení: pád je zamýšľaná zmena (nový prípad padá na starom kóde, `git worktree add --detach`). Nezamýšľaný pád je chyba kódu a prípad ostáva. Maže sa prípad, nie súbor: súbor chráni aj iné správanie.
+- Duplicita testu je chyba ako duplicita kódu (DRY, operátor 2026-12-10): prípad, ktorý overuje to isté správanie ako iný prípad, sa zmaže; ostane jeden, ten s presnejším tvrdením. Nový test preto najprv hľadá existujúci prípad toho správania a mení ho.
 - Test nepoužíva absolútne cesty, mená osôb ani súkromných projektov (P-004; kontroluje `lint.test.mjs`).
 
 ## Rotácia

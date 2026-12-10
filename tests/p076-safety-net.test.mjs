@@ -1,7 +1,7 @@
 // ttl: 2026-12-15
 // P-076 (agent-alice/D-0094): skills and rules lead the work, a hook is only the safety net. The refusals that cost repeated
 // work on 2026-11-15 are loosened: the handover has no line limit (1), a step that names another topic is written without
-// a warning (2; the copied-state check of the handoff tracking is removed, flow v2 plan O6), a question turn refuses nothing (3), the rule judge reads the project exceptions (4), a bell
+// a warning (2; the copied-state check of the handoff tracking is removed, flow v2 plan O6), a question turn refuses nothing (3), a bell
 // turn runs done --topic its own handover orders (5; save.mjs promote is gone with the triage of layout 2, plan B12), the operator's yes pairs with the call by the target of
 // the dialog, also before the first call, once (6), a brief names the work folder of any held topic (7), every hook
 // refusal is counted by kind and consolidate lists the most frequent (8), and a refusal names the way that passes (9).
@@ -62,26 +62,6 @@ test('point 3: in a question turn the first write passes; the line in the contex
     assert.notEqual(out.permissionDecision, 'deny', out.permissionDecisionReason);
     assert.match(ups.context, /do not make it \(P-063\)/);
     assert.doesNotMatch(ups.context, /refused once \(P-063\)/);
-  } finally { fx.cleanup(); }
-});
-
-test('point 4: the rule judge reads the project exceptions: a conflict with a principle under an exception is no conflict', () => {
-  const fx = setup();
-  try {
-    const promptFile = path.join(fx.root, 'judge-prompt.txt');
-    const verdict = JSON.stringify({ overlaps: [], conflicts: [{ id: 'P-010', how: 'other index limit' }], code_instead: '' });
-    const judge = { env: { WORKFLOW_RULE_JUDGE: 'on', WORKFLOW_RULE_JUDGE_CMD: `cat > '${promptFile}'; echo '${verdict}'` } };
-    const rule = ['rule', 'small-index', '--content', 'Index pamäte tohto projektu smie mať 30 riadkov.', '--enforced-by', 'src/app.js'];
-    let r = fx.run('save.mjs', rule, judge);
-    assert.equal(r.status, 1, r.out);
-    assert.match(r.stderr, /conflicts with P-010/);
-    assert.equal(fx.run('save.mjs', ['exception', 'P-010', '--wording', 'Index pamäte smie mať 30 riadkov.', '--reason', 'malý projekt'], judge).status, 0);
-    r = fx.run('save.mjs', rule, judge);
-    assert.equal(r.status, 0, r.out);
-    assert.ok(fx.exists('rules/small-index.md'));
-    // the judge saw the principle in the wording of the exception
-    const prompt = fs.readFileSync(promptFile, 'utf8');
-    assert.match(prompt, /### P-010 \(výnimka projektu: project\)\nIndex pamäte smie mať 30 riadkov\./);
   } finally { fx.cleanup(); }
 });
 

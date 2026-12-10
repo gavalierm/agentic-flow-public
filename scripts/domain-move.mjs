@@ -93,7 +93,7 @@ function rewriteBrain(project, brain, src, dest, home, env) {
     // Only whole path prefixes: <old>/..., <old>" or <old> at the end, not <old>-other.
     for (const form of forms) text = text.split(form).reduce((acc, part, i) => (i === 0 ? part : acc + (/^($|[/"'`\s),\]])/.test(part) ? destOf(form) : form) + part), '');
     const r = node([path.join(PLUGIN_ROOT, 'bin', 'brain.mjs'), 'write', f, '--project', project, '--stdin', '--message', `domain moved to ${toPosix(dest)}: absolute paths in ${f} (P-052)`], { input: text, cwd: project, env: { ...env, WORKFLOW_PROJECT_DIR: project } });
-    lines.push(r.status === 0 ? `brain ${path.basename(brain)}: ${f} rewritten` : `brain ${path.basename(brain)}: ${f} NOT rewritten (${(r.stderr || r.stdout).trim().split('\n').pop()})`);
+    lines.push(r.status === 0 ? `brain ${path.basename(brain)}: ${f} rewritten` : `brain ${path.basename(brain)}: ${f} not rewritten (${(r.stderr || r.stdout).trim().split('\n').pop()})`);
   }
   return lines;
 }
@@ -149,12 +149,12 @@ export function moveDomain(domainDir, { root = machineRoot(), home = os.homedir(
   }
   if (!lexists(src)) {
     try { fs.symlinkSync(dest, src, 'dir'); lines.push(`moved ${toPosix(src)} -> ${toPosix(dest)} (old path kept as a symlink for running threads and scripts)`); }
-    catch (err) { lines.push(`moved ${toPosix(src)} -> ${toPosix(dest)}; the old path is NOT kept as a link (${err.code || err.message}): threads, scripts and services that use it need the new path`); }
+    catch (err) { lines.push(`moved ${toPosix(src)} -> ${toPosix(dest)}; the old path is not kept as a link (${err.code || err.message}): threads, scripts and services that use it need the new path`); }
   }
   for (const h of plan.history) {
     const to = path.join(plan.historyDir, h.to);
     if (lexists(to)) continue;
-    try { fs.symlinkSync(h.from, to); lines.push(`history: ${h.to} -> ${h.from}`); } catch (err) { lines.push(`history: ${h.to} NOT linked to ${h.from} (${err.code || err.message})`); }
+    try { fs.symlinkSync(h.from, to); lines.push(`history: ${h.to} -> ${h.from}`); } catch (err) { lines.push(`history: ${h.to} not linked to ${h.from} (${err.code || err.message})`); }
   }
   const trusted = copyTrust(src, dest, trustFile);
   lines.push(`trust: ${trusted} entries copied in ${toPosix(trustFile)}`);
@@ -219,7 +219,7 @@ export function finishMove(oldDir, { home = os.homedir(), to = null } = {}) {
     ...all.filter((n) => n.endsWith('.moving') && of(n.slice(0, -7), newName)).map((n) => n.slice(0, -7)),
     ...all.filter((n) => of(n, oldName) && !of(n, newName)).map((n) => newName + n.slice(oldName.length)),
   ]);
-  for (const n of names) { try { swap(n); } catch (err) { lines.push(`history: ${n} NOT swapped (${err.code || err.message}); run finish again`); } }
+  for (const n of names) { try { swap(n); } catch (err) { lines.push(`history: ${n} not swapped (${err.code || err.message}); run finish again`); } }
   if (!lines.length) lines.push(`history of ${toPosix(dest)}: nothing to swap`);
   if (link) lines.push(`the symlink ${toPosix(src)} stays while threads, scripts or services use the old path (${oldName})`);
   return lines;

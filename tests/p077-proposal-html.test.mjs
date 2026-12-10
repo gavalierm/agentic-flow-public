@@ -14,7 +14,7 @@ test('the rule, the proposal skill, the principle and the save skill say a propo
   assert.match(skill, /html_preview.*html_render/);
   assert.match(skill, /save\.mjs result <súbor> --as navrh-<názov>\.html/);
   assert.ok(skill.match(/^description: (.*)$/m)[1].length <= 300, 'description is a trigger of at most 300 chars (P-022)');
-  assert.match(read('../docs/principles/P-077.md'), /MUSÍ mať jednu z troch foriem.*Nie súbor `\.md`/);
+  assert.match(read('../docs/principles/P-077.md'), /musí mať jednu z troch foriem.*Nie súbor `\.md`/);
   assert.match(read('../docs/principles/README.md'), /\[P-077\]\(P-077\.md\)/);
   assert.match(read('../skills/save/SKILL.md'), /návrh pre operátora je stránka `\.html`, nie `\.md` \(P-077\)/);
 });

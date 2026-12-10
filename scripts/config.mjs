@@ -36,8 +36,8 @@ const REPO_FILES = ['.githooks/**', '.gitattributes', '.gitignore', '.workflow.j
  */
 export function brainEntriesFor(version = 1) {
   const L = layoutFor(version);
-  if (L.scratch !== null) return [...['memory', 'decisions', 'rules', 'skills', 'topics', 'exceptions', 'logs'].map((n) => `${L[n]}/**`), L.policy, ...REPO_FILES];
-  const data = L.policy.includes('/') ? [`${L.policy.split('/')[0]}/**`, `${L.decisions}/**`] : [...['memory', 'decisions', 'rules', 'skills', 'exceptions', 'logs', 'notes'].map((n) => `${L[n]}/**`), L.policy];
+  if (L.scratch !== null) return [...['memory', 'decisions', 'rules', 'skills', 'topics', 'logs'].map((n) => `${L[n]}/**`), L.policy, ...REPO_FILES];
+  const data = L.policy.includes('/') ? [`${L.policy.split('/')[0]}/**`, `${L.decisions}/**`] : [...['memory', 'decisions', 'rules', 'skills', 'logs', 'notes'].map((n) => `${L[n]}/**`), L.policy];
   return [...data, `${L.topics}/*/${L.topicFile}`, `${L.topics}/*/${L.handover}`, ...REPO_FILES];
 }
 /** Template entries of the brain at root, by its layout. */
@@ -77,7 +77,9 @@ export function setMachineRoot(dir, env = process.env) {
 }
 const NAME_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 // Brain layout of the workflow template (P-024).
-export const BRAIN_MARKS = [LAYOUT.topics, LAYOUT.logs, LAYOUT.exceptions];
+// exceptions/ is no mark since the exceptions are not read (P-035, 2026-12-10): git keeps no empty folder, so a clone of a
+// brain without exceptions/.gitkeep was classified as code.
+export const BRAIN_MARKS = [LAYOUT.topics, LAYOUT.logs];
 // Layout 2: the data folder (.brain) and the topics (temy) in the root, beside .githooks.
 const BRAIN_MARKS_2 = [layoutFor(2).policy.split('/')[0], layoutFor(2).topics];
 // Files of older agent setups: rules and memory kept outside the workflow brain format.

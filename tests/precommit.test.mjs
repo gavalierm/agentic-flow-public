@@ -32,7 +32,7 @@ test('manual commit without the script marker is rejected', () => {
   } finally { fx.cleanup(); }
 });
 
-test('file in local/, handover without a section, exception without ID, agentic skill without origin are rejected', () => {
+test('file in local/, handover without a section, a file in exceptions/, agentic skill without origin are rejected', () => {
   const fx = setup();
   try {
     stage(fx, 'local/index/x.md', 'x');
@@ -46,14 +46,10 @@ test('file in local/, handover without a section, exception without ID, agentic 
     assert.equal(r.status, 1); assert.match(r.out, /handover missing section "## Súbory"/); assert.doesNotMatch(r.out, /lines, limit/);
     spawnSync('git', ['reset', '-q'], { cwd: fx.brain });
 
-    stage(fx, 'exceptions/project.md', '### Node everywhere\nZnenie: x\nDôvod: y\n');
+    // operator 2026-12-10: exceptions are not read; a file there would be a rule nobody loads
+    stage(fx, 'exceptions/project.md', '### P-034\nZnenie: x\nDôvod: y\n');
     r = commit(fx, '[brain-script] x', { script: true });
-    assert.equal(r.status, 1); assert.match(r.out, /no principle ID/);
-    spawnSync('git', ['reset', '-q'], { cwd: fx.brain });
-
-    stage(fx, 'exceptions/machine-x.md', '### P-034\nZnenie: x\n');
-    r = commit(fx, '[brain-script] x', { script: true });
-    assert.equal(r.status, 1); assert.match(r.out, /Dôvod/);
+    assert.equal(r.status, 1); assert.match(r.out, /exceptions are not read \(P-035\)/);
     spawnSync('git', ['reset', '-q'], { cwd: fx.brain });
 
     stage(fx, 'skills/agentic/foo/SKILL.md', '---\nname: foo\ndescription: Použi, keď foo\n---\nx\n');
@@ -67,7 +63,7 @@ test('file in local/, handover without a section, exception without ID, agentic 
   } finally { fx.cleanup(); }
 });
 
-test('layout 3: the same checks on the records in the brain root and the handover in topics/', () => {
+test('layout 3: the same checks on the records in the brain root and the handover in topics/; INDEX.md is a valid name', () => {
   const fx = setup3({ thread: 'pc3' });
   try {
     stage(fx, 'memory/x.md', '---\norigin: operator\n---\nx\n');
@@ -77,6 +73,10 @@ test('layout 3: the same checks on the records in the brain root and the handove
     stage(fx, 'topics/t/handover.md', '## Zadanie\na\n');
     r = commit(fx, '[brain-script] x', { script: true });
     assert.equal(r.status, 1); assert.match(r.out, /handover missing section/);
+    spawnSync('git', ['reset', '-q'], { cwd: fx.brain });
+    stage(fx, 'INDEX.md', '# INDEX\n');
+    r = commit(fx, '[brain-script] x', { script: true });
+    assert.doesNotMatch(r.out, /INDEX\.md: path must be english/, r.out);
     spawnSync('git', ['reset', '-q'], { cwd: fx.brain });
     stage(fx, 'skills/agentic/foo/SKILL.md', '---\nname: foo\ndescription: Použi, keď foo\norigin: error\n---\nx\n');
     r = commit(fx, '[brain-script] ok', { script: true });

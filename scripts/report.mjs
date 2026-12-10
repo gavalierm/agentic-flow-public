@@ -357,8 +357,8 @@ export async function report(ctx, { text, title, fromId, to, skill } = {}, env =
   // Operator 2026-11-18: the issue is a fallback, not the channel; an agent that took it quietly left the broken mail
   // unfixed. The machine keeps the mark (session start says it until a report is mailed again) and the line asks for it.
   markMaintainerMail(mail.why, env);
-  if (line) return { reported: true, line: `${line}. The mail to the maintainer does NOT work (${mail.why}): say it to the operator in this reply; ${taskLine(ctx, `pošta k správcovi workflow nefunguje (${mail.why}): nastav poštu stroja, ${MAIL_FIX()}`)}` };
+  if (line) return { reported: true, line: `${line}. The mail to the maintainer does not work (${mail.why}): say it to the operator in this reply; ${taskLine(ctx, `pošta k správcovi workflow nefunguje (${mail.why}): nastav poštu stroja, ${MAIL_FIX()}`)}` };
   const file = draft(ctx, title, text, why);
   const item = `hlásenie chyby workflow sa nedalo odoslať ani založiť ako issue (${title}): koncept ${file}`;
-  return { reported: false, line: `NOT reported: ${why.join('; ')}. ${taskLine(ctx, item)}; do not write "reported" (spec 7.5, P-019)` };
+  return { reported: false, line: `not reported: ${why.join('; ')}. ${taskLine(ctx, item)}; do not write "reported" (spec 7.5, P-019)` };
 }

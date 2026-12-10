@@ -1,7 +1,7 @@
 // Brain board, the scan of the disk (operator 2026-12-07: "ballast, valuable information, things to sort, like a CT scan
 // of the data"): every file of a domain's brain, of the data folders of its repos and of its topic worktrees gets one
 // class, by rules a reader can check:
-//   V valuable  the knowledge of the brain (decisions, memory, skills, rules, exceptions) and of the repos, sources, outputs;
+//   V valuable  the knowledge of the brain (decisions, memory, skills, rules) and of the repos, sources, outputs;
 //   L live      what an open topic works with: its handover and results, its work files changed in the last COLD_DAYS,
 //               its worktree;
 //   S sort      what waits for a decision: work files of an open topic nobody changed for COLD_DAYS, the saved results of a
@@ -30,7 +30,7 @@ export const COLD_DAYS = 7;
 export const SCAN_SHAPE = 3;
 /** A CSV this large in the work files is counted as a full export (operator 2026-11-19: mostly full shop exports). */
 export const EXPORT_BYTES = 5 * 1024 * 1024;
-const KNOWLEDGE = { decisions: 'rozhodnutia', memory: 'pamäť', skills: 'skilly', rules: 'pravidlá', exceptions: 'výnimky' };
+const KNOWLEDGE = { decisions: 'rozhodnutia', memory: 'pamäť', skills: 'skilly', rules: 'pravidlá' };
 const REPO_KNOWLEDGE = ['memory', 'decisions', 'rules', 'skills', 'runbooks'];
 const LIVE = new Set([QUESTION, WAITING]);
 

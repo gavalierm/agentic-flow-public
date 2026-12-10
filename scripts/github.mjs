@@ -79,7 +79,7 @@ async function acceptInvitation(apiUrl, agentToken, owner, repo) {
  * Returns a line, or null when there is no agent token or it is the owner's account.
  * foreign: an existing repository of another owner, where the operator is a collaborator. The agent may have access
  * already or a pending invitation of the owner (accepted here); the operator's token can invite only as owner or admin
- * (GitHub answers 403 otherwise), so a refused invitation is a NOT line with the step for the operator, not an error.
+ * (GitHub answers 403 otherwise), so a refused invitation is a "not" line with the step for the operator, not an error.
  */
 export async function grantAgentAccess(apiUrl, token, owner, repo, agentTokenFile = DEFAULT_AGENT_TOKEN_FILE, { foreign = false } = {}) {
   if (!agentTokenFile || !fs.existsSync(agentTokenFile)) return null;
@@ -100,7 +100,7 @@ export async function grantAgentAccess(apiUrl, token, owner, repo, agentTokenFil
   if (invite.status === 201) {
     const acc = await acceptInvitation(apiUrl, agentToken, owner, repo);
     if (!acc.ok) {
-      if (foreign) return `agent account ${agent}: invited to ${owner}/${repo}, NOT accepted (${acc.why.replace('the agent', agent)}): accept it as ${agent} on GitHub, then run connect again`;
+      if (foreign) return `agent account ${agent}: invited to ${owner}/${repo}, not accepted (${acc.why.replace('the agent', agent)}): accept it as ${agent} on GitHub, then run connect again`;
       throw new Error(acc.why.replace('the agent', agent));
     }
   }
