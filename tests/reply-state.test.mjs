@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setup, startComms, commsClient } from './helpers.mjs';
+import { setup, startComms, commsClient, holdAlso } from './helpers.mjs';
 
 const skip = commsClient() ? false : 'agentic-comms not found next to the plugin (AGENTIC_COMMS_DIR)';
 
@@ -304,7 +304,8 @@ test('Stop 10.8: "Ostáva:" in the text is no step; "pokračovať v diskusii" ca
     fx.hook('user-prompt-submit.mjs', { prompt: 'zhrň obsah' });
     assert.equal(stopRaw(fx, 'Obsah:\n- kapitola 1\n\nOstáva: príloha B, ktorú dokument už nemá.\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** hotovo').decision, undefined, '1: a label in the text is no step (10.4)');
 
-    assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Talk', '--class', 'discussion', '--here']).status, 0);
+    assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Talk', '--class', 'discussion', '--no-claim']).status, 0);
+    holdAlso(fx.brain, 'talk', 'alpha'); // a thread that took two topics before topic.mjs refused it (P-037)
     const refused = fx.run('save.mjs', ['handover', 'talk', '--task', 'T', '--next', 'pokračovať v diskusii']);
     assert.notEqual(refused.status, 0, '2: a step in mode discussion is not saved (10.6)');
     fx.hook('user-prompt-submit.mjs', { prompt: 'len diskutujeme' });

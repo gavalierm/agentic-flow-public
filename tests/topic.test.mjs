@@ -78,7 +78,7 @@ test('topic create: record carries mode (class discussion -> discussion, else of
     assert.deepEqual(t.turn, { state: 'hotovo', alarm_at: null });
     for (const [k, v] of Object.entries({ id: 'talk', subject: 'Talk', class: 'discussion', kind: 'discussion', state: 'working', created_by: 'a1' })) assert.equal(t[k], v, k);
     assert.ok(t.created);
-    r = fx.run('topic.mjs', ['create', 'app-fix', '--subject', 'Fix', '--class', 'code', '--no-copy', '--here']);
+    r = fx.run('topic.mjs', ['create', 'app-fix', '--subject', 'Fix', '--class', 'code', '--no-copy', '--no-claim']);
     assert.equal(r.status, 0, r.out);
     t = JSON.parse(fx.read('topics/app-fix/topic.json'));
     assert.equal(t.mode, 'off');

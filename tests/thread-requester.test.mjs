@@ -19,19 +19,18 @@ function threadStub(fx) {
   return input;
 }
 
-test('a thread holding a topic claims a new topic itself; --new-thread needs --requested-by and records it', () => {
+test('a thread holding a topic does not claim a second one in place (P-037); --new-thread needs --requested-by and records it', () => {
   const fx = setup();
   try {
     const input = threadStub(fx);
     const env = { env: { T3CODE_THREAD_ID: fx.thread } };
     assert.equal(fx.run('topic.mjs', ['create', 'first', '--subject', 'First', '--class', 'discussion'], env).status, 0);
-    // no orchestrator, no new thread: this thread holds both
+    // no new thread: one thread holds one topic (operator 2026-12-10), nothing created
     let r = fx.run('topic.mjs', ['create', 'second', '--subject', 'Second', '--class', 'discussion'], env);
-    assert.equal(r.status, 0, r.out);
-    assert.match(r.out, /claimed by /);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /holds topic first, and one thread holds one topic \(P-037/);
     assert.ok(!fs.existsSync(input), 'no thread started');
-    assert.equal(readTopicRecord(fx.brain, 'second').orchestrator, undefined);
-    assert.equal(readTopicRecord(fx.brain, 'second').thread_requested_by, undefined);
+    assert.equal(readTopicRecord(fx.brain, 'second'), null);
     // a new thread without a requester is refused, nothing created
     r = fx.run('topic.mjs', ['create', 'third', '--subject', 'Third', '--class', 'discussion', '--new-thread'], env);
     assert.equal(r.status, 1, r.out);
@@ -82,7 +81,9 @@ test('the operator asks for a new topic: claiming it here is refused, the new th
     r = fx.run('topic.mjs', ['create', 'kat', '--subject', 'Kategórie', '--class', 'discussion', '--new-thread', '--requested-by', 'operator', '--task', 'skill kategórií: dohodnuté X'], env);
     assert.equal(r.status, 0, r.out);
     assert.match(fs.readFileSync(input, 'utf8'), /dohodnuté X/);
-    // the operator said to work on it here: --here passes
+    // the operator said to work on it here: --here passes once the held topic is released (P-037)
+    assert.match(fx.run('topic.mjs', ['create', 'tu', '--subject', 'Tu', '--class', 'discussion', '--here'], env).out, /one thread holds one topic/);
+    assert.equal(fx.run('topic.mjs', ['release', 'first'], env).status, 0);
     assert.equal(fx.run('topic.mjs', ['create', 'tu', '--subject', 'Tu', '--class', 'discussion', '--here'], env).status, 0);
   } finally { fx.cleanup(); }
 });

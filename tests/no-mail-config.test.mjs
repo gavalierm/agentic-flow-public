@@ -74,6 +74,10 @@ test('the key of a brain is issued with the brain\'s name, not the name of the p
   const run = (_node, argv) => { calls.push(argv); return argv[1] === 'key' ? { status: 0, stdout: '{"key":"k1"}' } : { status: 0, stdout: '{"instance_id":"i1"}' }; };
   assert.match(issueMailKey({ projectDir: project, brainDir: brain, sessionBrain: session, client, run }), /key issued for sender shared-brain/);
   assert.deepEqual(calls[0].slice(1), ['key', 'add', '--instance', 'prod', '--sender', 'shared-brain']);
+  // A session without a brain (the maintainer's thread, 2026-12-09) takes the instance from WORKFLOW_COMMS_CONFIG.
+  const other = path.join(root, 'other-brain'); fs.mkdirSync(other, { recursive: true });
+  process.env.WORKFLOW_COMMS_CONFIG = src;
+  try { assert.match(issueMailKey({ projectDir: project, brainDir: other, sessionBrain: null, client, run }), /key issued for sender other-brain/); } finally { delete process.env.WORKFLOW_COMMS_CONFIG; }
 });
 
 test('a session without a brain of its own signs with WORKFLOW_COMMS_CONFIG, not with the key of the brain it reads mail through', () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { flowModel, commsModel, resolve as resolveComms } from '../scripts/comms-pair.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { machineName } from '../scripts/config.mjs';
+import { holderOp, readHolderRecord } from '../scripts/topic-files.mjs';
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = (name) => path.join(PLUGIN_ROOT, 'bin', name);
@@ -17,6 +18,17 @@ function gitq(cwd, ...args) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${cwd}: ${r.stderr}`);
   return r.stdout.trim();
+}
+
+/**
+ * Topic `id` held also by the holder thread of topic `of`, committed: the state of a thread that took a second work topic
+ * before topic.mjs refused it (P-037, operator 2026-12-10). Tests of such a thread start from here.
+ */
+export function holdAlso(brainDir, id, of) {
+  const op = holderOp(brainDir, id, readHolderRecord(brainDir, of));
+  fs.writeFileSync(path.join(brainDir, op.path), op.content);
+  gitq(brainDir, 'add', '-A');
+  gitq(brainDir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--no-verify', '-m', `test: ${id} held with ${of}`);
 }
 
 const OPERATOR_HEAD = /^([ \t]*\*\*(?:Otázky na operátora|Úlohy pre operátora):\*\*)[ \t]*(\S.*)?$/;

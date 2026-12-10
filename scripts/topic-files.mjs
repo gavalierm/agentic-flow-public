@@ -249,12 +249,14 @@ export function workTopic(ctx) {
 
 /**
  * Folder of this thread's work files (P-052) in the topic home (topicHome, D-0056): a brain in layout 2 temy/<held topic or
- * main>/tmp, else the project repo (layout 1 scratch/, layout 2 temy/<held topic or main>/tmp).
+ * main>/tmp, else the project repo (layout 1 scratch/, layout 2 temy/<held topic or main>/tmp). `topic`: the held topic
+ * the work is for (delegate.mjs prepare --topic); without it the first held topic (report-a5766e3d: a thread of two topics
+ * got the folder of the first one for the brief of the second).
  */
-export function workDir(ctx) {
+export function workDir(ctx, topic = null) {
   if (!ctx?.projectDir) return null;
   const home = topicHome(ctx.brainDir, ctx.projectDir);
-  return workDirFor(home, hasScratch(home) ? null : workTopic(ctx));
+  return workDirFor(home, hasScratch(home) ? null : topic || workTopic(ctx));
 }
 
 // Classes of work files inside the work folder (P-062, scripts/work-classes.mjs): the helper and the backup folder.

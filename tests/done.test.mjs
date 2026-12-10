@@ -121,8 +121,10 @@ test('done --topic is refused in a wake turn and for a non-holder', () => {
 test('done --topic of a taken-over topic: the previous holder with another open topic is not settled', () => {
   const fx = setup({ second: true });
   try {
-    for (const id of ['t1', 't2']) assert.equal(fx.run('topic.mjs', ['create', id, '--subject', id, '--class', 'discussion']).status, 0, id);
+    assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 't1', '--class', 'discussion']).status, 0);
     assert.equal(fx.runB('topic.mjs', ['claim', 't1', '--force', '--operator-approved']).status, 0);
+    // A thread holds one topic (P-037): a1 takes t2 once t1 was taken from it.
+    assert.equal(fx.run('topic.mjs', ['create', 't2', '--subject', 't2', '--class', 'discussion']).status, 0);
     const r = fx.runB('done.mjs', ['--topic', '--topic-id', 't1', '--knowledge', 'nic nové', '--verified', 'x']);
     assert.equal(r.status, 0, r.out);
     assert.match(r.stdout, /previous holder thread a1 still holds topic t2, so it stays open/);

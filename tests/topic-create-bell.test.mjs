@@ -11,7 +11,8 @@ import { setup } from './helpers.mjs';
 test('wake turn: create passes without a dialog, claim --force of another thread\'s topic stays refused', () => {
   const fx = setup();
   try {
-    assert.equal(fx.run('topic.mjs', ['create', 'other', '--subject', 'Other', '--class', 'discussion']).status, 0);
+    // Another thread's topic: a thread holds one topic (P-037), so a1 creates w1 below.
+    assert.equal(fx.run('topic.mjs', ['create', 'other', '--subject', 'Other', '--class', 'discussion'], { env: { WORKFLOW_THREAD_ID: 'a0' } }).status, 0);
     const dir = path.join(fx.brain, 'local', 'threads');
     fs.mkdirSync(dir, { recursive: true });
     const now = Date.now();

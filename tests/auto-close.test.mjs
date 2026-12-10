@@ -17,16 +17,19 @@ import { renameGate } from '../scripts/thread-title.mjs';
 test('auto close: picks an idle topic that owes nothing or a settled thread, never work in progress; one ring per topic', () => {
   const fx = setup({ layout: 2 });
   try {
+    // A thread holds one topic (P-037): each topic in a thread of its own.
     const topic = (id, ...handover) => {
-      assert.equal(fx.run('topic.mjs', ['create', id, '--subject', `Predmet ${id}`, '--class', 'ops']).status, 0);
-      assert.equal(fx.run('save.mjs', ['handover', id, '--task', 'Úloha', '--files', '', ...handover]).status, 0);
+      const env = { env: { WORKFLOW_THREAD_ID: `th-${id}` } };
+      assert.equal(fx.run('topic.mjs', ['create', id, '--subject', `Predmet ${id}`, '--class', 'ops'], env).status, 0);
+      assert.equal(fx.run('save.mjs', ['handover', id, '--task', 'Úloha', '--files', '', ...handover], env).status, 0);
     };
     topic('finished', '--done', 'hotová práca', '--next', '', '--questions', '');
     topic('asks', '--done', 'hotová práca', '--next', '', '--questions', 'Schváliť zmenu ceny produktu v obchode?');
     topic('works', '--done', 'prvá časť', '--next', 'Dokončiť druhú časť');
     // A discussion closes only by the settle of its thread (operator 2026-11-30), never by idle time.
-    assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Predmet talk', '--class', 'discussion']).status, 0);
-    assert.equal(fx.run('save.mjs', ['handover', 'talk', '--task', 'Úloha', '--files', '', '--done', 'rozhovor', '--next', '', '--questions', '']).status, 0);
+    const th = { env: { WORKFLOW_THREAD_ID: 'th-talk' } };
+    assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Predmet talk', '--class', 'discussion'], th).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 'talk', '--task', 'Úloha', '--files', '', '--done', 'rozhovor', '--next', '', '--questions', ''], th).status, 0);
     const ctx = loadContext({ project: fx.project });
     const age = (id, days) => {
       const dir = dataPath(ctx.brainDir, 'topics', id);
@@ -47,7 +50,7 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     age('finished', 5);
     const holder = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active })[0].thread;
     recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', at: new Date().toISOString(), until: new Date(Date.now() + 14 * 86400000).toISOString() });
-    assert.deepEqual(ids(settled), [], 'a schedule that runs once later keeps the topics of its thread open');
+    assert.deepEqual(ids(settled), ['asks', 'talk'], 'a schedule that runs once later keeps the topic of its thread open');
     recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', remove: true, at: new Date().toISOString() });
     assert.deepEqual(ids(active), ['finished'], 'the deleted schedule is no waker');
 
@@ -87,9 +90,8 @@ test('topic create in a thread with one finished topic replaces it; a topic with
     assert.equal(create('old').status, 0);
     assert.equal(fx.run('save.mjs', ['handover', 'old', '--task', 'Úloha', '--files', '', '--done', 'prvá časť', '--next', 'Dokončiť druhú časť']).status, 0);
     const second = create('side');
-    assert.equal(second.status, 0);
-    assert.doesNotMatch(second.stdout, /replace:/, 'work in progress: the thread holds both, nothing is closed');
-    assert.equal(fx.run('topic.mjs', ['release', 'side']).status, 0);
+    assert.equal(second.status, 1, 'work in progress: nothing is replaced, and one thread holds one topic (P-037)');
+    assert.match(second.out, /holds topic old, and one thread holds one topic/);
     assert.equal(fx.run('save.mjs', ['handover', 'old', '--task', 'Úloha', '--files', '', '--done', 'hotová práca', '--next', '', '--questions', '']).status, 0);
     const third = create('fresh', '--title', 'Nový názov');
     assert.equal(third.status, 0);

@@ -240,7 +240,21 @@ export const replaceLines = (r, inT3 = !!process.env.T3CODE_THREAD_ID) => [
   `replace: topic ${r.old} is finished (no next step, owes nothing), so this thread goes on with topic ${r.id} (operator 2026-12-06). Close ${r.old} now, before the work: skill workflow:done (done.mjs --topic --topic-id ${r.old} --verified "..." --knowledge "...", triage); the thread stays open, do not settle it`,
   ...(inT3 ? [`thread title: rename this thread to "${r.title}" now (tool t3_thread_update, action rename, title "${r.title}"), without a dialog: the operator asked for it (2026-12-06)`] : []),
 ];
-export const NEW_TOPIC_THREAD = (id) => `topic ${id}: the operator asked for a new topic, and that means a new thread (operator 2026-11-19: the other topic fills the context of this thread): topic.mjs create ${id} --subject "..." --class ... --title "..." --task "<the work discussed here and what belongs to it: decisions, files, open points>" --new-thread --requested-by operator; then give the operator the link and do not work on the topic here; only when the operator said to work on it in this thread: --here`;
+export const NEW_TOPIC_THREAD = (id) => `topic ${id}: the operator asked for a new topic, and that means a new thread (operator 2026-11-19: the other topic fills the context of this thread): topic.mjs create ${id} --subject "..." --class ... --title "..." --task "<the work discussed here and what belongs to it: decisions, files, open points>" --new-thread --requested-by operator; then give the operator the link and do not work on the topic here; only when the operator said to work on it in this thread: release the held topic first, then --here`;
+/**
+ * P-037 (D-0075; operator 2026-12-10: "ak drží jednu tému, druhú musí uvoľniť"): a thread holds one work topic. A thread
+ * that took a second topic in place worked on it while the brief, the work files and the shown pages went to the first
+ * (report-a5766e3d). A persona's thread holds its supervision and discussion topics (P-025); main is no work topic.
+ * The other work topics this thread holds, which keep it from taking `id`.
+ */
+export function otherHeld(ctx, id) {
+  if (!ctx.brainDir || !ctx.thread || ctx.brainInfo?.persona || id === MAIN_TOPIC) return [];
+  return heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t) && t.id !== id);
+}
+export const ONE_TOPIC = (id, held) => {
+  const ids = held.map((t) => t.id).join(', ');
+  return `topic ${id}: this thread holds topic ${ids}, and one thread holds one topic (P-037, operator 2026-12-10). To work on ${id} in this thread, first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then run this command again. To keep ${ids} here, ${id} goes into a new thread (a new topic: topic.mjs create ... --new-thread --requested-by operator; an existing free one: topic.mjs thread ${id} --requested-by operator). Do not ask the operator whether to release: the order to work on ${id} is the consent (P-025)`;
+};
 
 function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null }) {
   if (!isValidId(id)) throw new Error(`topic id "${id}" must be lowercase letters, digits and hyphens (P-036)`);
@@ -259,6 +273,10 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   const claimHere = claim && !forNewThread;
   const replaced = claimHere && ctx.thread && !isWakeTurn(ctx.brainDir, ctx.thread) ? finishedHeld(ctx.brainDir, ctx.thread) : null;
   if (asked && !forNewThread && !here && !replaced && heldTopics(ctx.brainDir, ctx.thread).length) throw new Error(NEW_TOPIC_THREAD(id));
+  let others = claimHere && !replaced ? otherHeld(ctx, id) : [];
+  // The local holder may be stale (another machine took the topic over): one sync on this path only, as claim does first.
+  if (others.length) { brainSync(ctx.brainDir); others = otherHeld(ctx, id); }
+  if (others.length) throw new Error(ONE_TOPIC(id, others));
   if (asked && newThread && !forThread && !(task && String(task).trim())) throw new Error(`topic ${id}: the new thread gets the work discussed here: pass --task "<what was discussed and decided, the files, the open points>" (operator 2026-11-19)`);
   // P-074 (agent-alice/D-0092): during a freeze a code topic in a frozen repo (workflow, mail) runs only when the freeze
   // allows it (the work of the rebuild); the old version is not fixed, so the report or issue is rejected instead.
@@ -601,6 +619,8 @@ function claimTopicUnlocked(ctx, id, { force = false, operatorApproved = false, 
     const comms = registerTopic(ctx, id, { takeover: onOrigin(w.sync) });
     return { ok: true, modeChanged: true, holder: updated, pushed: !!w.pushed, sha: w.sha, comms };
   }
+  const others = otherHeld(ctx, id);
+  if (others.length) return { ok: false, reason: ONE_TOPIC(id, others) };
   const policyMode = ctx.policy?.topics?.default_holder_mode || 'operator';
   const newHolder = { thread: ctx.thread, machine: machineName(), mode: mode || policyMode, since: nowIso() };
   if (force && holder.thread) newHolder.took_over_from = holder.machine && !sameMachine(holder.machine) ? `${holder.thread} on ${holder.machine}` : holder.thread;

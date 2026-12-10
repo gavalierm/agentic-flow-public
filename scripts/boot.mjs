@@ -35,6 +35,10 @@ export function statusInfo(ctx, { discussion = false, since = null, held = ctx.b
   // here without a dialog (rule P-012, operator 2026-12-06).
   const finished = ctx.brainDir && held.length ? finishedHeld(ctx.brainDir, ctx.thread, held) : null;
   const topic = held.length ? `${held[0].id} (${held[0].state || 'working'}, mode ${held[0].holder?.mode || 'operator'}${finished?.id === held[0].id ? ', owes nothing' : ''})` : '- (none)';
+  // P-037 (operator 2026-12-10): a thread holds one work topic; a thread that took more before the guard (topic.mjs
+  // otherHeld) is told, since the line named only the first and the work of the second went to it (report-a5766e3d).
+  const work = held.filter((t) => !isMainTopic(t));
+  const more = work.length > 1 && !ctx.brainInfo?.persona ? ` | also held: ${work.slice(1).map((t) => t.id).join(', ')} (one thread holds one topic, P-037: close or release the topics you do not work on, topic.mjs release <id>)` : '';
   // Mailboxes as in comms list/receive: held topics and free-point topics (P-044). `counted`: the mail a hook already
   // asked for (promptMail asks it together with the turn record); `held`: the topics it read for that.
   counted ||= mailCount(ctx, ctx.brainDir ? mailboxTopics(ctx) : [], { since });
@@ -46,7 +50,7 @@ export function statusInfo(ctx, { discussion = false, since = null, held = ctx.b
   let issues = 0;
   try { issues = ctx.brainDir ? undeliveredFor(ctx.brainDir, { held, main: held.some(isMainTopic), hasHolder: (id) => !!readHolder(ctx.brainDir, id) }).length : undeliveredIssues(ctx.projectDir).length; } catch { /* only a notice */ }
   return {
-    line: `thread ${thread} | topic ${topic} | ${formatMail(mail)}${notices ? ` | notices: ${notices} open (comms notices; decide only on operator instruction, P-046)` : ''}${issues ? ` | issues: ${issues} answer(s) on your reports not delivered by mail: run error.mjs watch now, it prints each one once (read it on GitHub, then error.mjs confirm|reopen <url>)` : ''}`,
+    line: `thread ${thread} | topic ${topic}${more} | ${formatMail(mail)}${notices ? ` | notices: ${notices} open (comms notices; decide only on operator instruction, P-046)` : ''}${issues ? ` | issues: ${issues} answer(s) on your reports not delivered by mail: run error.mjs watch now, it prints each one once (read it on GitHub, then error.mjs confirm|reopen <url>)` : ''}`,
     held,
     finished,
     mail,

@@ -262,7 +262,8 @@ test('the removal of a closed topic that a stopped close left uncommitted is com
   // the removal, and every update from origin was refused for good.
   const fx = setup3({ thread: 'b4' });
   try {
-    for (const id of ['t1', 't2']) assert.equal(fx.run('topic.mjs', ['create', id, '--subject', `Topic ${id}`, '--class', 'discussion']).status, 0);
+    // A thread holds one topic (P-037): t2 in a thread of its own.
+    for (const [id, thread] of [['t1', 'b4'], ['t2', 'b5']]) assert.equal(fx.run('topic.mjs', ['create', id, '--subject', `Topic ${id}`, '--class', 'discussion'], { env: { WORKFLOW_THREAD_ID: thread } }).status, 0);
     // Another machine pushed: the sync must rebase, and a rebase refuses uncommitted changes.
     const other = path.join(fx.root, 'other');
     fx.git(fx.root, 'clone', '-q', fx.origin, other);
@@ -289,7 +290,7 @@ test('the removal of a closed topic that a stopped close left uncommitted is com
     fx.git(other, '-c', 'user.name=o', '-c', 'user.email=o@example.com', 'commit', '-q', '--no-verify', '-am', 'other machine again');
     fx.git(other, 'push', '-q', 'origin', 'HEAD');
     fs.writeFileSync(path.join(fx.brain, 'other.txt'), 'by hand\n');
-    assert.match(fx.run('topic.mjs', ['create', 't3', '--subject', 'Topic t3', '--class', 'discussion']).out, /not pushed \(uncommitted changes in brain block the update from origin: other\.txt;/);
+    assert.match(fx.run('topic.mjs', ['create', 't3', '--subject', 'Topic t3', '--class', 'discussion'], { env: { WORKFLOW_THREAD_ID: 'b6' } }).out, /not pushed \(uncommitted changes in brain block the update from origin: other\.txt;/);
     assert.equal(fs.readFileSync(path.join(fx.brain, 'other.txt'), 'utf8'), 'by hand\n', 'the file by hand is not touched');
   } finally { fx.cleanup(); }
 });

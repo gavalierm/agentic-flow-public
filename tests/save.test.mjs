@@ -198,6 +198,7 @@ test('handover: six sections with --tasks, steps as items, no sixth section refu
     assert.match(r.stderr, /handover missing section "## Úlohy pre operátora"/);
     assert.equal(fx.read('topics/six/handover.md'), text);
     // Mode discussion: a step is refused (also over --file), a handover without one is saved.
+    assert.equal(fx.run('topic.mjs', ['release', 'six']).status, 0, 'a thread holds one topic (P-037)');
     assert.equal(fx.run('topic.mjs', ['create', 'talk', '--subject', 'Talk', '--class', 'discussion']).status, 0);
     r = fx.run('save.mjs', ['handover', 'talk', '--task', 'T', '--next', 'pokračovať v diskusii']);
     assert.equal(r.status, 1, r.out);

@@ -632,8 +632,12 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   // threads with the name of the project that set the mail up): the sender is the brain's name, not the project's.
   const sender = path.basename(path.resolve(brainDir));
   const how = `issue a key with node ${toPosix(client)} key add --instance <instance> --sender ${sender} and write {instance, key, instance_id} to ${toPosix(target)} (mode 600)`;
-  const src = sessionBrain ? readJson(dataPath(sessionBrain, 'local', 'comms.json'), null) : null;
-  if (!src?.instance || !src?.instance_id) return `mail: NOT set up (this session has no mail config with instance and instance_id): ${how}`;
+  // The instance of the session's mail: its brain's config, else WORKFLOW_COMMS_CONFIG of a session without a brain (the
+  // maintainer's thread, as commsSettings; 2026-12-09: create of domain STERIO there left the new brain without mail).
+  // Only instance and instance_id are read: the new brain gets a key of its own.
+  const src = [sessionBrain && dataPath(sessionBrain, 'local', 'comms.json'), process.env.WORKFLOW_COMMS_CONFIG]
+    .filter(Boolean).map((f) => readJson(path.resolve(f), null)).find((c) => c?.instance && c?.instance_id) || null;
+  if (!src) return `mail: NOT set up (this session has no mail config with instance and instance_id): ${how}`;
   if (!exists(client)) return `mail: NOT set up (mail client ${toPosix(client)} not found): ${how}`;
   const json = (text) => { try { return JSON.parse(String(text || '')); } catch { return null; } };
   const r = run(process.execPath, [client, 'key', 'add', '--instance', src.instance, '--sender', sender], { encoding: 'utf8', timeout: 15000 });

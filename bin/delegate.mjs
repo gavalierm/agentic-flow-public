@@ -3,6 +3,7 @@
 //   delegate.mjs prepare --task "..."             -> task block with bundled skills (paste into the Agent prompt)
 //   delegate.mjs prepare --task-file <file>       -> the same with the brief read from a file (flow-public#38)
 //   delegate.mjs prepare ... --agent <type>       -> checks the tools of the agent type the brief goes to (report-dd4ad700)
+//   delegate.mjs prepare ... --topic <id>         -> the brief names the work files of that held topic (report-a5766e3d)
 //   delegate.mjs prepare --implement [web|code|ops] [--topic <id>] --task-file <file>
 //                                                 -> brief of an implementation worker in the code copy of a topic this
 //                                                    thread holds (D-0020, D-0021): an "implement:" marker line (topic, class,
@@ -49,8 +50,8 @@ function browserLine() {
 }
 
 /** The brief line on work files; an attempt and a one-run script go to the helper folder where the end of a turn empties it. */
-function workFilesLine(ctx) {
-  const dir = workDir(ctx);
+function workFilesLine(ctx, topic = null) {
+  const dir = workDir(ctx, topic);
   const helper = helperDir(ctx, dir);
   const w = toPosixPath(dir);
   return helper
@@ -169,18 +170,22 @@ export function paidWithoutBudget(task) {
   return m && !BUDGET.test(text) ? m[0].trim() : null;
 }
 
+/** The work topics this thread holds and the one --topic <id> names among them (null without --topic). */
+function namedTopic(ctx, asked, what) {
+  if (asked === true || (asked !== undefined && !String(asked).trim())) throw new Error('--topic needs a topic id');
+  const held = heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t));
+  const ids = held.map((t) => t.id).join(', ') || 'none';
+  const topic = asked === undefined ? null : held.find((t) => t.id === String(asked).trim());
+  if (asked !== undefined && !topic) throw new Error(`this thread does not hold topic ${asked}: ${what} goes into a topic the thread holds (P-037); held: ${ids}`);
+  return { held, ids, topic };
+}
+
 /** The work topic this thread holds that an implementation goes into; --topic <id> picks one of several (D-0020). */
 export function implementTopic(ctx, asked) {
   if (inSubagent()) throw new Error('delegate.mjs prepare --implement refused in subagent: the main agent of the topic thread delegates an implementation (P-025)');
   if (!ctx.thread) throw new Error('--implement needs a stable thread id (WORKFLOW_THREAD_ID / T3CODE_THREAD_ID, P-038): the thread that holds the topic delegates its implementation');
-  if (asked === true || (asked !== undefined && !String(asked).trim())) throw new Error('--topic needs a topic id');
-  const held = heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t));
-  const ids = held.map((t) => t.id).join(', ') || 'none';
-  if (asked) {
-    const topic = held.find((t) => t.id === String(asked).trim());
-    if (!topic) throw new Error(`this thread does not hold topic ${asked}: an implementation goes into a topic the thread holds (P-037); held: ${ids}`);
-    return topic;
-  }
+  const { held, ids, topic } = namedTopic(ctx, asked, 'an implementation');
+  if (topic) return topic;
   if (!held.length) throw new Error('this thread holds no work topic: an implementation goes into the code copy of a topic it holds (D-0020); create or claim the topic first');
   if (held.length > 1) throw new Error(`this thread holds ${held.length} topics (${ids}): pick one with --topic <id>`);
   return held[0];
@@ -222,6 +227,10 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
     }
     if (args['task-copy'] !== undefined && !args.implement) fail('--task-copy goes with --implement: the worktree of a task is where an implementation worker changes the code (spec 3.7)');
     const impl = args.implement ? prepareImplementation(ctx, { implement: args.implement, topic: args.topic, taskCopy: args['task-copy'] ?? null }) : null;
+    // The work files of the brief: the topic of the implementation or of --topic, else the first held topic (report-a5766e3d).
+    const named = impl ? null : namedTopic(ctx, args.topic, 'the work of a worker');
+    const briefTopic = impl?.id || named?.topic?.id || named?.held[0]?.id || null;
+    if (named && !named.topic && named.held.length > 1) process.stderr.write(`this thread holds ${named.held.length} topics (${named.ids}): the brief names the work files of ${named.held[0].id}; for another: --topic <id>\n`);
     const { bundled, listed } = bundleSkills(ctx.brainDir, readSkills(ctx.brainDir), String(task), {
       minMatches: ctx.policy.limits.worker_skill_min_matches ?? STRONG_MATCHES,
       limit: ctx.policy.limits.worker_skill_chars ?? BUNDLE_CHARS,
@@ -250,7 +259,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
       parts.push('## Nástroje agenta', `- Typ ${args.agent}: ${agentDef.tools ? agentDef.tools.join(', ') : 'všetky nástroje'}${agentDef.disallowed.length ? ` (bez ${agentDef.disallowed.join(', ')})` : ''}.`,
         w.length ? `- Zápis súborov: ${w.join(', ')}.` : '- Súbory zapisovať nevie: dáta vráť vo výsledku, uloží ich rodič.', '');
     }
-    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do záznamov brain (témy, rozhodnutia, skilly, politika), nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025). Pracovné súbory z riadku nižšie záznamom nie sú, aj keď ich priečinok leží v brain: tam zapisuj.', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', browserLine(), workFilesLine(ctx), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
+    parts.push('## Pravidlá výsledku', '- Vráť záver so zdrojmi; nie surový obsah (dĺžku môže určiť zadanie, P-027).', '- Tvrdenie o stave tretej strany (výrobca ukončil, dodávateľ nemá na sklade, cena) uveď s adresou zdroja; zmienku bez adresy alebo z iného predajcu označ „neoverené“ (P-019).', '- Nezapisuj do záznamov brain (témy, rozhodnutia, skilly, politika), nedrž tému, nekomunikuj s operátorom; výsledok vráť rodičovi (P-025). Pracovné súbory z riadku nižšie záznamom nie sú, aj keď ich priečinok leží v brain: tam zapisuj.', ...(impl ? [] : ['- Kód meň iba v kópii témy, ak ju zadanie uvádza.']) /* an implementation names its copy above */, '- Zdroj, ktorý zlyhá (403, timeout, blokovanie), nie je koniec úlohy: skús ho raz inou cestou, ktorú zadanie nezakazuje (iná adresa zdroja, `curl -sL` cez Bash), potom ho uveď vo Failures a pokračuj ďalšími zdrojmi. Prehliadač, ktorý sa nespustil a nahradil ho curl, patrí do Failures aj s vrátenou stránkou: curl nespúšťa JavaScript, obsah načítaný skriptom (tabuľky, EAN) v ňom chýba.', browserLine(), workFilesLine(ctx, briefTopic), '- Výsledok MUSÍ končiť časťou "Failures: čo zlyhalo a čo nakoniec fungovalo" (alebo "Failures: none").', '');
     if (bundled.length) {
       parts.push('## Pribalené skilly');
       // D-0065: in a persona the deployed copies are <persona>-<name>; the bundled text calls their scripts the same way.
@@ -275,7 +284,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
     if (errors.length) fail(`worker result rejected:\n- ${errors.join('\n- ')}`, 2);
     out(`worker result ok (${text.length} chars); process its Failures via workflow:error`);
   } else {
-    fail('usage: delegate.mjs prepare --task "..." | prepare --task-file <file> [--agent <type>] [--implement [web|code|ops] [--topic <id>]] | check --file <result>');
+    fail('usage: delegate.mjs prepare --task "..." | prepare --task-file <file> [--agent <type>] [--topic <id>] [--implement [web|code|ops] [--topic <id>]] | check --file <result>');
   }
 } catch (err) {
   fail(err.message);

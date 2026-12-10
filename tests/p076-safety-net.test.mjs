@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setup, PLUGIN_ROOT } from './helpers.mjs';
+import { setup, PLUGIN_ROOT, holdAlso } from './helpers.mjs';
 import { setup2, persona2 } from './layout-2-helpers.mjs';
 import { deniedCommand } from '../hooks/pre-tool-use.mjs';
 
@@ -134,7 +134,8 @@ test('point 7: a worker brief of a thread with two topics may name the work fold
   const fx = setup2();
   try {
     assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Prvá', '--class', 'ops']).status, 0);
-    assert.equal(fx.run('topic.mjs', ['create', 't2', '--subject', 'Druhá', '--class', 'ops']).status, 0);
+    assert.equal(fx.run('topic.mjs', ['create', 't2', '--subject', 'Druhá', '--class', 'ops', '--no-claim']).status, 0);
+    holdAlso(fx.brain, 't2', 't1'); // a thread that took two topics before topic.mjs refused it (P-037)
     const second = path.join(fx.brain, 'temy', 't2', 'tmp').split(path.sep).join('/');
     let r = fx.hook('pre-tool-use.mjs', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', description: 'x', prompt: `Zisti x. Pracovné súbory iba do ${second}/, nie /tmp.` } });
     assert.notEqual(r.decision, 'deny', r.reason);

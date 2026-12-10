@@ -242,9 +242,13 @@ export async function run(input, now = Date.now()) {
 export async function saveShown(ctx, input, url = null, now = Date.now()) {
   if (!ctx.brainDir || !ctx.thread) return null;
   const file = shownFile(input);
-  if (!file || !tmpOwner(ctx.brainDir, file)) return null;
+  const owner = file && tmpOwner(ctx.brainDir, file);
+  if (!owner) return null;
   try {
-    const topic = heldTopics(ctx.brainDir, ctx.thread).find((t) => !isMainTopic(t));
+    // The topic whose work files hold the page, when this thread holds it; else the first held one (report-a5766e3d: a
+    // page of the second topic went into the results of the first).
+    const held = heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t));
+    const topic = held.find((t) => t.id === owner.topic) || held[0];
     if (!topic) return null;
     const via = input.tool_name === 'Artifact' ? 'artifact' : 'preview';
     const res = syncResults(ctx.brainDir, topic.id, { ctx, policy: ctx.policy, extra: [{ abs: file, via, url }], now });

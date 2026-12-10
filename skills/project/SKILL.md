@@ -43,8 +43,11 @@ Fázy 1–6 robíš sám a ich výsledok je časť jedného návrhu; operátor r
 9. **Overenie (P-020):** `find` v novom projekte nájde prenesené záznamy, `rules.mjs --check` prejde, nové vlákno projektu naštartuje so stavovým blokom. Nakoniec `save decision` „prevzatie projektu“: odkiaľ, kedy, čo sa zahodilo a prečo, a `wizard end` (spustí vlákno `vitaj`; riadok `NOT` urob nástrojom T3).
 
 ## 4. Nový projekt (sprievodca)
-`wizard start <meno>`, potom otázky dialógom (`AskUserQuestion`, odporúčaná voľba prvá, nanajvýš 4 naraz): meno projektu (návrh z vety operátora), meno prvého repa (`<meno>-web`, `<meno>-app` …), účel jednou vetou, viditeľnosť (súkromné), kto ho vedie. Súhrn textom v odpovedi a jedno potvrdenie dialógom (nové repozitáre sú krok navonok), potom `create <meno> --repo <repo> --purpose "..."`, `save memory` s účelom, `wizard end`.
+Priamy pokyn operátora, ktorý menuje repo (a doménu), je súhlas s krokom navonok: hneď `create`, bez súhrnu na potvrdenie a bez otázky. Čo pokyn nemenuje, doplň predvoľbou: meno projektu je časť mena repa pred prvou pomlčkou (`sterio-skrina-nachos` → `sterio`), repá súkromné, účel neutrálna veta z mien („Repo projektu skriňa Nachos v doméne STERIO.“). V odpovedi povedz, čo si doplnil.
+Pokyn bez mena repa: `wizard start <meno>`, potom otázky dialógom (`AskUserQuestion`, odporúčaná voľba prvá, nanajvýš 4 naraz): meno projektu (návrh z vety operátora), meno prvého repa (`<meno>-web`, `<meno>-app` …), účel jednou vetou, viditeľnosť (súkromné), kto ho vedie. Súhrn textom v odpovedi a jedno potvrdenie dialógom (nové repozitáre sú krok navonok). Session bez brainu (`wizard start` hlási `WORKFLOW_THREAD_ID`) sprievodcu vynechá.
+Potom `create <meno> --repo <repo> --purpose "..." [--domain "<doména>"]`, `save memory` s účelom, `wizard end`.
 
+nie otázka „založiť alebo nie?“, voľba „nezakladať“ ani potvrdenie spojené s otázkou na účel po priamom pokyne s menom repa, lebo otázka odporovala pokynu (operátor 2026-12-09)
 Nie repozitár mimo účtu operátora bez `--owner` s vlastníkom, ktorého potvrdil operátor, ani iné meno, než potvrdil operátor; nie prepísanie existujúceho priečinka (skript skončí, ukáž čo našiel).
 nie `save --repo` do verejného kódového repa ani spoliehanie sa na pôvodné vylúčenia deployu, lebo vedomosť by išla pushom na verejný GitHub a súbory workflow na ostrý web (2026-11-11)
 nie ručný zápis dôvery do `.claude.json` ani vynechanie projektu v T3 a vlákna `vitaj`, lebo po `create` a `connect` na Windows projekt v T3 chýbal a agent to zistil až od operátora (2026-11-08)
