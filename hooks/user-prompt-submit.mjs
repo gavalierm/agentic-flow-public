@@ -299,6 +299,12 @@ export function messageBellLine(kind, id, data) {
     // route it. A blocker sent there again only waited again (audit pilot 2026-11-12).
     return `${head}: no reply, held: no thread receives ${d.to || 'this address'} (no such topic, or a private one) and the operator has a notice to route it: do not send there again or promote it; address an existing topic or @<persona>/main, or ask the operator (P-045)`;
   }
+  if (kind === 'no-reply' && d.no_holder) {
+    // report-3d563902: the topic was released, nobody picks the message up; a blocker or the operator does not help, the
+    // thread that held it works on another topic now (mail v2.0.42 names it).
+    const now = Array.isArray(d.last_holder_topics) ? d.last_holder_topics : [];
+    return `${head}: not picked: topic ${d.to || ''} has no holder (released), nobody picks it up until a thread claims it; ${now.length ? `its last holder thread ${d.last_holder} now holds ${now.join(', ')}: withdraw it (comms withdraw --id ${id}) and send it there (--to ${now[0]})` : `withdraw it (comms withdraw --id ${id}) and send it where someone works`}, or ask the operator; do not promote it to a blocker (P-042)`;
+  }
   if (kind === 'no-reply') {
     const ttl = formatTtl(d.ttl_s);
     return `${head}: no reply${ttl ? ` within ${ttl}` : ''}${P047_ACTIONS}`;

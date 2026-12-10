@@ -481,7 +481,9 @@ function cmdSend(ctx) {
   }
   // The server takes the message but nobody can pick it up now (persona without a main thread): say so at sending, not
   // 30 min later from the no-reply bell (5 of 5 such messages expired unread, audit M5 2026-11-11).
-  if (data.warning) out(`warning: ${data.warning}; nobody picks it up now: send it where someone works, or tell the operator`);
+  // A released topic (mail v2.0.42, report-3d563902): the mail names the topics its last holder thread holds now.
+  const there = Array.isArray(data.last_holder_topics) ? data.last_holder_topics : [];
+  if (data.warning) out(`warning: ${data.warning}; nobody picks it up now: ${there.length ? `withdraw it (comms withdraw --id ${data.id}) and send it to the topic of that thread (--to ${there[0]})` : 'send it where someone works'}, or tell the operator`);
   // The recipient sits in a dialog with its operator: only the operator ends that wait, and only this thread can tell
   // him now (operator 2026-11-21: a turn ended "čakám na odpoveď vlákna", the recipient had waited 50 min for the
   // operator's answer, and the operator took it for gone). The link has the form of the bell's (wake threadLink).
