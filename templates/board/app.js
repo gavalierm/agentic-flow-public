@@ -144,7 +144,8 @@ function render() {
   document.body.dataset.brain = brainTint ? S.domain : '';
   const favicon = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#060a0f"/><circle cx="32" cy="32" r="17" fill="none" stroke="${tint || TINT_ALL}" stroke-width="6"/><circle cx="32" cy="32" r="5.5" fill="${tint || TINT_ALL}"/></svg>`)}`;
   if ($('#icon').getAttribute('href') !== favicon) $('#icon').setAttribute('href', favicon);
-  document.title = `${queueOf(M, null).length ? `(${queueOf(M, null).length}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;
+  const you = S.threads === null ? 0 : queueOf(M, null).length; // settled topics count until T3 threads load
+  document.title = `${you ? `(${you}) ` : ''}${S.domain ? `${S.domain} · ` : ''}Brain board`;
   renderLive();
   renderMain();
   renderSide();

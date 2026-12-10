@@ -117,7 +117,7 @@ function sideNav() {
 }
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
-  const you = queueOf(M, S.domain).length;
+  const you = S.threads === null ? 0 : queueOf(M, S.domain).length; // settled topics count until T3 threads load
   return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}${v.id === 'todo' ? ' lead' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'todo' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'todo' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
 }
 /** The menu of the brains: a row a brain with what moves in it; the first row is the whole brain. */
@@ -342,16 +342,18 @@ const ASKS = [
 ];
 function todoGo(t) {
   if (t.thread && t.thread.link) return threadGo(t.thread, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go');
-  return `<span class="todo-how">Téma nemá vlákno. V T3 otvor nové vlákno v projekte <b>${esc(t.domain)}</b> a napíš: <code>Zaber tému ${esc(t.id)}</code></span>`;
+  return '';
 }
+/** One row: who and how long on the left, the asks in the middle, the way to answer on the right. */
 function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
+  const go = todoGo(t);
+  const how = go ? '' : `<p class="todo-how">Téma nemá vlákno. V T3 otvor nové vlákno v projekte <b>${esc(t.domain)}</b> a napíš: <code>Zaber tému ${esc(t.id)}</code></p>`;
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
-    <div class="todo-top"><span>${esc(where)}</span><span title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span></div>
-    <h3>${escNb(t.label)}</h3>
-    ${asks}
-    <div class="todo-foot">${todoGo(t)}<button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div></article>`;
+    <div class="todo-head"><span class="todo-where">${esc(where)}</span><h3>${escNb(t.label)}</h3><span class="todo-wait" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span></div>
+    <div class="todo-body">${asks}${how}</div>
+    <div class="todo-foot">${go}<button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div></article>`;
 }
 function viewTodo() {
   // Before the threads of T3 come, a topic whose thread the operator settled still counts: the list waits for them.
@@ -368,7 +370,7 @@ function viewTodo() {
     ['idle', n('idle'), (k) => `${plural(k, 'téma je hotová', 'témy sú hotové', 'tém je hotových')}, uzavrú sa samy`],
   ].filter(([, k]) => k).map(([lane, k, text]) => `<button class="todo-rest" ${act('lane', { lane })}>${laneIcon(lane)}<span>${text(k)}</span><i>zoznam →</i></button>`).join('');
   const hero = queue.length
-    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Odpoveď napíš do vlákna témy: tlačidlo je pri každej karte.</span></div>`
+    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Odpoveď napíš do vlákna témy: tlačidlo je pri každej téme.</span></div>`
     : `<div class="todo-hero ok"><b>${icon('check')}Nič od teba nechcú</b><span>Keď agent bude potrebovať tvoju odpoveď, objaví sa tu.</span></div>`;
   return viewHead('todo', { n: queue.length, sub: 'čo od teba chcú agenti' }) + hero
     + (queue.length ? `<div class="todo-list">${queue.map(todoCard).join('')}</div>` : '')

@@ -534,24 +534,30 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-hero.ok b { color: var(--good); }
 .todo-hero b .ic { width: 26px; height: 26px; }
 .todo-hero span { color: var(--text-2); font-size: 15px; }
-.todo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; margin-bottom: 18px; }
-.todo-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
+/* One topic is one row: head | asks | answer. Rows take only the height of their own text (a grid of cards left holes). */
+.todo-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.todo-card { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) auto; gap: 8px 24px; align-items: start; padding: 14px 18px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
+.todo-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.todo-where, .todo-wait { font-size: 12px; color: var(--text-3); }
+.todo-card h3 { margin: 0; font: 650 18px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
+.todo-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.todo-card ol { margin: 0 0 4px; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.todo-how { margin: 0; color: var(--text-2); font-size: 14px; }
+.todo-how code { color: var(--text); }
+.todo-foot { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.todo-foot .btn { padding: 7px 14px; }
+@media (max-width: 900px) {
+  .todo-card { grid-template-columns: minmax(0, 1fr); }
+  .todo-foot { flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
 .todo-card:hover, .todo-card.sel { background: var(--hover); border-color: color-mix(in srgb, var(--you) 60%, transparent); }
 .todo-card.bad { border-color: color-mix(in srgb, var(--stuck) 55%, transparent); background: color-mix(in srgb, var(--stuck) 9%, var(--glass)); }
-.todo-top { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-3); }
-.todo-top span:last-child { white-space: nowrap; }
-.todo-card h3 { margin: 0; font: 650 19px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
-.todo-ask { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--you); font-size: 15px; }
+.todo-ask { display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }
 .todo-ask.bad { color: var(--stuck); }
 .todo-ask .ic { width: 17px; height: 17px; }
-.todo-card ol { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
-.todo-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .todo-go { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
 .todo-go:hover { text-decoration: none; filter: brightness(1.1); }
 .todo-go .ic { width: 16px; height: 16px; }
-.todo-how { flex: 1 1 260px; color: var(--text-2); font-size: 13px; }
-.todo-how code { color: var(--text); }
-.todo-foot .btn { margin-left: auto; padding: 7px 14px; }
 .todo-rest { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); color: var(--text); }
 .todo-rest:last-child { border-bottom: 0; }
 .todo-rest:hover { background: var(--hover); }
