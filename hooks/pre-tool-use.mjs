@@ -43,6 +43,7 @@ import { taskCopyPaths } from '../scripts/topic.mjs';
 import { CLOSE_NO_ASK } from '../scripts/auto-close.mjs';
 import { republishDeny, newArtifactDeny, proposalDeny } from '../scripts/artifacts.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
+import { ruleLinks } from '../scripts/board/link.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 
@@ -1704,6 +1705,10 @@ export const THIN_DIALOG_REASON = (written, shown) => `this turn wrote ${written
 const URL_RE = /\bhttps?:\/\/[^\s<>()[\]{}|"'`]+/g;
 export const turnLinks = (text) => [...new Set((String(text || '').match(URL_RE) || []).map((u) => u.replace(/[.,;:!?*_~]+$/, '')))];
 export const hiddenLinks = (turnText, shownText) => turnLinks(turnText).filter((u) => !String(shownText || '').includes(u));
+// Operator 2026-12-10: a dialog cited a rule by its name and the operator could not open it. A dialog shows no link to a
+// file (T3 opens a path only from the text of a reply, and the dialog covers that text): a rule the turn or the dialog
+// names by its file goes into the dialog as its address on the board.
+export const RULE_LINKS_REASON = (links) => `the turn cites ${links.length} rule(s) by a file the dialog does not open (a dialog shows no link to a file): put the address of each on the board into the dialog as a bare address (the question, or the option it concerns): ${links.slice(0, 5).map((l) => l.link).join(' , ')}${links.length > 5 ? ' , …' : ''}. Then ask again; a repeat passes (P-061)`;
 export const HIDDEN_LINKS_REASON = (links) => `this turn wrote ${links.length} link(s) in its text that the dialog does not show (${links.slice(0, 5).join(', ')}${links.length > 5 ? ', …' : ''}): while it is open the operator may not see the text of the turn (T3 shows the dialog in place of the composer, on the phone over the thread), so they cannot open what they decide about. Put the links the operator needs into the dialog (the question, an option's description or preview), as bare addresses, not hidden in a table. Then ask again; a repeat passes (P-061, flow-public#53)`;
 
 // flow-public#45: a dialog right after the operator's answer covers the thread again before the operator sees what the answer did.
@@ -1821,13 +1826,18 @@ export function run(input) {
       }
     }
     // flow-public#53: links written in the turn text are covered by the dialog; refused once per turn while the dialog does
-    // not show them; a repeat passes. Without a transcript there is nothing to compare.
-    if (before.hidden_links_denied_at !== turnKey && input.transcript_path && fs.existsSync(input.transcript_path)) {
-      awaitTranscriptToolUse(input.transcript_path, input.tool_use_id);
-      const hidden = hiddenLinks(transcriptTurnText(input.transcript_path, before.turn_started_at || ''), dialogText(toolInput));
-      if (hidden.length) {
+    // not show them; a repeat passes. A rule cited by its file in the turn text or in the dialog: its board address goes
+    // into the dialog (operator 2026-12-10), in the same one refusal. Without a transcript only the dialog is read.
+    if (before.hidden_links_denied_at !== turnKey) {
+      const transcript = input.transcript_path && fs.existsSync(input.transcript_path);
+      if (transcript) awaitTranscriptToolUse(input.transcript_path, input.tool_use_id);
+      const turnText = transcript ? transcriptTurnText(input.transcript_path, before.turn_started_at || '') : '';
+      const shownText = dialogText(toolInput);
+      const hidden = hiddenLinks(turnText, shownText);
+      const rules = ruleLinks(`${turnText}\n${shownText}`, { brainDir: ctx.brainDir }).filter((l) => !shownText.includes(l.link));
+      if (hidden.length || rules.length) {
         patchThreadState(ctx.brainDir, ctx.thread, { hidden_links_denied_at: turnKey });
-        return permissionOutput('deny', HIDDEN_LINKS_REASON(hidden));
+        return permissionOutput('deny', [hidden.length ? HIDDEN_LINKS_REASON(hidden) : '', rules.length ? RULE_LINKS_REASON(rules) : ''].filter(Boolean).join(' '));
       }
     }
     // flow-public#44: in a turn the operator started with a question, a dialog about a proposal opened before the answer

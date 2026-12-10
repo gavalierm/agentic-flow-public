@@ -2,7 +2,8 @@
 //   - read only: no request writes a brain, starts a thread or sends mail;
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
-//   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs);
+//   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
+//     link to a cited rule names a file, and the board opens it only when it is the file of a ref (state.mjs refOf);
 //   - cost (P-079): the server has no timer of its own for the data. A page somebody sees asks for the state (app.js),
 //     and its ask is what looks at the brains (one stat a brain), at the threads of T3 and at the disk: no page, no read
 //     (operator 2026-12-07). The asks of several pages are one queue: see `refresh`.
@@ -12,12 +13,15 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { PLUGIN_ROOT, machineConfigDir, machineCacheDir, readJson } from '../util.mjs';
+import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
 import { createBoard, brainRepos } from './state.mjs';
+import { BOARD_PORT, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
 
-export const BOARD_PORT = 3791;
+// The machine file of the board and its links are in link.mjs (light, the hook reads it); the commands import them from here.
+export { BOARD_PORT, boardFile, boardConfig, writeBoardConfig };
+
 export const BOARD_HOST = '127.0.0.1';
 /** The shortest time between two looks at the brains, the cycle of the T3 threads, the age after which the disk is scanned again. */
 const REFRESH_MIN_MS = 1000;
@@ -29,19 +33,6 @@ const TEXT_MAX = 256 * 1024;
 const PAGE_DIR = path.join(PLUGIN_ROOT, 'templates', 'board');
 /** Parts of the page in the order they load. One file a concern, the server joins them: the page asks for nothing else. */
 const PAGE_JS = ['util.js', 'parts.js', 'model.js', 'viz.js', 'views.js', 'app.js'];
-
-export const boardFile = (env = process.env) => path.join(machineConfigDir(env), 'board.json');
-/** Port, token and pid of the board of this user: { port, token, pid }. The token stays over restarts, so a saved link works. */
-export function boardConfig(env = process.env) {
-  const have = readJson(boardFile(env), null) || {};
-  return { port: Number(have.port) || BOARD_PORT, token: typeof have.token === 'string' && have.token.length >= 32 ? have.token : crypto.randomBytes(24).toString('hex'), pid: Number(have.pid) || null };
-}
-export function writeBoardConfig(cfg, env = process.env) {
-  const file = boardFile(env);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
-}
 
 /** True when `given` is the token (compared in constant time). */
 export function tokenOk(given, token) {
@@ -174,8 +165,11 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       return;
     }
     if (route === '/api/text') {
-      const ref = String(url.searchParams.get('ref') || '');
-      const file = board.file(ref);
+      // A link to a cited rule names its file (link.mjs): it opens only as the file of a ref the board lists.
+      const named = url.searchParams.get('file');
+      if (named !== null) board.refresh();
+      const ref = named !== null ? board.refOf(String(named)) || '' : String(url.searchParams.get('ref') || '');
+      const file = ref ? board.file(ref) : null;
       if (!file) { plain(res, 404, 'no such record\n'); return; }
       let text;
       try { text = fs.readFileSync(file, 'utf8'); } catch { plain(res, 404, 'the record is gone\n'); return; }

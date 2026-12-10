@@ -8,11 +8,14 @@
 //   - a brain is read again only when its git log moved (every write of a brain is a commit, config.mjs BRAIN_COMMIT_TAG)
 //     or the git log of one of its repos did, so a poll costs one stat per brain and per repo (P-079; the list of the
 //     repos of 9 domains is 1 ms a poll, measured 2026-12-07);
-//   - the page never names a path: a record it may open has a `ref` and the server maps the ref to the file (refs).
+//   - the page never names a path: a record it may open has a `ref` and the server maps the ref to the file (refs). A link
+//     to a rule a reply cites names its file (link.mjs boardLink): the server opens it only as the file of a ref (refOf),
+//     and the refs also hold the text files of the skills, the rules and exceptions of the brain and the principles and
+//     rules of the workflow (operator 2026-12-10: a cited rule opens with one click).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { git, toPosix } from '../util.mjs';
+import { git, toPosix, PLUGIN_ROOT, realPathLoose } from '../util.mjs';
 import { recordAuthors } from '../authors.mjs';
 import { machineRoot, machineName, sameMachine, BRAIN_COMMIT_TAG } from '../config.mjs';
 import { domainBrains, subdirs } from '../stores.mjs';
@@ -116,6 +119,18 @@ const SHAPE = {
   memory: (r) => ({ id: r.key, type: str(r.type), title: r.description, created: str(r.data.created), updated: str(r.data.updated), origin: str(r.origin), relates: r.relates_to }),
   skill: (r) => ({ id: r.skillName || r.key, owner: r.owner, title: r.description, created: str(r.data.created), updated: str(r.data.updated) }),
 };
+/** The Markdown files of a folder (not deeper), and those beside a file but the file itself. */
+const mdIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => path.join(dir, e.name)) : []);
+const mdBeside = (file) => mdIn(path.dirname(file)).filter((f) => f !== file);
+/** The principles and the rules of the workflow as refs: a reply cites them (P-063) and the board opens them by their file. */
+function workflowRefs() {
+  const refs = new Map();
+  for (const [kind, dir] of [['principle', path.join(PLUGIN_ROOT, 'docs', 'principles')], ['rule', path.join(PLUGIN_ROOT, 'rules')]]) {
+    try { for (const f of mdIn(dir)) refs.set(`workflow:${kind}:${path.basename(f, '.md')}`, f); } catch { /* no such folder */ }
+  }
+  return refs;
+}
+
 /** The repos of the domain of a brain: the projects the brain is the brain of. */
 export const brainRepos = (b) => { try { return b.domainRoot ? domainRepos({ root: b.domainRoot }, b.dir) : []; } catch { return []; } };
 
@@ -169,16 +184,26 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const decisions = raw.decision.map((r) => rec('decision', r, r.key));
   const memory = raw.memory.map((r) => rec('memory', r, r.key));
   const skills = raw.skill.map((r) => rec('skill', r, `${r.owner}/${r.skillName}`));
-  const rules = safe(() => readRules(b.dir), []).length;
+  const ruleRecs = safe(() => readRules(b.dir), []);
+  const rules = ruleRecs.length;
   const counts = { topics: topics.filter((t) => !t.main).length, decisions: decisions.length, memory: memory.length, skills: skills.length, rules, notesOpen: notes.filter((n) => n.state === 'open').length };
+  // The rules a reply may cite by their file, refs only (no record of the page): the text files beside a SKILL.md, the
+  // rules and the exceptions of the brain.
+  const rel = (abs) => toPosix(path.relative(b.dir, abs));
+  for (const r of raw.skill) for (const f of safe(() => mdBeside(r.abs), [])) ref('skill-text', rel(f), f);
+  for (const r of ruleRecs) ref('rule', rel(r.abs), r.abs);
+  for (const f of safe(() => mdIn(dataPath(b.dir, 'exceptions')), [])) ref('exception', rel(f), f);
 
   // The projects: the knowledge of the main checkout of each repo (a record a topic worktree changed is not merged yet:
   // `topic` of repoRecords), a skill by its SKILL.md (the text files beside it are parts of the skill).
   const into = { decision: decisions, memory, skill: skills };
   const projects = repos.map((p) => {
-    const own = safe(() => repoRecords({ root: b.domainRoot }, p.name, b.dir), []).filter((r) => !('topic' in r) && (r.kind !== 'skill' || path.basename(r.abs) === 'SKILL.md'));
+    const main = safe(() => repoRecords({ root: b.domainRoot }, p.name, b.dir), []).filter((r) => !('topic' in r));
+    const own = main.filter((r) => r.kind !== 'skill' || path.basename(r.abs) === 'SKILL.md');
     readAuthors(p.dir, own.filter((r) => into[r.kind]));
     for (const r of own) if (into[r.kind]) into[r.kind].push(rec(r.kind, r, r.key, p.name));
+    // The other Markdown knowledge of the repo (text files of a skill, rules, runbooks): a reply may cite it by its file.
+    for (const r of main) if (!into[r.kind] && r.abs.endsWith('.md')) ref(`${r.kind}@${p.name}`, toPosix(path.relative(p.dir, r.abs)), r.abs);
     const n = (kind) => own.filter((r) => r.kind === kind).length;
     return { name: p.name, worktrees: safe(() => repoWorktrees({ root: b.domainRoot }, p.name).length, 0), counts: { decisions: n('decision'), memory: n('memory'), skills: n('skill'), rules: n('rule'), runbooks: n('runbook') } };
   });
@@ -202,12 +227,16 @@ export function brainStamp(brainDir) {
 export function createBoard({ root = null, env = process.env } = {}) {
   const base = root ? path.resolve(root) : machineRoot(env);
   const parts = new Map();
+  const flow = workflowRefs();
   let version = '';
   let body = null;
+  // File -> ref of every ref, built at the first lookup after a brain was read again (realpath: the plugin and a brain can
+  // be named through a link).
+  let byFile = null;
   const refresh = ({ now = Date.now() } = {}) => {
     const brains = base ? domainBrains(base) : [];
     let changed = false;
-    for (const name of [...parts.keys()]) if (!brains.some((b) => b.name === name)) { parts.delete(name); changed = true; }
+    for (const name of [...parts.keys()]) if (!brains.some((b) => b.name === name)) { parts.delete(name); changed = true; byFile = null; }
     for (const b of brains) {
       const repos = brainRepos(b);
       const stamp = [brainStamp(b.dir), ...repos.map((r) => `${r.name}=${brainStamp(r.dir)}`)].join('|');
@@ -217,6 +246,7 @@ export function createBoard({ root = null, env = process.env } = {}) {
       if (have && have.stamp === stamp && have.day === day) continue;
       parts.set(b.name, { stamp, day, ...brainState(b, { now, repos }) });
       changed = true;
+      byFile = null;
     }
     if (!changed && body) return false;
     const all = [...parts.values()];
@@ -238,6 +268,15 @@ export function createBoard({ root = null, env = process.env } = {}) {
     state: () => ({ version, at: new Date().toISOString(), ...body }),
     version: () => version,
     brains: () => (base ? domainBrains(base) : []),
-    file: (r) => { for (const p of parts.values()) if (p.refs.has(r)) return p.refs.get(r); return null; },
+    file: (r) => { if (flow.has(r)) return flow.get(r); for (const p of parts.values()) if (p.refs.has(r)) return p.refs.get(r); return null; },
+    /** The ref of a file the board lists (a link to a cited rule names the file); null for any other path. */
+    refOf: (file) => {
+      if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
+      if (!byFile) {
+        byFile = new Map();
+        for (const m of [flow, ...[...parts.values()].map((p) => p.refs)]) for (const [r, f] of m) byFile.set(realPathLoose(f), r);
+      }
+      return byFile.get(realPathLoose(file)) || null;
+    },
   };
 }

@@ -38,6 +38,14 @@ function loadText(ref) {
   S.text[ref] = 'loading';
   getJson(`api/text?ref=${encodeURIComponent(ref)}`).then((r) => { S.text[ref] = r; }, () => { S.text[ref] = 'error'; }).then(() => renderSide());
 }
+/** A rule a reply cites (P-061): the address names its file and the board answers with the ref of that file. */
+function loadFile(key) {
+  const { file } = fileKey(key), k = `file:${file}`;
+  if (!BOARD.live || (S.text[k] && S.text[k] !== 'error')) return;
+  S.text[k] = 'loading';
+  // The state may come after the text: the detail is drawn with it then (renderSide drops a choice it cannot draw).
+  getJson(`api/text?file=${encodeURIComponent(file)}`).then((r) => { S.text[k] = r; if (r && r.ref) S.text[r.ref] = r; }, () => { S.text[k] = 'error'; }).then(() => { if (M) renderSide(); });
+}
 let es = null, hiddenTimer = 0;
 function connect() {
   if (!BOARD.live || es) return;
@@ -168,6 +176,7 @@ function readHash() {
   const s = p.get('s'), i = s ? s.indexOf(':') : -1;
   S.sel = i > 0 ? { type: s.slice(0, i), key: s.slice(i + 1) } : null;
   if (S.sel && S.sel.type === 'rec') loadText(S.sel.key);
+  if (S.sel && S.sel.type === 'file') loadFile(S.sel.key);
 }
 function setView(v) { S.view = v; writeHash(true); render(); main.focus({ preventScroll: true }); }
 function setDomain(d) { S.domain = d && S.domain !== d ? d : null; S.scanProj = null; S.trail = []; writeHash(!!S.domain); render(); }

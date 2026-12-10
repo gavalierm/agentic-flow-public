@@ -8,12 +8,16 @@
 //   board.mjs url                                   print the link of the running board
 //   board.mjs stop                                  stop the server
 //   board.mjs snapshot --out <page.html> [--root <dir>]   the page with the state inside, no server
+//   board.mjs public [<https://…>|--clear]          the public address of the board (a tunnel): print, set or clear it
+//   board.mjs link <file>[:<line>]                  the address of a rule file on the board (P-061: a cited rule opens
+//                                                   with one click, also from a dialog)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, fail, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
+import { boardLink, publicUrl } from '../scripts/board/link.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
@@ -66,7 +70,22 @@ try {
     fs.writeFileSync(args.out, page);
     process.stdout.write(`${path.resolve(args.out)}\n`);
     process.exit(0);
-  } else fail(`usage: board.mjs start|serve|url|stop|snapshot (board.mjs --help); state file ${boardFile()}`);
+  } else if (cmd === 'public') {
+    const given = args._[1];
+    if (args.clear) { writeBoardConfig({ url: null }); process.stdout.write('board: no public address\n'); process.exit(0); }
+    if (given !== undefined) {
+      const url = publicUrl(String(given));
+      if (!url) fail(`board: "${given}" is no https address (https://<host>)`);
+      writeBoardConfig({ url });
+    }
+    process.stdout.write(`${boardConfig().url || 'board: no public address (board.mjs public https://<host>)'}\n`);
+  } else if (cmd === 'link') {
+    const m = /^(.*?)(?::(\d+))?$/.exec(String(args._[1] || ''));
+    if (!m[1]) fail('usage: board.mjs link <file>[:<line>]');
+    const link = boardLink(path.resolve(m[1]), { line: Number(m[2]) || 0 });
+    if (!link) fail('board: no public address of the board (board.mjs public https://<host>); in the text of a reply link the file by its absolute path');
+    process.stdout.write(`${link}\n`);
+  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|link (board.mjs --help); state file ${boardFile()}`);
 } catch (err) {
   fail(`board: ${err.message}`);
 }

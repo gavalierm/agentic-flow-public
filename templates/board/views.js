@@ -630,8 +630,25 @@ function detailRec(r) {
     + dLinks(`Odkazuje na (${out.length})`, out.map(recLink)) + dLinks(`Odkazujú naň (${inn.length})`, inn.map(recLink))
     + dSec(!BOARD.live && isNote ? `<div>${esc(r.preview)}</div>` : textBlock(r.ref), { title: 'Text' });
 }
+/** `<file>` or `<file>:<line>`: the key of a cited rule in the address of the page. */
+const fileKey = (key) => { const m = /^(.*?)(?::(\d+))?$/.exec(String(key)); return { file: m[1], line: Number(m[2]) || 0 }; };
+/**
+ * A rule a reply cites by its file (P-061): a record of the board shows as the record; any other file the board lists
+ * (a text file of a skill, a rule, a principle of the workflow) with its cited line above the text.
+ */
+function detailFile(key) {
+  const { file, line } = fileKey(key);
+  const t = S.text[`file:${file}`];
+  const r = t && t.ref ? M.byRef.get(t.ref) : null;
+  if (r) return detailRec(r);
+  const at = line && t && typeof t.text === 'string' ? t.text.split('\n')[line - 1] || '' : '';
+  return detailHead({ mark: kindIcon('rule'), tags: tag('pravidlo'), title: escNb(file.split('/').pop()), sub: esc(file) })
+    + (at.trim() ? dSec(`<div class="md">${md(at).html}</div>`, { title: `Riadok ${line}`, cls: 'hot' }) : '')
+    + dSec(t === 'error' ? '<div class="dim">Tento súbor board neukazuje: nie je to pravidlo ani záznam brainu tohto stroja.</div>' : textBlock(`file:${file}`), { title: 'Text' });
+}
 function renderDetail() {
   if (!S.sel) return '';
+  if (S.sel.type === 'file') return detailFile(S.sel.key);
   if (S.sel.type === 'topic') { const t = M.byKey.get(S.sel.key); return t ? detailTopic(t) : ''; }
   if (S.sel.type === 'scan') return detailScan(S.sel.key);
   const r = M.byRef.get(S.sel.key);

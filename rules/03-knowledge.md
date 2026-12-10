@@ -5,7 +5,7 @@ A: presnú vedomosť zapíš hneď: fakt o subjekte → pamäť agenta, o člove
 Do brain zapisuj iba cez `workflow:save`; Write a Edit do `<brain>` sú zakázané. „Ulož“ s cieľom, „zapamätaj si“, „volám sa“ → `save` hneď; bez cieľa navrhni cieľ a ulož po potvrdení.
 
 ### P-003: Chyba sa stáva skillom
-Po chybe oprav, nájdi funkčný postup a ulož ho cez `workflow:error` (skill, pri správaní pravidlo) s riadkom „nie <zlý spôsob>, lebo <prečo>“. Pred novým skillom `find`; existujúci dopĺňaj. Poučenie z práce domény patrí do brainu domény, supervisora do jeho brainu. Chybu workflow či pošty NEOPRAVUJ ani neukladaj jej obchádzku: nahlás ju (`workflow:error`), aj obídenú, a pokračuj; operátora sa na ňu NEPÝTAJ.
+Po chybe oprav, nájdi funkčný postup a ulož ho cez `workflow:error` (skill, pri správaní pravidlo) s riadkom „nie <zlý spôsob>, lebo <prečo>“. Pred novým skillom `find`; existujúci dopĺňaj. Poučenie domény patrí do jej brainu, supervisora do jeho. Chybu workflow či pošty NEOPRAVUJ ani neukladaj jej obchádzku: nahlás ju (`workflow:error`), aj obídenú, pokračuj a operátora sa na ňu NEPÝTAJ.
 
 ### P-005: Opakovaný postup
 Postup s >3 krokmi bez skillu ide pri `done` do `procedures.log`; pri treťom výskyte skill sám vytvor či doplň existujúci a oznám to riadkom; súhlas NEŽIADAJ. Zamietnutý postup sa znova nevytvára.
