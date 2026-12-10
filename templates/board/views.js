@@ -355,10 +355,11 @@ function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
   const none = !(t.thread && t.thread.link) && !(S.started[t.key] && S.started[t.key].link);
+  const late = t.missed ? `<div class="todo-ask bad">${icon('clock')}<b>Agent zmeškal budík</b></div><p class="todo-how">Budík zvonil pred ${span(M.now - ms(t.alarmAt))} a vlákno sa neprebudilo. Otvor ho a napíš mu, nech pokračuje.</p>` : '';
   const how = none ? `<p class="todo-how">Téma nemá vlákno. Tlačidlo ho založí v T3 v projekte <b>${esc(t.project || t.domain)}</b> a agent tému prevezme.</p>` : '';
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
     <div class="todo-head"><span class="todo-where">${esc(where)}</span><h3>${escNb(t.label)}</h3><span class="todo-wait" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span><button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div>
-    <div class="todo-body">${asks}${how}</div>
+    <div class="todo-body">${late}${asks}${how}</div>
     <div class="todo-foot">${todoGo(t)}</div></article>`;
 }
 function viewTodo() {
@@ -376,7 +377,7 @@ function viewTodo() {
     ['idle', n('idle'), (k) => `${plural(k, 'téma je hotová', 'témy sú hotové', 'tém je hotových')}, uzavrú sa samy`],
   ].filter(([, k]) => k).map(([lane, k, text]) => `<button class="todo-rest" ${act('lane', { lane })}>${laneIcon(lane)}<span>${text(k)}</span><i>zoznam →</i></button>`).join('');
   const hero = queue.length
-    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Odpoveď napíš do vlákna témy: tlačidlo je pri každej téme.</span></div>`
+    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Hore je téma, ktorá čaká najdlhšie. Odpoveď napíš do vlákna témy: tlačidlo je pri každej téme.</span></div>`
     : `<div class="todo-hero ok"><b>${icon('check')}Nič od teba nechcú</b><span>Keď agent bude potrebovať tvoju odpoveď, objaví sa tu.</span></div>`;
   return viewHead('todo', { n: queue.length, sub: 'čo od teba chcú agenti' }) + hero
     + (queue.length ? `<div class="todo-list">${queue.map(todoCard).join('')}</div>` : '')

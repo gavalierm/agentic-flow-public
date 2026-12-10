@@ -9,6 +9,8 @@
 //                                                unavailable: a draft in the held topic and a task for the operator (spec 7.3 to 7.5, P-003)
 //                                                --skill: the brain skill that works around the error until the fix;
 //                                                session start names it when the installed workflow carries the fix
+//   error.mjs report --thread <T3 thread id> --title ... --text ... -> to the maintainer thread the operator named (on the
+//                                                maintainer machine), not the one the mail server names
 //   error.mjs report --to <[brain[@machine]:]project/topic | [project/]topic> --title "..." --text "..." -> to the thread that did the work; maintainer only if unreachable
 //   error.mjs report --from <message id>         -> a mailed report without pickup (no reply / undelivered: the thread is gone):
 //                                                an issue in the public workflow repo, never mailed again (spec 7.4)
@@ -68,7 +70,9 @@ try {
     const title = args.title && args.title !== true ? String(args.title) : (text || '').split(/[;\n]/)[0].slice(0, 80);
     const skill = args.skill && args.skill !== true ? String(args.skill) : null;
     if (skill && !fs.existsSync(skillFile(ctx.brainDir, skill))) fail(`no skill ${skill} in this brain (--skill names the saved skill that works around the error: save it first, save.mjs skill ${skill} --origin error); nothing reported`);
-    const r = await report(ctx, { text, title, fromId, to, skill });
+    const thread = args.thread && args.thread !== true ? String(args.thread) : null;
+    if (thread && to) fail('--thread names a maintainer thread, --to the topic that did the work: use one; nothing reported');
+    const r = await report(ctx, { text, title, fromId, to, skill, thread });
     out(r.line);
   } else if (cmd === 'confirm' || cmd === 'reopen') {
     const text = args.text && args.text !== true ? String(args.text) : null;
@@ -91,7 +95,7 @@ try {
       updateIssue(base, u.key, { undelivered: null });
     }
   } else {
-    fail('usage: error.mjs list | check <tool> | resolve <id> [<id> ...] | restore <brain commit> | report [--to <topic>] --title ... --text ... | report --from <id> | confirm|reopen <issue url> --text ... | watch [--force]');
+    fail('usage: error.mjs list | check <tool> | resolve <id> [<id> ...] | restore <brain commit> | report [--to <topic> | --thread <id>] --title ... --text ... | report --from <id> | confirm|reopen <issue url> --text ... | watch [--force]');
   }
 } catch (err) {
   fail(err.message);

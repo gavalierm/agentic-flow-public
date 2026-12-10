@@ -194,10 +194,10 @@ export function fixedWorkarounds(ctx, fixedDir = FIXED_DIR) {
 // client queues as before and the caller reads `queued`).
 const notQueued = (ctx) => (mailClientHas(ctx, MAIL_ONCE_VERSION) ? ['--no-queue'] : []);
 
-export function mailReport(ctx, text, { key = null } = {}) {
+export function mailReport(ctx, text, { key = null, thread = null } = {}) {
   const s = commsSettings(ctx);
   if (!s.enabled) return { ok: false, why: `mail not configured (${s.reason || 'off'})` };
-  const res = runClient(ctx, ['send', '--maintainer', '--text', '-', '--level', 'assist', ...(key ? ['--supersede-key', key] : []), ...notQueued(ctx)], { input: text });
+  const res = runClient(ctx, ['send', '--maintainer', ...(thread ? ['--to-thread', thread] : []), '--text', '-', '--level', 'assist', ...(key ? ['--supersede-key', key] : []), ...notQueued(ctx)], { input: text });
   if (!res.ok) return { ok: false, why: res.unavailable ? 'mail unavailable (not queued)' : `no maintainer thread on this mail server (${res.error || 'failed'})` };
   const d = res.data || {};
   // A brain without its mail key queues everything (agentic-flow-public#62: a domain brain attached without project.mjs mail).
@@ -308,8 +308,10 @@ async function issueLine(ctx, title, text, m, env, why, fromId) {
  * the mail server names), else an issue in the public workflow repo, else a draft and an operator task. Returns the line for the
  * agent; `reported` only after delivery or a created issue. `fromId`: a mailed report that got no reply or bounced
  * (no-reply / undelivered bell): the thread is gone or did not take it, so the report goes to an issue, never mailed again.
+ * `thread`: the maintainer thread the operator named (operator 2026-12-10: a report for the board went to the mail's
+ * maintainer thread, not to the maintainer thread that worked on the board); the mail rings it on the maintainer machine.
  */
-export async function report(ctx, { text, title, fromId, to, skill } = {}, env = process.env) {
+export async function report(ctx, { text, title, fromId, to, skill, thread } = {}, env = process.env) {
   const m = maintainerOf(ctx.policy);
   const why = [];
   if (fromId) {
@@ -344,7 +346,13 @@ export async function report(ctx, { text, title, fromId, to, skill } = {}, env =
   let fromLine = '';
   try { const p = commsSettings(ctx).project; const t = ctx.brainDir && ctx.thread ? heldTopics(ctx.brainDir, ctx.thread).find((x) => !isMainTopic(x))?.id : null; if (p) fromLine = `from: ${p}${t ? `/${t}` : ''}\n`; } catch { fromLine = ''; }
   text = `${text}\nkey: ${key}`;
-  const mail = mailReport(ctx, `title: ${title}\n${fromLine}\n${text}`, { key });
+  let mail = mailReport(ctx, `title: ${title}\n${fromLine}\n${text}`, { key, thread });
+  if (!mail.ok && thread && !mail.queued) {
+    // A mail client or server older than the named thread (agentic-comms 2.0.43) refuses it: the maintainer thread of the
+    // mail server gets the report with the thread the operator named, and passes it on.
+    why.push(`thread ${thread}: ${mail.why}`);
+    mail = mailReport(ctx, `title: ${title}\nfor thread: ${thread} (the operator named it)\n${fromLine}\n${text}`, { key });
+  }
   if (mail.ok) {
     markMaintainerMail(null, env);
     writeReport(ctx, mail.id, { text, title, at: new Date().toISOString(), to: mail.to, ...workaround });

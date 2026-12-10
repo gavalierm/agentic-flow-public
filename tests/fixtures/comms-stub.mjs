@@ -116,7 +116,9 @@ switch (cmd) {
     // send --maintainer (operator 2026-11-16): the server names the maintainer's T3 thread, or refuses with 404.
     if (argv.includes('--maintainer')) {
       if (state.no_maintainer) refuse(404, 'na tomto serveri nie je nastavené vlákno správcu (instance.json maintainer.thread)');
-      print({ id: state.send_id || 'm-sent', status: 'pending', level: opt('level'), to_thread: state.maintainer_thread || 'thread-maint', expires_at: '2026-11-01T12:30:00.000Z', wait_due_at: '2026-11-01T11:00:00.000Z' }); break;
+      // agentic-comms 2.0.42 and older: --to-thread does not combine with --maintainer.
+      if (state.old_maintainer && argv.includes('--to-thread')) refuse(400, '--to-thread sa nekombinuje s --to, --maintainer, --project, --topic ani --persona');
+      print({ id: state.send_id || 'm-sent', status: 'pending', level: opt('level'), to_thread: opt('to-thread') || state.maintainer_thread || 'thread-maint', expires_at: '2026-11-01T12:30:00.000Z', wait_due_at: '2026-11-01T11:00:00.000Z' }); break;
     }
     if (state.send_ambiguous) refuse(409, `adresa ${target().key} je nejednoznačná`, { error: 'ambiguous', ambiguous: state.send_ambiguous, project: target().project, topic: target().topic });
     if ((state.send_closed_topic || []).includes(target().key)) refuse(410, `téma ${target().key} je uzavretá`);

@@ -7,7 +7,7 @@
 //         (operator 2026-12-08: "the centre can mislead, it may wait for a thread on Štepán's machine");
 //   run   the agent: the thread of the topic runs in T3 now;
 //   wait  an event: the turn waits for an alarm (timer, mail, a background task);
-//   idle  nobody: the turn is done and the topic is not closed.
+//   idle  nobody: the turn is done and the topic is not closed, or no thread holds it and its alarm is past.
 const LANES = [
   { id: 'you', label: 'Čaká na teba', short: 'na tebe' },
   { id: 'away', label: 'Čaká na inom stroji', short: 'inde' },
@@ -51,12 +51,16 @@ function buildModel(data, threads, now, colors) {
     const settled = !running && thread?.settled === true;
     const needs = settled ? 0 : t.questions.length + t.tasks.length + t.stuck.length;
     const alarm = ms(t.alarmAt);
-    const missed = t.state === 'čakám' && !Number.isNaN(alarm) && alarm < now - MISSED_MS;
+    const late = t.state === 'čakám' && !Number.isNaN(alarm) && alarm < now - MISSED_MS;
+    // A missed alarm waits for the operator only while a thread holds the topic: its thread did not wake, the operator
+    // nudges it. A released topic has no thread the alarm could wake, so it waits for nobody (report-4065b1d6,
+    // 2026-12-10: a released topic with an old alarm stood in "Pre teba" and its thread found nothing to do).
+    const missed = late && !!t.holder;
     const away = !!t.holder && !!t.holder.machine && !!data.machine && t.holder.machine !== data.machine;
     let lane = 'idle';
     if (running) lane = 'run';
     else if (!settled && (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed)) lane = away ? 'away' : 'you';
-    else if (t.state === 'čakám' && !(settled && missed)) lane = 'wait';
+    else if (t.state === 'čakám' && !(late && (settled || !t.holder))) lane = 'wait';
     return { ...t, thread, running, settled, needs, missed, away, lane, label: t.title || humanId(t.id), at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
   });
   const byKey = new Map(topics.map((t) => [t.key, t]));
@@ -126,10 +130,13 @@ function buildModel(data, threads, now, colors) {
   return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains, byRepo };
 }
 
-/** The topics that hold something for the operator of this machine, the stuck ones first, then the newest. */
-function queueOf(M, domain, oldest = false) {
+/**
+ * The topics that hold something for the operator of this machine, the one that waits longest first (operator
+ * 2026-12-10: "an old one grows older while I do not tend to it"). The age alone orders them: a stuck one is red, not first.
+ */
+function queueOf(M, domain) {
   return M.topics.filter((t) => (!domain || t.domain === domain) && !t.away && (t.lane === 'you' || t.needs > 0))
-    .sort((a, b) => (b.stuck.length > 0) - (a.stuck.length > 0) || (a.lane === 'idle') - (b.lane === 'idle') || (oldest ? a.at - b.at : b.at - a.at));
+    .sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
 }
 /** The tint of a project (a repo) of a brain; '' when the brain has no such project. */
 const repoTint = (M, brain, repo) => (repo && M.byRepo.get(`p:${brain}/${repo}`) || {}).tint || '';

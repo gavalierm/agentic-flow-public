@@ -46,6 +46,23 @@ test('a report is mailed once straight to the maintainer thread, no issue', () =
   } finally { fx.cleanup(); }
 });
 
+test('report --thread: the maintainer thread the operator named; an older mail refuses it, the mail maintainer thread gets it', () => {
+  // Operator 2026-12-10: the report for the board belonged to the maintainer thread that worked on the board.
+  const fx = stubbed({ send_id: 'm-rep', maintainer_thread: 'thread-m1' });
+  try {
+    let r = fx.report(['--thread', 'thread-board', '--title', 'board', '--text', 'chyba: x']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /reported: mail m-rep -> thread thread-board \(the maintainer thread\)/);
+    assert.deepEqual(fx.sends().map((x) => x.argv.slice(x.argv.indexOf('--maintainer'), x.argv.indexOf('--maintainer') + 3)), [['--maintainer', '--to-thread', 'thread-board']]);
+    fs.writeFileSync(path.join(fx.root, 'stub-state.json'), JSON.stringify({ sends: [], send_id: 'm-old', maintainer_thread: 'thread-m1', old_maintainer: true }));
+    r = fx.report(['--thread', 'thread-board', '--title', 'board', '--text', 'chyba: x']);
+    assert.match(r.out, /thread thread-board: .*reported: mail m-old -> thread thread-m1/);
+    const sends = fx.sends();
+    assert.deepEqual(sends.map((x) => x.argv.includes('--to-thread')), [true, false], 'the refused send, then the mail maintainer thread');
+    assert.match(sends[1].text, /^for thread: thread-board \(the operator named it\)$/m);
+  } finally { fx.cleanup(); }
+});
+
 test('no pickup (the thread is gone): report --from files the issue, never mails again, and only once', () => {
   const fx = stubbed({ send_id: 'm-rep' });
   try {
