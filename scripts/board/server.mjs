@@ -1,5 +1,8 @@
 // Brain board, the server of the page (bin/board.mjs): one page and its data on 127.0.0.1.
-//   - read only: no request writes a brain, starts a thread or sends mail;
+//   - read only, with one exception: no request writes a brain or sends mail. POST /api/start starts a thread for a topic
+//     that has none (operator 2026-12-10, one click instead of a prompt to copy): the topic comes from the board's own
+//     state, the folder from its record, the message is fixed; the token comes only in a header, so another site that
+//     the cookie would serve cannot send it;
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
@@ -141,9 +144,37 @@ export function createBoardServer({ root = null, env = process.env, token, port 
   };
   const plain = (res, code, text) => { res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(text); };
 
+  /**
+   * POST /api/start {key}: a thread for the topic `key` that no thread holds, its first turn `Zaber tému <id>` in the
+   * project of the topic (the repo of the domain, else the brain). One thread a topic: a second click gets the first
+   * one (`started`), until a thread takes the topic and the page shows its own button.
+   */
+  const started = new Map();
+  const startTopic = (req, res) => {
+    if (!tokenOk(req.headers['x-board-k'], token)) { plain(res, 403, 'brain board: no token\n'); return; }
+    let raw = '';
+    req.setEncoding('utf8').on('data', (d) => { raw += d; if (raw.length > 4096) req.destroy(); });
+    req.on('end', async () => {
+      let key = '';
+      try { key = String(JSON.parse(raw).key || ''); } catch { /* answered below */ }
+      board.refresh();
+      const t = board.state().topics.find((x) => x.key === key && !x.main);
+      if (!t) { json(req, res, { ok: false, why: 'Téma nie je na boarde.' }); return; }
+      if (t.holder) { json(req, res, { ok: false, why: 'Téma už má vlákno.' }); return; }
+      const b = board.brains().find((x) => x.name === t.brain);
+      const dir = (t.project && brainRepos(b || {}).find((r) => r.name === t.project)?.dir) || b?.dir;
+      const prompt = `Zaber tému ${t.id}`;
+      if (!started.has(key)) started.set(key, dir ? threads.start?.(dir, prompt) ?? null : null);
+      const th = await started.get(key);
+      if (!th) started.delete(key);
+      json(req, res, th ? { ok: true, ...th, prompt } : { ok: false, prompt, project: t.project || t.domain, why: 'T3 vlákno nezaložil: projekt témy v T3 nie je.' });
+    });
+  };
+
   const handle = (req, res) => {
     let url;
     try { url = new URL(req.url, 'http://board.local'); } catch { plain(res, 400, 'bad request\n'); return; }
+    if (req.method === 'POST' && url.pathname === '/api/start') { startTopic(req, res); return; }
     if (req.method !== 'GET') { plain(res, 405, 'the board is read only\n'); return; }
     if (!tokenOk(url.searchParams.get('k') ?? cookieToken(req), token)) { plain(res, 403, 'brain board: open the link that `board.mjs url` prints\n'); return; }
     const route = url.pathname.replace(/\/+$/, '') || '/';

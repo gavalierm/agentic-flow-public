@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'todo', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
+  view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -332,7 +332,37 @@ const ACTIONS = {
   pickd: (d) => { togglePick(false); const dom = d.domain || null; if (dom !== S.domain) setDomain(dom); },
   help: () => toggleHelp(true),
   palette: () => openPalette(),
+  start: (d) => startThread(d.key),
 };
+/**
+ * A thread for a topic without one (server.mjs /api/start): T3 starts it in the project of the topic and the app opens
+ * it. When T3 starts none, the prompt goes to the clipboard and the page says where to paste it.
+ */
+async function startThread(key) {
+  if (S.started[key]) return;
+  S.started[key] = { busy: true };
+  renderMain();
+  let r = null;
+  try {
+    const res = await fetch(api('api/start'), { method: 'POST', headers: { 'content-type': 'application/json', 'x-board-k': BOARD.k || '' }, body: JSON.stringify({ key }) });
+    r = res.ok ? await res.json() : null;
+  } catch { /* answered below */ }
+  if (r && r.ok && r.link) {
+    S.started[key] = r;
+    renderMain();
+    goThread(r.app, r.link, false);
+    return;
+  }
+  delete S.started[key];
+  renderMain();
+  const prompt = (r && r.prompt) || `Zaber tému ${key.split('/').pop()}`;
+  let copied = false;
+  try { await navigator.clipboard.writeText(prompt); copied = true; } catch { /* no clipboard: the page shows the prompt */ }
+  const el = $('#err');
+  el.className = 'err info';
+  el.innerHTML = `${esc((r && r.why) || 'Board vlákno nezaložil.')} ${copied ? 'Prompt je skopírovaný' : 'Skopíruj prompt'}: <code>${esc(prompt)}</code>. V T3 otvor nové vlákno${r && r.project ? ` v projekte <b>${esc(r.project)}</b>` : ''} a vlož ho.`;
+  el.hidden = false;
+}
 /** The menu of the brains under the name of the chosen one. */
 const pickMenu = $('#pick-menu');
 function togglePick(on = pickMenu.hidden) { pickMenu.hidden = !on; $('#pick-btn').setAttribute('aria-expanded', String(on)); }

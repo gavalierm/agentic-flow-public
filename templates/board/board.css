@@ -553,6 +553,7 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-ask .ic { width: 17px; height: 17px; }
 .todo-go { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
 .todo-go:hover { text-decoration: none; filter: brightness(1.1); }
+.todo-go[disabled] { cursor: progress; filter: saturate(.4); }
 .todo-go .ic { width: 16px; height: 16px; }
 .todo-rest { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); color: var(--text); }
 .todo-rest:last-child { border-bottom: 0; }

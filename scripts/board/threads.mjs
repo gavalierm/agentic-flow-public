@@ -108,6 +108,7 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   // The list command is the show command with the other subcommand: one policy key names the CLI (DRY).
   const at = show.indexOf('show');
   const list = at === -1 ? null : show.map((a, i) => (i === at ? 'list' : a));
+  const start = at === -1 ? null : show.map((a, i) => (i === at ? 'start' : a));
   // The project of a thread does not change: kept in `cacheFile`, so a restart of the board asks T3 for no thread twice.
   const projectOf = new Map();
   if (cacheFile) { try { for (const [id, p] of Object.entries(JSON.parse(fs.readFileSync(cacheFile, 'utf8')))) projectOf.set(id, p); } catch { /* no cache yet */ } }
@@ -163,5 +164,16 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
       return true;
     } finally { busy = false; }
   };
-  return { enabled: !!list, refresh, version: () => version, colors: () => colors, roots: () => allColors.roots, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
+  /**
+   * A new thread in the project of T3 that holds `dir`, `message` its first turn (the board, a topic without a thread,
+   * operator 2026-12-10): { id, link, app }, or null when T3 started none (no project in `dir`, no T3).
+   */
+  const startThread = async (dir, message) => {
+    if (!start) return null;
+    const id = (await run(start[0], [...start.slice(1), dir, message], { env, timeout: THREADS_TIMEOUT_MS }))?.threadId;
+    if (!id) return null;
+    const link = (await run(show[0], [...show.slice(1), String(id)], { env }))?.thread?.link || null;
+    return { id: String(id), link, app: appLink(link) };
+  };
+  return { enabled: !!list, refresh, start: startThread, version: () => version, colors: () => colors, roots: () => allColors.roots, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
 }

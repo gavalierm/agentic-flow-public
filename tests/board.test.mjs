@@ -2,7 +2,8 @@
 // Brain board (operator 2026-12-07), the safety of its server: the machine has more users and a port of 127.0.0.1 is
 // open to all of them, so no route answers without the token; the page opens a record only by a ref the board made,
 // never by a path; nothing is written by a request; the file with the token is readable by its owner only. A link to a
-// cited rule (operator 2026-12-10) names a file: it opens only when the file is one the board lists.
+// cited rule (operator 2026-12-10) names a file: it opens only when the file is one the board lists. The one write,
+// a thread for a topic without one (operator 2026-12-10), needs the token in a header and starts one thread a topic.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -87,5 +88,43 @@ test('a link to a cited rule opens only a file the board lists; the dialog gets 
   writeBoardConfig({ url }, env);
   writeBoardConfig({ port: 1, token: TOKEN, pid: 2 }, env);
   assert.equal(boardConfig(env).url, url);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a thread for a topic without one: token in a header only, the folder of its project, one thread a topic', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
+  const env = { ...process.env, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache') };
+  const dom = path.join(root, 'dom'), brain = path.join(dom, 'b'), web = path.join(dom, 'web');
+  const topic = (id, rec, holder = null) => {
+    fs.mkdirSync(path.join(brain, 'topics', id), { recursive: true });
+    fs.writeFileSync(path.join(brain, 'topics', id, 'topic.json'), JSON.stringify(rec));
+    if (holder) fs.writeFileSync(path.join(brain, 'topics', id, 'holder.json'), JSON.stringify(holder));
+  };
+  topic('free', { title: 'Free', project: 'web' });
+  topic('held', { title: 'Held', project: 'web' }, { thread: 't-1', machine: 'm' });
+  fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
+  spawnSync('git', ['init', '-q', brain]);
+  spawnSync('git', ['init', '-q', web]);
+  const calls = [];
+  const threads = { ...noThreads, start: async (dir, message) => { calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: 't3code://threads/e/n-1' }; } };
+  const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
+  const port = await server.listen();
+  const start = (key, headers = { 'x-board-k': TOKEN }, q = '') => fetch(`http://127.0.0.1:${port}/api/start${q}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ key }) });
+  try {
+    // The token of the address or of the cookie does not start a thread: another site can send both.
+    assert.equal((await start('b/free', {})).status, 403);
+    assert.equal((await start('b/free', { cookie: `board_k=${TOKEN}` }, `?k=${TOKEN}`)).status, 403);
+    assert.equal((await start('b/free', { 'x-board-k': 'b'.repeat(48) })).status, 403);
+    assert.deepEqual(calls, []);
+    // A held topic, an unknown one: no thread.
+    assert.equal((await (await start('b/held')).json()).ok, false);
+    assert.equal((await (await start('b/../../x')).json()).ok, false);
+    assert.deepEqual(calls, []);
+    // Two clicks at once start one thread, in the folder of the project of the topic, with the fixed message.
+    const [a, b] = await Promise.all([start('b/free'), start('b/free')].map((p) => p.then((r) => r.json())));
+    assert.deepEqual(calls, [[web, 'Zaber tému free']]);
+    assert.equal(a.app, 't3code://threads/e/n-1');
+    assert.equal(b.id, 'n-1');
+  } finally { await server.close(); }
   fs.rmSync(root, { recursive: true, force: true });
 });
