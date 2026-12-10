@@ -344,16 +344,16 @@ function todoGo(t) {
   if (t.thread && t.thread.link) return threadGo(t.thread, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go');
   return '';
 }
-/** One row: who and how long on the left, the asks in the middle, the way to answer on the right. */
+/** One row: who, how long and "Viac o téme" on the left (one place in every row, operator 2026-12-10), the asks in the middle, the thread button on the right (a topic without a thread has none). */
 function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
   const go = todoGo(t);
   const how = go ? '' : `<p class="todo-how">Téma nemá vlákno. V T3 otvor nové vlákno v projekte <b>${esc(t.domain)}</b> a napíš: <code>Zaber tému ${esc(t.id)}</code></p>`;
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
-    <div class="todo-head"><span class="todo-where">${esc(where)}</span><h3>${escNb(t.label)}</h3><span class="todo-wait" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span></div>
+    <div class="todo-head"><span class="todo-where">${esc(where)}</span><h3>${escNb(t.label)}</h3><span class="todo-wait" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span><button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div>
     <div class="todo-body">${asks}${how}</div>
-    <div class="todo-foot">${go}<button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div></article>`;
+    ${go ? `<div class="todo-foot">${go}</div>` : ''}</article>`;
 }
 function viewTodo() {
   // Before the threads of T3 come, a topic whose thread the operator settled still counts: the list waits for them.

@@ -537,19 +537,15 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 /* One topic is one row: head | asks | answer. Rows take only the height of their own text (a grid of cards left holes). */
 .todo-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .todo-card { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) auto; gap: 8px 24px; align-items: start; padding: 14px 18px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
-.todo-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.todo-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.todo-head .btn { margin-top: 6px; padding: 5px 12px; font-size: 12px; }
 .todo-where, .todo-wait { font-size: 12px; color: var(--text-3); }
 .todo-card h3 { margin: 0; font: 650 18px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
 .todo-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .todo-card ol { margin: 0 0 4px; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .todo-how { margin: 0; color: var(--text-2); font-size: 14px; }
 .todo-how code { color: var(--text); }
-.todo-foot { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.todo-foot .btn { padding: 7px 14px; }
-@media (max-width: 900px) {
-  .todo-card { grid-template-columns: minmax(0, 1fr); }
-  .todo-foot { flex-direction: row; flex-wrap: wrap; align-items: center; }
-}
+.todo-foot { display: flex; }
 .todo-card:hover, .todo-card.sel { background: var(--hover); border-color: color-mix(in srgb, var(--you) 60%, transparent); }
 .todo-card.bad { border-color: color-mix(in srgb, var(--stuck) 55%, transparent); background: color-mix(in srgb, var(--stuck) 9%, var(--glass)); }
 .todo-ask { display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }
@@ -587,5 +583,6 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
   .top { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 8px 10px 0; gap: 8px; }
   .tabs { order: 3; flex-basis: 100%; }
   .detail { top: 0; }
+  .todo-card { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
