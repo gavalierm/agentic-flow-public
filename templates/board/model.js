@@ -38,6 +38,8 @@ const FEED_KIND = { handover: 'handover', turn: 'ťah', create: 'nová téma', d
 /** An alarm this late is missed: the turn waits and nothing woke it. */
 const MISSED_MS = 10 * MIN;
 
+/** The name of a topic with no title, as words: `synteza-meranie` is "Synteza meranie". */
+const humanId = (id) => { const w = String(id).replace(/[-_]+/g, ' ').trim(); return w ? w[0].toUpperCase() + w.slice(1) : String(id); };
 function buildModel(data, threads, now, colors) {
   const th = threads || {};
   const topics = data.topics.map((t) => {
@@ -55,7 +57,7 @@ function buildModel(data, threads, now, colors) {
     if (running) lane = 'run';
     else if (!settled && (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed)) lane = away ? 'away' : 'you';
     else if (t.state === 'čakám' && !(settled && missed)) lane = 'wait';
-    return { ...t, thread, running, settled, needs, missed, away, lane, label: t.title || t.id, at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
+    return { ...t, thread, running, settled, needs, missed, away, lane, label: t.title || humanId(t.id), at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
   });
   const byKey = new Map(topics.map((t) => [t.key, t]));
   // The domain of a T3 project: the one whose topics its threads hold.

@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'now', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
+  view: 'todo', domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -106,7 +106,7 @@ function renderMain() {
   const active = document.activeElement, keep = active && active.id && main.contains(active) ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   const top = shownView === S.view ? main.scrollTop : 0;
   $('#tip').hidden = true;
-  const html = { now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
+  const html = { todo: viewTodo, now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
   main.innerHTML = S.view === 'now' ? html : `<div class="place${enterCls()}">${html}</div>`;
   main.scrollTop = top;
   shownView = S.view;
@@ -196,13 +196,12 @@ function trailTop() {
 }
 /**
  * Dive into a node of the brain (views.js nodeOf): it goes to the end of the path. A node that is on the path cuts the
- * path back to it. A dive from a list, or to another project, starts a new path (the queue keeps its path: its topics
- * are of every project). A record opens with its text beside it.
+ * path back to it. A dive from a list, or to another project, starts a new path. A record opens with its text beside it.
  */
 function dive(key) {
   const n = nodeOf(key);
   if (!n) return;
-  if (S.view !== 'now' || n.kind === 'queue' || (n.domain !== undefined && n.domain !== S.domain && S.trail[0] !== QUEUE)) S.trail = [];
+  if (S.view !== 'now' || (n.domain !== undefined && n.domain !== S.domain)) S.trail = [];
   const at = S.trail.indexOf(key);
   S.trail = at >= 0 ? S.trail.slice(0, at + 1) : [...S.trail, key];
   S.view = 'now';
@@ -384,7 +383,7 @@ function paletteItems(q) {
   for (const d of M.domains) add('brain', icon('ring', 'dim'), d.domain, `${d.counts.topics} tém${d.repos.length ? ` · ${plural(d.repos.length, 'projekt', 'projekty', 'projektov')}` : ''}`, () => { if (S.domain !== d.domain) setDomain(d.domain); }, fold(`${d.domain} brain domena ${d.name}`));
   for (const p of M.byRepo.values()) add('projekt', icon('folder', 'dim'), p.name, `${p.domain} · ${plural(p.topics.length, 'téma', 'témy', 'tém')}`, () => dive(p.key), fold(`${p.name} projekt repo ${p.domain}`));
   const topics = q.trim() ? M.topics : queueOf(M, S.domain);
-  for (const t of topics) add('téma', laneIcon(t.stuck.length ? 'stuck' : t.lane), t.label === t.id ? t.id : `${t.id} · ${t.label}`, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
+  for (const t of topics) add('téma', laneIcon(t.stuck.length ? 'stuck' : t.lane), t.title ? `${t.id} · ${t.label}` : t.id, `${t.domain} · ${LANE[t.lane].short}`, () => select('topic', t.key), t.text);
   if (q.trim()) {
     for (const r of M.know) add(KTYPE[r.type].one, kindIcon(r.type), r.type === 'decision' ? `${r.id} · ${r.title}` : r.id, r.domain, () => select('rec', r.ref), r.text);
     for (const n of M.notes) add('zápisok', kindIcon('note'), n.title, `${n.domain} · ${n.channel}`, () => select('rec', n.ref), n.text);

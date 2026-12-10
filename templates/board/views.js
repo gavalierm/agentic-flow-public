@@ -1,14 +1,17 @@
 // Brain board, the views: each one is a function of the model M and the page state S that returns markup. An element
 // that does something carries data-act (app.js acts on it), an element of a list the keys walk carries data-nav.
 // Every view shows the same brains (or the one brain of the page): `what` says which part of them and in what form.
+// The first view is the one the page opens with (operator 2026-12-10: "I want to go simply through what waits for me;
+// a child of 10 must understand it"): a plain list of what the agents want from the reader, no map.
 const VIEWS = [
-  { id: 'now', icon: 'ring', label: 'Mozog', key: '1', what: 'mapa brainu: jeho poznanie, projekty, disk a témy v pohybe' },
-  { id: 'topics', icon: 'hash', label: 'Témy', key: '2', what: 'otvorené témy brainu ako zoznam' },
-  { id: 'notes', icon: 'note', label: 'Zápisky', key: '3', what: 'zápisky brainu: poznámky pred spracovaním' },
-  { id: 'know', icon: 'book', label: 'Poznanie', key: '4', what: 'rozhodnutia, pamäť a skilly brainu a jeho projektov ako zoznam s hľadaním' },
-  { id: 'map', icon: 'graph', label: 'Mapa', key: '5', what: 'všetky záznamy a ich väzby: brain, projekty, témy, poznanie' },
-  { id: 'scan', icon: 'disk', label: 'Sken disku', key: '6', what: 'súbory brainu a jeho projektov na disku podľa triedy' },
-  { id: 'feed', icon: 'pulse', label: 'Udalosti', key: '7', what: 'zápisy do brainov za 14 dní' },
+  { id: 'todo', icon: 'bell', label: 'Pre teba', key: '1', what: 'čo od teba chcú agenti: otázky a úlohy, každá s tlačidlom do vlákna' },
+  { id: 'now', icon: 'ring', label: 'Mozog', key: '2', what: 'mapa brainu: jeho poznanie, projekty, disk a témy v pohybe' },
+  { id: 'topics', icon: 'hash', label: 'Témy', key: '3', what: 'otvorené témy brainu ako zoznam' },
+  { id: 'notes', icon: 'note', label: 'Zápisky', key: '4', what: 'zápisky brainu: poznámky pred spracovaním' },
+  { id: 'know', icon: 'book', label: 'Poznanie', key: '5', what: 'rozhodnutia, pamäť a skilly brainu a jeho projektov ako zoznam s hľadaním' },
+  { id: 'map', icon: 'graph', label: 'Mapa', key: '6', what: 'všetky záznamy a ich väzby: brain, projekty, témy, poznanie' },
+  { id: 'scan', icon: 'disk', label: 'Sken disku', key: '7', what: 'súbory brainu a jeho projektov na disku podľa triedy' },
+  { id: 'feed', icon: 'pulse', label: 'Udalosti', key: '8', what: 'zápisy do brainov za 14 dní' },
 ];
 // The classes of the disk scan, in the order of what the operator does with them: what can go, what waits for a
 // decision, what is in use, what to keep. `verdict` is the answer in two words, `what` says what is inside.
@@ -29,7 +32,7 @@ const selIs = (type, key) => S.sel && S.sel.type === type && S.sel.key === key;
 const projTag = (domain) => (domain && !S.domain ? brainTag(domain) : '');
 const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}${th.settled ? ' · vybavené' : ''}${th.snoozed ? ' · odložené' : ''}${th.archived ? ' · archivované' : ''}` : '');
 // A thread opens in the app of T3 (`app`, no tab of the browser); with Shift, or with no such address, on the web (app.js goThread).
-const threadGo = (th, label = 'vlákno →') => (th && th.link ? `<a class="go" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
+const threadGo = (th, label = 'vlákno →', cls = 'go') => (th && th.link ? `<a class="${cls}" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
 
 /** The lanes with their counts: the state of the brain and the legend of its colours in one row. */
 function renderKpis() {
@@ -51,7 +54,7 @@ function renderKpis() {
 function pathSteps() {
   const nodes = S.trail.map((key) => nodeOf(key)).filter(Boolean);
   const steps = [{ label: 'Mozog', color: TINT_ALL }];
-  if (S.domain && (!nodes[0] || nodes[0].kind !== 'queue')) steps.push({ label: S.domain, color: (M.domains.find((d) => d.domain === S.domain) || {}).tint });
+  if (S.domain) steps.push({ label: S.domain, color: (M.domains.find((d) => d.domain === S.domain) || {}).tint });
   for (const n of nodes) steps.push({ label: n.label, color: nodeColor(n) });
   return steps;
 }
@@ -61,7 +64,7 @@ const nodeColor = (n) => (n.kind === 'kind' ? `var(--k-${n.k.id})` : n.kind === 
  *   view   the lists (every view but the brain), in the order of the tabs
  *   brain  the brains, for the page of a brain
  *   node   the nodes of the same kind under the node before on the path (the records of a kind, of a topic, of a
- *          project or joined to a record; the topics of the queue, of a project or of the brain; the kinds; the projects)
+ *          project or joined to a record; the topics of a project or of the brain; the kinds; the projects)
  */
 function sides() {
   if (S.view !== 'now') { const keys = VIEWS.filter((v) => v.id !== 'now').map((v) => v.id); return { kind: 'view', keys, at: keys.indexOf(S.view), name: (id) => VIEWS.find((v) => v.id === id).label }; }
@@ -73,7 +76,7 @@ function sides() {
   let keys = [];
   if (n.kind === 'kind') keys = KTYPES.map((k) => `k:${k.id}`);
   else if (n.kind === 'repo') keys = (M.domains.find((d) => d.domain === n.domain) || { repos: [] }).repos.map((x) => x.key);
-  else if (n.kind === 'topic') keys = (up('queue') ? queueOf(M, null) : up('repo') ? [...p.p.topics].sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at) : openTopics(n.domain).sort((a, b) => b.at - a.at)).map((t) => t.key);
+  else if (n.kind === 'topic') keys = (up('repo') ? [...p.p.topics].sort((a, b) => laneRank[a.lane] - laneRank[b.lane] || b.at - a.at) : openTopics(n.domain).sort((a, b) => b.at - a.at)).map((t) => t.key);
   else if (n.kind === 'rec') keys = (up('rec') ? [...(M.linksOut.get(p.r.ref) || []), ...(M.linksIn.get(p.r.ref) || [])] : byDate(up('topic') ? M.know.filter((r) => r.brain === p.t.brain && r.topic === p.t.id) : up('repo') ? p.p.know : inDomain(M.know, S.domain).filter((r) => r.type === n.r.type))).map((r) => `r:${r.ref}`);
   keys = [...new Set(keys)].filter((k) => nodeOf(k));
   return { kind: 'node', keys, at: keys.indexOf(S.focus), name: (k) => nodeOf(k).label };
@@ -115,7 +118,7 @@ function sideNav() {
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
   const you = queueOf(M, S.domain).length;
-  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'now' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'now' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
+  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}${v.id === 'todo' ? ' lead' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'todo' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'todo' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
 }
 /** The menu of the brains: a row a brain with what moves in it; the first row is the whole brain. */
 function renderPick() {
@@ -126,10 +129,10 @@ function renderPick() {
 }
 
 /* ---- Mozog ---- */
-// The home view in three depths: the whole brain (an orb a project), a project (its topics by lane, its notes and
+// The map of the brain in three depths: the whole brain (an orb a project), a project (its topics by lane, its notes and
 // knowledge) and deeper, node by node: a topic (what it holds for the operator), a kind of the knowledge, a record and
-// its links. `S.trail` is the path of the nodes the operator dived into, `S.focus` its end.
-const QUEUE = '@you';
+// its links. `S.trail` is the path of the nodes the operator dived into, `S.focus` its end. What waits for the operator
+// is the list of the view Pre teba, not a node of the map.
 const LEAF_CAP = 6;
 /** The lane a topic shows: a stuck one first. Its colour and its icon come from it. */
 const laneOf = (t) => (t.stuck.length ? 'stuck' : t.lane);
@@ -152,9 +155,8 @@ const nextStep = (t) => (t.stuck[0] ? `! ${t.stuck[0]}` : t.questions[0] ? `? ${
 const needsText = (t) => plain(nextStep(t) || stateLine(t, M.now));
 /** The name of the thread that holds a topic. */
 const threadName = (t) => (t.thread ? t.thread.title || t.holder.thread : t.holder ? 'Vlákno' : 'Tému nedrží žiadne vlákno');
-/** A node of the brain a path can hold: the queue, a topic, a project (a repo of the brain), a kind of the knowledge (of the brain of the page), a record. */
+/** A node of the brain a path can hold: a topic, a project (a repo of the brain), a kind of the knowledge (of the brain of the page), a record. */
 function nodeOf(key) {
-  if (key === QUEUE) return { kind: 'queue', label: 'Čaká na teba', domain: null };
   if (key.startsWith('p:')) { const p = M.byRepo.get(key); return p ? { kind: 'repo', p, label: p.name, domain: p.domain } : null; }
   if (key.startsWith('k:')) { const k = KTYPE[key.slice(2)]; return k ? { kind: 'kind', k, label: k.label } : null; }
   if (key.startsWith('r:')) { const r = M.byRef.get(key.slice(2)); return r ? { kind: 'rec', r, label: r.name, short: r.id, domain: r.domain } : null; }
@@ -214,15 +216,7 @@ function brainAll(W, H) {
     };
   });
   const items = sumOf(queue.map((t) => t.needs)), away = M.topics.filter((t) => t.lane === 'away').length;
-  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: act('focus', { key: QUEUE }), tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', away ? `${plural(away, 'ďalšia téma čaká', 'ďalšie témy čakajú', 'ďalších tém čaká')} na operátora iného stroja` : '', queue.length ? 'Klikni: čo presne čaká' : '') } });
-}
-function brainQueue(W, H) {
-  const queue = queueOf(M, null);
-  const branches = M.domains.map((d) => ({ d, T: queue.filter((t) => t.domain === d.domain) })).filter((x) => x.T.length).map(({ d, T }) => ({
-    id: d.domain, label: d.domain, n: T.length, color: T.some((t) => t.stuck.length) ? 'var(--stuck)' : 'var(--you)', flow: 'in',
-    leaves: capped(T.map(topicLeaf), act('domain', { domain: d.domain })),
-  }));
-  return brainTree({ W, H, branches, nav: wayNav(), center: { title: 'Čaká na teba', icon: 'bell', sub: `${plural(queue.length, 'téma', 'témy', 'tém')} · ${plural(sumOf(queue.map((t) => t.needs)), 'položka', 'položky', 'položiek')}`, color: 'var(--you)', attrs: act('lane', { lane: 'you' }), tip: 'Otvoriť ako zoznam' } });
+  return brainOrbs({ W, H, nodes, center: { n: queue.length, icon: queue.length ? 'bell' : 'check', label: queue.length ? 'čaká na teba' : 'nič nečaká', color: queue.length ? 'var(--you)' : 'var(--idle)', attrs: act('view', { view: 'todo' }), tip: tip(queue.length ? `${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : 'Nič nečaká', items ? plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh') : '', away ? `${plural(away, 'ďalšia téma čaká', 'ďalšie témy čakajú', 'ďalších tém čaká')} na operátora iného stroja` : '', 'Klikni: zoznam, čo od teba chcú') } });
 }
 /**
  * A brain (the brain of one domain): its knowledge as lobes, on one side what it is made of (its projects, the repos
@@ -330,11 +324,55 @@ function brainRecord(r, W, H) {
 function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);
   const n = S.focus ? nodeOf(S.focus) : null;
-  const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'queue' ? brainQueue(W, H) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
+  const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
   // The way is in the stage (the nodes behind the page); the bar over it holds the key of the stage and the lanes.
   const hint = n ? 'Klik na list: hlbšie · uzol nad stredom: späť · <kbd>←</kbd> <kbd>→</kbd> vedľajší' : S.domain ? `${icon('question', 'b-you')}rozhodnutie čaká na teba · ${icon('decision')}téma už rozhodla · <kbd>←</kbd> <kbd>→</kbd> vedľajší brain` : `Brain je koláč svojich častí:${PARTS.map((p) => `<span>${icon(p.icon, `k-${p.id}`, p.label)}<i>${p.label.toLowerCase()}</i></span>`).join('')}`;
   return `<div class="stage-bar"><span class="hint${n || S.domain ? '' : ' key'}">${hint}</span><span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${enterCls()}" style="height:${stage.height}px">${stage.html}</div>`;
+}
+
+/* ---- Pre teba ---- */
+// What the agents want from the reader, as a list a child reads (operator 2026-12-10): a card a topic, its asks in
+// plain words with a verb (answer, do, help), the age of the wait and one button into the thread where the answer goes.
+// The next step of the agent is not here: it is not the reader's work. The rest of the topics is one sentence a lane.
+const ASKS = [
+  { id: 'stuck', icon: 'alert', cls: 'bad', head: (n) => `Agent sa zasekol. Pomôž mu${n > 1 ? ` (${n})` : ''}` },
+  { id: 'questions', icon: 'question', cls: '', head: (n) => `Odpovedz na ${plural(n, 'otázku', 'otázky', 'otázok')}` },
+  { id: 'tasks', icon: 'task', cls: '', head: (n) => `Urob sám ${plural(n, 'vec', 'veci', 'vecí')}` },
+];
+function todoGo(t) {
+  if (t.thread && t.thread.link) return threadGo(t.thread, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go');
+  return `<span class="todo-how">Téma nemá vlákno. V T3 otvor nové vlákno v projekte <b>${esc(t.domain)}</b> a napíš: <code>Zaber tému ${esc(t.id)}</code></span>`;
+}
+function todoCard(t) {
+  const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
+  const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
+  return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
+    <div class="todo-top"><span>${esc(where)}</span><span title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span></div>
+    <h3>${escNb(t.label)}</h3>
+    ${asks}
+    <div class="todo-foot">${todoGo(t)}<button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div></article>`;
+}
+function viewTodo() {
+  // Before the threads of T3 come, a topic whose thread the operator settled still counts: the list waits for them.
+  if (S.threads === null) return viewHead('todo', { sub: 'čo od teba chcú agenti' }) + '<div class="todo-hero"><span>Zisťujem, čo na teba čaká…</span></div>';
+  const queue = queueOf(M, S.domain), items = sumOf(queue.map((t) => t.needs));
+  const T = inDomain(M.topics, S.domain).filter((t) => !t.main);
+  const n = (lane) => T.filter((t) => t.lane === lane && !queue.includes(t)).length;
+  const away = T.filter((t) => t.lane === 'away');
+  const who = [...new Set(away.map(whom))].join(', ');
+  const rest = [
+    ['run', inDomain(M.running, S.domain).length, (k) => `${plural(k, 'téma', 'témy', 'tém')} práve ${k === 1 ? 'robí' : 'robia'} agent${k === 1 ? '' : 'i'}`],
+    ['away', away.length, (k) => `${plural(k, 'téma čaká', 'témy čakajú', 'tém čaká')} na ${esc(who)}, nie na teba`],
+    ['wait', n('wait'), (k) => `${plural(k, 'téma čaká', 'témy čakajú', 'tém čaká')} na budík alebo poštu`],
+    ['idle', n('idle'), (k) => `${plural(k, 'téma je hotová', 'témy sú hotové', 'tém je hotových')}, uzavrú sa samy`],
+  ].filter(([, k]) => k).map(([lane, k, text]) => `<button class="todo-rest" ${act('lane', { lane })}>${laneIcon(lane)}<span>${text(k)}</span><i>zoznam →</i></button>`).join('');
+  const hero = queue.length
+    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Odpoveď napíš do vlákna témy: tlačidlo je pri každej karte.</span></div>`
+    : `<div class="todo-hero ok"><b>${icon('check')}Nič od teba nechcú</b><span>Keď agent bude potrebovať tvoju odpoveď, objaví sa tu.</span></div>`;
+  return viewHead('todo', { n: queue.length, sub: 'čo od teba chcú agenti' }) + hero
+    + (queue.length ? `<div class="todo-list">${queue.map(todoCard).join('')}</div>` : '')
+    + (rest ? panel(`<div class="panel-body rows">${rest}</div>`, { title: 'Ostatné témy', right: 'nič od teba nechcú' }) : '');
 }
 
 /* ---- Témy ---- */
@@ -655,7 +693,7 @@ function renderDetail() {
   return r ? detailRec(r) : '';
 }
 const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
-  <dt><kbd>1</kbd> až <kbd>7</kbd></dt><dd>pohľad: Mozog, Témy, Zápisky, Poznanie, Mapa, Sken disku, Udalosti</dd>
+  <dt><kbd>1</kbd> až <kbd>8</kbd></dt><dd>pohľad: ${VIEWS.map((v) => v.label).join(', ')}</dd>
   <dt>slová</dt><dd><b>brain</b> je brain jednej domény: drží poznanie, témy a zápisky pre všetky jej repá; <b>projekt</b> je jedno repo domény, môže mať vlastné poznanie (<code>.brain/</code> v repe); <b>poznanie</b> sú rozhodnutia, pamäť a skilly</dd>
   <dt>ikony stavu</dt><dd class="ic-key">${LANES.map((l) => `<span>${laneIcon(l.id)}${l.label.toLowerCase()}</span>`).join('')}<span>${laneIcon('stuck')}zaseknuté</span></dd>
   <dt>ikony poznania</dt><dd class="ic-key">${KTYPES.map((k) => `<span>${kindIcon(k.id)}${k.one}</span>`).join('')}<span>${kindIcon('note')}zápisok</span><span>${icon('question', 'b-you')}otázka na teba</span><span>${icon('task', 'b-you')}úloha pre teba</span></dd>

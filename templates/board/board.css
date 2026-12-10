@@ -527,6 +527,37 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .brain.enter .bh, .brain.enter .bp, .brain.enter .borbit { animation: fade .4s .55s backwards; }
 @keyframes fade { from { opacity: 0; } }
 
+/* Pre teba: a list a child reads. A card a topic; what it wants is the largest text after its name, the way into the
+   thread is the one strong button. A stuck topic is red as a whole card (no coloured edge on one side). */
+.todo-hero { display: flex; flex-direction: column; gap: 4px; margin: 0 0 18px; }
+.todo-hero b { display: flex; align-items: center; gap: 10px; font: 650 28px/1.2 var(--sans); color: var(--you); }
+.todo-hero.ok b { color: var(--good); }
+.todo-hero b .ic { width: 26px; height: 26px; }
+.todo-hero span { color: var(--text-2); font-size: 15px; }
+.todo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; margin-bottom: 18px; }
+.todo-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
+.todo-card:hover, .todo-card.sel { background: var(--hover); border-color: color-mix(in srgb, var(--you) 60%, transparent); }
+.todo-card.bad { border-color: color-mix(in srgb, var(--stuck) 55%, transparent); background: color-mix(in srgb, var(--stuck) 9%, var(--glass)); }
+.todo-top { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-3); }
+.todo-top span:last-child { white-space: nowrap; }
+.todo-card h3 { margin: 0; font: 650 19px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
+.todo-ask { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--you); font-size: 15px; }
+.todo-ask.bad { color: var(--stuck); }
+.todo-ask .ic { width: 17px; height: 17px; }
+.todo-card ol { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.todo-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.todo-go { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
+.todo-go:hover { text-decoration: none; filter: brightness(1.1); }
+.todo-go .ic { width: 16px; height: 16px; }
+.todo-how { flex: 1 1 260px; color: var(--text-2); font-size: 13px; }
+.todo-how code { color: var(--text); }
+.todo-foot .btn { margin-left: auto; padding: 7px 14px; }
+.todo-rest { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); color: var(--text); }
+.todo-rest:last-child { border-bottom: 0; }
+.todo-rest:hover { background: var(--hover); }
+.todo-rest span { flex: 1; }
+.todo-rest i { font-style: normal; font-size: 12px; color: var(--text-3); }
+
 @media (max-width: 1240px) { .search span, .live span { display: none; } .live { padding: 0 9px 0 4px; } }
 @container main (max-width: 1000px) { .stage-bar .hint:not(.key), .stage-bar .kpi span { display: none; } }
 /* A narrow page keeps the key of the pie as its icons. */
@@ -539,8 +570,9 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
   .way .far { display: none; }
   .ghost.inline .gl b { max-width: 28vw; }
 }
-/* A narrow window: a tab that is not open is its icon alone (its name is under the pointer). */
-@media (max-width: 1180px) { .tab:not(.on) > span:not(.n) { display: none; } .tab { padding: 7px 11px; } }
+/* A narrow window: a tab that is not open is its icon alone (its name is under the pointer); Pre teba keeps its name.
+   The names of all tabs need about 1560 px beside the two other islands: under it the islands overlapped (2026-12-10). */
+@media (max-width: 1560px) { .tab:not(.on):not(.lead) > span:not(.n) { display: none; } .tab { padding: 7px 11px; } }
 @media (max-width: 1240px) {
   .detail { position: absolute; top: 62px; right: 0; bottom: 0; z-index: 20; width: min(470px, calc(100% - 16px)); margin: 8px; box-shadow: -20px 0 50px rgba(0, 0, 0, .55); }
 }

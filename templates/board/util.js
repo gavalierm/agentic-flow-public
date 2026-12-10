@@ -25,6 +25,12 @@ function span(d) {
   if (d < 60 * DAY) return `${Math.round(d / DAY)} d`;
   return `${Math.round(d / (30 * DAY))} mes.`;
 }
+/** A span in words a child reads: "menej ako hodinu", "5 hodín", "3 dni". */
+function waitWords(d) {
+  if (d < HOUR) return 'menej ako hodinu';
+  if (d < DAY) return plural(Math.round(d / HOUR), 'hodinu', 'hodiny', 'hodín');
+  return plural(Math.round(d / DAY), 'deň', 'dni', 'dní');
+}
 /** Age of a time: "5 min", "3 d"; a time in the future: "o 2 h". */
 function ago(t, now = Date.now()) { const v = ms(t); if (Number.isNaN(v)) return '–'; return v > now ? `o ${span(v - now)}` : span(now - v); }
 const pad2 = (n) => String(n).padStart(2, '0');
