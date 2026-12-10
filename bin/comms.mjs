@@ -101,12 +101,18 @@ function fetchMessages(ctx, wanted = []) {
     }
   }
   for (const id of failed ? [] : wanted) {
+    // report-9cbd8a78: the mail gives a message's body to its sender in any mailbox, without the pickup. A message of this
+    // brain to its second held topic came back still pending from the first one: the body was shown, the message stayed in
+    // the inbox and ack refused it. Such a read counts only when no held mailbox picks the message up.
+    let unpicked = null;
     for (const q of qs) {
       const res = runClient(ctx, ['receive', ...queryArgs(q), '--id', id]);
-      if (res.ok) { add(res.data); break; }
+      if (res.ok && (res.data.messages || []).some((m) => m.status === 'pending')) { unpicked ||= res.data; continue; }
+      if (res.ok) { add(res.data); unpicked = null; break; }
       if (res.unavailable || res.model || res.disabled) { failed = res; break; }
     }
     if (failed) break;
+    if (unpicked) add(unpicked);
   }
   messages.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   return { messages, failed };

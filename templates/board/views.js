@@ -125,7 +125,7 @@ function renderPick() {
   const moving = LANES.filter((l) => l.id !== 'idle');
   const row = (domain, name, d, cls = '') => `<button class="pick-row${(S.domain || null) === domain ? ' on' : ''}${cls}" role="option" aria-selected="${(S.domain || null) === domain}" ${act('pickd', { domain: domain || '' })} style="--c:${d.tint || TINT_ALL}">${icon('ring')}<span>${esc(name)}</span><span class="pips">${moving.filter((l) => d[l.id]).map((l) => `<b class="b-${l.id}" title="${l.label}">${icon(LANE_ICON[l.id])}${d[l.id]}</b>`).join('')}</span></button>`;
   const all = Object.fromEntries(moving.map((l) => [l.id, sumOf(M.domains.map((d) => d[l.id]))]));
-  return `${row(null, 'Všetky brainy', all, ' all')}${M.domains.map((d) => row(d.domain, d.domain, d)).join('')}<div class="pick-foot"><kbd>[</kbd> <kbd>]</kbd> predošlý a ďalší · <kbd>0</kbd> všetky</div>`;
+  return `${row(null, 'Všetky brainy', all, ' all')}${M.domains.map((d) => row(d.domain, d.domain, d)).join('')}`;
 }
 
 /* ---- Mozog ---- */
@@ -268,7 +268,7 @@ function brainRepo(p, W, H) {
     ...KTYPES.map((k) => ({ id: k.id, label: `${k.label} uložené v projekte`, n: p.counts[`${k.id === 'memory' ? k.id : `${k.id}s`}`], color: `var(--k-${k.id})`, leaves: capped(p.know.filter((r) => r.type === k.id).sort((a, b) => b.date - a.date).map(recLeaf), act('know', { type: k.id, q: p.name })) })),
     { id: 'disk', label: 'Dáta na disku', n: bytes(sumOf(items.map((x) => x.b))), color: 'var(--text-2)', leaves: capped(items.map((x) => ({ text: x.g === p.name ? x.l : `${x.g}: ${x.l}`, icon: SCAN_CLASS[x.c].icon, meta: bytes(x.b), color: `var(--c-${x.c.toLowerCase()})`, attrs: act('scan', { key: scanKey(p.domain, x) }), tip: tip(`${x.g}: ${x.l}`, `${bytes(x.b)} · ${SCAN_CLASS[x.c].label} (${SCAN_CLASS[x.c].verdict})`, 'Klikni: čo je vnútri') })), act('scanview', { c: '' }), 8) },
   ].filter((b) => b.leaves.length);
-  if (!branches.length) branches.push({ id: 'none', label: 'Projekt', n: '', color: 'var(--text-3)', leaves: [{ text: 'Žiadna otvorená téma, žiadne vlastné poznanie. Záznamy projektu sú v braine.', icon: 'folder', lines: 2 }] });
+  if (!branches.length) branches.push({ id: 'none', label: 'Projekt', n: '', color: 'var(--text-3)', leaves: [{ text: 'Žiadna otvorená téma ani vlastné poznanie', icon: 'folder' }] });
   return brainTree({ W, H, branches, nav: wayNav(), center: { title: p.name, icon: 'folder', sub: `projekt brainu ${p.domain}${p.worktrees ? ` · ${plural(p.worktrees, 'worktree', 'worktree', 'worktree')}` : ''}`, color: lead && lead !== 'idle' ? `var(--${lead})` : 'var(--accent)', tip: tip(p.name, `projekt (repo) brainu ${p.domain}`, 'Kód projektu board nemeria ani nečíta.') } });
 }
 function brainTopic(t, W, H) {
@@ -326,7 +326,7 @@ function viewNow() {
   const n = S.focus ? nodeOf(S.focus) : null;
   const stage = !n ? (S.domain ? brainProject(S.domain, W, H) : brainAll(W, H)) : n.kind === 'topic' ? brainTopic(n.t, W, H) : n.kind === 'repo' ? brainRepo(n.p, W, H) : n.kind === 'kind' ? brainKind(n.k, W, H) : brainRecord(n.r, W, H);
   // The way is in the stage (the nodes behind the page); the bar over it holds the key of the stage and the lanes.
-  const hint = n ? 'Klik na list: hlbšie · uzol nad stredom: späť · <kbd>←</kbd> <kbd>→</kbd> vedľajší' : S.domain ? `${icon('question', 'b-you')}rozhodnutie čaká na teba · ${icon('decision')}téma už rozhodla · <kbd>←</kbd> <kbd>→</kbd> vedľajší brain` : `Brain je koláč svojich častí:${PARTS.map((p) => `<span>${icon(p.icon, `k-${p.id}`, p.label)}<i>${p.label.toLowerCase()}</i></span>`).join('')}`;
+  const hint = n ? '' : S.domain ? `${icon('question', 'b-you')}rozhodnutie čaká na teba · ${icon('decision')}téma už rozhodla` : `${PARTS.map((p) => `<span>${icon(p.icon, `k-${p.id}`, p.label)}<i>${p.label.toLowerCase()}</i></span>`).join('')}`;
   return `<div class="stage-bar"><span class="hint${n || S.domain ? '' : ' key'}">${hint}</span><span class="spacer"></span><span class="kpis">${renderKpis()}</span></div>
     <div class="brain${enterCls()}" style="height:${stage.height}px">${stage.html}</div>`;
 }
@@ -341,37 +341,36 @@ const ASKS = [
   { id: 'tasks', icon: 'task', cls: '', head: (n) => `Urob sám ${plural(n, 'vec', 'veci', 'vecí')}` },
 ];
 /**
- * The way to answer a topic: its thread; a held topic whose thread the board has not read, and a topic without one, get a
- * button that opens or starts it (server.mjs /api/start, operator 2026-12-10). Under it "Skartovať tému" (/api/discard).
+ * The actions of a row, one column of one width (operator 2026-12-10: a fixed place, not a patch): the thread of the topic
+ * (a held topic whose thread the board has not read and a topic without one get a button that opens or starts it,
+ * server.mjs /api/start), under it "Viac o téme" and "Skartovať" (/api/discard) side by side.
  * `S.started[key]`: what this page did, { busy: kind } while T3 works, then the thread and `discard` once it got the instruction.
  */
-function todoGo(t) {
+function todoActs(t) {
   const st = S.started[t.key] || {};
   const th = t.thread && t.thread.link ? t.thread : st.link ? st : null;
   const go = th
-    ? threadGo(th, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go')
-    : `<button class="todo-go" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon('chat')}${st.busy === 'start' ? (t.holder ? 'Otváram vlákno…' : 'Zakladám vlákno…') : t.holder ? 'Otvoriť vlákno →' : 'Založiť vlákno →'}</button>`;
+    ? threadGo(th, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'}`, 'todo-go')
+    : `<button class="todo-go" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon('chat')}${st.busy === 'start' ? (t.holder ? 'Otváram…' : 'Zakladám…') : t.holder ? 'Otvoriť vlákno' : 'Založiť vlákno'}</button>`;
   const drop = st.discard
-    ? '<span class="todo-drop done">Skartovanie: pokyn je vo vlákne</span>'
-    : `<button class="todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${st.busy === 'discard' ? 'Posielam pokyn…' : 'Skartovať tému'}</button>`;
-  return go + drop;
+    ? '<span class="btn todo-drop done">Pokyn poslaný</span>'
+    : `<button class="btn todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${st.busy === 'discard' ? 'Posielam…' : 'Skartovať'}</button>`;
+  return `<div class="todo-acts">${go}<div class="todo-more"><button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button>${drop}</div></div>`;
 }
-/** One row: who, how long and "Viac o téme" on the left (one place in every row, operator 2026-12-10), the asks in the middle, the thread button on the right. */
+/** One row: the topic and how long it waits, the asks, the actions; the three columns start on one line. */
 function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
-  const none = !t.holder && !(S.started[t.key] && S.started[t.key].link);
-  const late = t.missed ? `<div class="todo-ask bad">${icon('clock')}<b>Agent zmeškal budík</b></div><p class="todo-how">Budík zvonil pred ${span(M.now - ms(t.alarmAt))} a vlákno sa neprebudilo. Otvor ho a napíš mu, nech pokračuje.</p>` : '';
-  const how = none ? `<p class="todo-how">Téma nemá vlákno. Tlačidlo ho založí v T3 v projekte <b>${esc(t.project || t.domain)}</b> a agent tému prevezme.</p>` : '';
+  const late = t.missed ? `<div class="todo-ask bad">${icon('clock')}<b>Agent zmeškal budík pred ${span(M.now - ms(t.alarmAt))}</b></div>` : '';
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
-    <div class="todo-head"><span class="todo-where">${esc(where)}</span><h3>${escNb(t.label)}</h3><span class="todo-wait" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span><button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button></div>
-    <div class="todo-body">${late}${asks}${how}</div>
-    <div class="todo-foot">${todoGo(t)}</div></article>`;
+    <div class="todo-head"><h3>${escNb(t.label)}</h3><span class="todo-meta" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span>${where ? `<span class="todo-meta">${esc(where)}</span>` : ''}</div>
+    <div class="todo-body">${late}${asks || late || `<div class="todo-ask">${icon('question')}<b>Agent čaká na tvoju odpoveď</b></div><p class="todo-subj">${mdInline(t.subject || t.task || '')}</p>`}</div>
+    ${todoActs(t)}</article>`;
 }
 function viewTodo() {
   // Before the threads of T3 come, a topic whose thread the operator settled still counts: the list waits for them.
-  if (S.threads === null) return viewHead('todo', { sub: 'čo od teba chcú agenti' }) + '<div class="todo-hero"><span>Zisťujem, čo na teba čaká…</span></div>';
-  const queue = queueOf(M, S.domain), items = sumOf(queue.map((t) => t.needs));
+  if (S.threads === null) return viewHead('todo') + '<div class="todo-hero"><span>Zisťujem, čo na teba čaká…</span></div>';
+  const queue = queueOf(M, S.domain);
   const T = inDomain(M.topics, S.domain).filter((t) => !t.main);
   const n = (lane) => T.filter((t) => t.lane === lane && !queue.includes(t)).length;
   const away = T.filter((t) => t.lane === 'away');
@@ -381,13 +380,13 @@ function viewTodo() {
     ['away', away.length, (k) => `${plural(k, 'téma čaká', 'témy čakajú', 'tém čaká')} na ${esc(who)}, nie na teba`],
     ['wait', n('wait'), (k) => `${plural(k, 'téma čaká', 'témy čakajú', 'tém čaká')} na budík alebo poštu`],
     ['idle', n('idle'), (k) => `${plural(k, 'téma je hotová', 'témy sú hotové', 'tém je hotových')}, uzavrú sa samy`],
-  ].filter(([, k]) => k).map(([lane, k, text]) => `<button class="todo-rest" ${act('lane', { lane })}>${laneIcon(lane)}<span>${text(k)}</span><i>zoznam →</i></button>`).join('');
+  ].filter(([, k]) => k).map(([lane, k, text]) => `<button class="todo-rest" ${act('lane', { lane })}>${laneIcon(lane)}<span>${text(k)}</span><i>→</i></button>`).join('');
   const hero = queue.length
-    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b><span>Spolu ${plural(items, 'otázka alebo úloha', 'otázky a úlohy', 'otázok a úloh')}. Hore je téma, ktorá čaká najdlhšie. Odpoveď napíš do vlákna témy: tlačidlo je pri každej téme.</span></div>`
-    : `<div class="todo-hero ok"><b>${icon('check')}Nič od teba nechcú</b><span>Keď agent bude potrebovať tvoju odpoveď, objaví sa tu.</span></div>`;
-  return viewHead('todo', { n: queue.length, sub: 'čo od teba chcú agenti' }) + hero
+    ? `<div class="todo-hero"><b>${plural(queue.length, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba</b></div>`
+    : `<div class="todo-hero ok"><b>${icon('check')}Nič od teba nechcú</b></div>`;
+  return viewHead('todo', { n: queue.length }) + hero
     + (queue.length ? `<div class="todo-list">${queue.map(todoCard).join('')}</div>` : '')
-    + (rest ? panel(`<div class="panel-body rows">${rest}</div>`, { title: 'Ostatné témy', right: 'nič od teba nechcú' }) : '');
+    + (rest ? panel(`<div class="panel-body rows">${rest}</div>`, { title: 'Ostatné témy' }) : '');
 }
 
 /* ---- Témy ---- */
@@ -478,7 +477,7 @@ function viewKnow() {
     <div class="split">
       <div class="col">
         <input class="field" id="kq" type="text" autocomplete="off" spellcheck="false" placeholder="Filter: slová z názvu, kľúča, témy, autora…" value="${esc(S.kq)}">
-        ${panel(inset(matrix(['autor', ...KTYPES.map((k) => k.label.toLowerCase())], authors, 'Git nepozná autora žiadneho záznamu.')), { title: 'Autori', right: 'kto záznam pridal · klikni: filter' })}
+        ${panel(inset(matrix(['autor', ...KTYPES.map((k) => k.label.toLowerCase())], authors, 'Git nepozná autora žiadneho záznamu.')), { title: 'Autori' })}
         ${panel(inset(weekBars({ weeks, stacked: true, series: KTYPES.map((k) => ({ name: k.label.toLowerCase(), color: `var(--k-${k.id})`, values: created(k.id) })) }), 'chart') + legend(KTYPES.map((k) => `${kindIcon(k.id)}${k.label.toLowerCase()}`)), { title: 'Prírastok', right: 'nové záznamy, 12 týždňov' })}
         ${panel(inset(matrix(['brain', 'rozh.', 'pamäť', 'skilly', 'prav.'], homes)), { title: 'Brainy a ich projekty', right: '↳ projekt s vlastným poznaním' })}
       </div>
@@ -526,8 +525,8 @@ function mapData(domain) {
 }
 function viewMap() {
   const key = [`${swatch('var(--panel-3)', { ring: 'var(--accent)' })}brain (veľký) a projekt`, ...LANES.map((l) => `${swatch(`var(--${l.id})`)}téma: ${esc(l.short)}`), ...KTYPES.map((k) => `${swatch(`var(--k-${k.id})`, { sq: true })}${k.one}`), `${swatch('var(--k-note)', { sq: true })}otvorený zápisok`, `${swatch('var(--line-3)')}uzavretá téma`];
-  return viewHead('map', { sub: 'všetky záznamy a ich väzby' }, legend(key))
-    + panel('<div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-hint">ťahaj: posun · koliesko: priblíženie · klik: otvoriť · klik na brain: filter · klik na projekt: jeho témy a poznanie</div></div>');
+  return viewHead('map', {}, legend(key))
+    + panel('<div class="map-wrap"><canvas id="map-canvas"></canvas></div>');
 }
 
 /* ---- Sken disku ---- */
@@ -561,7 +560,7 @@ function scanTree(domain, items, only) {
 function viewScan() {
   const sc = S.scan && S.scan.scan;
   const again = BOARD.live ? `<button class="btn" ${act('rescan')}>${S.scan && S.scan.scanning ? 'skenujem…' : 'Skenovať znova'}</button>` : '';
-  if (!sc) return viewHead('scan', { sub: 'súbory brainu na disku podľa triedy' }, again) + panel(empty(S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'));
+  if (!sc) return viewHead('scan', {}, again) + panel(empty(S.scan && S.scan.scanning ? 'Sken disku beží…' : 'Sken disku ešte nebežal.'));
   const projects = sc.projects.filter((p) => !S.domain || p.domain === S.domain).map((p) => {
     const by = {};
     for (const i of p.items) by[i.c] = (by[i.c] || 0) + i.b;
@@ -587,15 +586,15 @@ function viewScan() {
     body = `<div class="sc-sum">
       <div class="sc-strip">${strip}</div><div class="sc-keys">${keys}</div></div>
     <div class="scan-grid">
-      ${panel(inset(scanTree(cur.domain, cur.items, only)), { title: `${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} ${chip('všetky triedy ×', act('scanclass', { c: only }), { on: true })}` : ''}`, right: 'plocha = miesto na disku · klik na pole: detail' })}
+      ${panel(inset(scanTree(cur.domain, cur.items, only)), { title: `${esc(cur.domain)}${only ? ` · ${SCAN_CLASS[only].label} ${chip('všetky triedy ×', act('scanclass', { c: only }), { on: true })}` : ''}`, right: 'plocha = miesto na disku' })}
       <div class="col">
-        ${panel(`${rows}${listed.length > 30 ? inset(`a ${listed.length - 30} menších`, 'dim') : ''}`, { title: only ? SCAN_CLASS[only].label : 'Na uvoľnenie a na triáž', n: listed.length, right: 'od najväčšieho' })}
+        ${panel(`${rows}${listed.length > 30 ? inset(`a ${listed.length - 30} menších`, 'dim') : ''}`, { title: only ? SCAN_CLASS[only].label : 'Na uvoľnenie a na triáž', n: listed.length })}
         ${mat ? panel(inset(mat, 'rows'), { title: 'Pracovné súbory podľa druhu' }) : ''}
       </div>
     </div>`;
   }
-  return viewHead('scan', { n: bytes(all), sub: `sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)}) · ${sc.took} ms` }, `<span class="spacer"></span>${again}`)
-    + (projects.length > 1 ? panel(inset(bars, 'rows'), { title: 'Brainy', right: 'klik: vybrať brain · zloženie podľa triedy, veľkosť vpravo' }) : '')
+  return viewHead('scan', { n: bytes(all), sub: `sken ${stamp(sc.at)} (pred ${ago(sc.at, M.now)})` }, `<span class="spacer"></span>${again}`)
+    + (projects.length > 1 ? panel(inset(bars, 'rows'), { title: 'Brainy' }) : '')
     + body;
 }
 /** The detail of a scan item: what it is, what to do with it and who does it, where it is, what is inside. The board only reads. */
@@ -631,8 +630,8 @@ function viewFeed() {
   const list = inDomain(M.data.feed, S.domain).filter((e) => !kinds || kinds.includes(e.k));
   let day = '', body = '';
   for (const e of list) { const d = dayName(e.t * 1000, M.now); if (d !== day) { day = d; body += `<div class="feed-day">${d}</div>`; } body += feedRow(e); }
-  return viewHead('feed', { n: list.length, sub: 'zápisy do brainov za 14 dní' }, FEED_GROUPS.map(([id, label]) => chip(label, act('feedkind', { kind: id }), { on: (S.feedKind || '') === id })).join(''))
-    + panel(inset(punchcard(M, { domain: S.domain }), 'chart'), { title: 'Zápisy do brainov', right: '14 dní, dnes vpravo' })
+  return viewHead('feed', { n: list.length }, FEED_GROUPS.map(([id, label]) => chip(label, act('feedkind', { kind: id }), { on: (S.feedKind || '') === id })).join(''))
+    + panel(inset(punchcard(M, { domain: S.domain }), 'chart'), { title: 'Zápisy do brainov', right: '14 dní' })
     + panel(body || empty('Žiadna udalosť.'));
 }
 

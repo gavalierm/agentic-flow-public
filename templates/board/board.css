@@ -42,8 +42,8 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 /* A text of a few lines: the part sets how many (-webkit-line-clamp). */
 .row .sub, .nitem .pv, .tcore b, .tcore > span, .leaf .lt { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 /* A small fact (a time, a key, a size) in the mono font; quiet where it is not the point of the row. */
-.mono, .live, .card-top .age, .card-foot, .line .m, .bar .num, .punch, .bar.slim > :first-child, .matrix, .map-hint, .ev .tm, .kv dt, .thread .ti span, .linklist .id, .palette-foot, .sibs .pos, .ghost .gl span { font: 11px var(--mono); }
-.card-top .age, .card-foot, .line .m, .bar.slim > :first-child, .map-hint, .ev .tm, .kv dt, .thread .ti span, .palette-foot, .ghost .gl span { color: var(--text-3); }
+.mono, .live, .card-top .age, .card-foot, .line .m, .bar .num, .punch, .bar.slim > :first-child, .matrix, .ev .tm, .kv dt, .thread .ti span, .linklist .id, .palette-foot, .sibs .pos, .ghost .gl span { font: 11px var(--mono); }
+.card-top .age, .card-foot, .line .m, .bar.slim > :first-child, .ev .tm, .kv dt, .thread .ti span, .palette-foot, .ghost .gl span { color: var(--text-3); }
 .live, .bar .num, .punch .num, .linklist .id, .sibs .pos { color: var(--text-2); }
 /* A short word in capitals: a tag, the kind of an event, the kind of a found thing. */
 .tag, .ev .kd, .pi .k { font: 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
@@ -113,7 +113,6 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .pick-row > .ic { color: var(--c); }
 .pick-row.on { background: color-mix(in srgb, var(--c) 12%, #071019); color: var(--c); }
 .pick-row > span:first-of-type { flex: 1; font-weight: 500; }
-.pick-foot { padding: 8px 12px 4px; font-size: 11px; color: var(--text-3); }
 .tabs { gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tab { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 14px; color: var(--text-2); white-space: nowrap; transition: background .15s, color .15s; }
 .tab:hover { background: var(--fill); color: var(--text); }
@@ -287,7 +286,6 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .map-wrap { position: relative; height: calc(100vh - 150px); min-height: 380px; }
 .map-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 .map-wrap canvas.drag { cursor: grabbing; }
-.map-hint { position: absolute; left: 10px; bottom: 8px; pointer-events: none; }
 
 /* feed */
 .feed-day { padding: 14px 16px 6px; color: var(--text-3); }
@@ -529,35 +527,36 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 
 /* Pre teba: a list a child reads. A card a topic; what it wants is the largest text after its name, the way into the
    thread is the one strong button. A stuck topic is red as a whole card (no coloured edge on one side). */
-.todo-hero { display: flex; flex-direction: column; gap: 4px; margin: 0 0 18px; }
-.todo-hero b { display: flex; align-items: center; gap: 10px; font: 650 28px/1.2 var(--sans); color: var(--you); }
+.todo-hero { margin: 4px 0 16px; }
+.todo-hero b { display: flex; align-items: center; gap: 10px; font: 650 26px/1.2 var(--sans); color: var(--you); }
 .todo-hero.ok b { color: var(--good); }
-.todo-hero b .ic { width: 26px; height: 26px; }
+.todo-hero b .ic { width: 24px; height: 24px; }
 .todo-hero span { color: var(--text-2); font-size: 15px; }
-/* One topic is one row: head | asks | answer. Rows take only the height of their own text (a grid of cards left holes). */
-.todo-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
-.todo-card { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) auto; gap: 8px 24px; align-items: start; padding: 14px 18px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
-.todo-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.todo-head .btn { margin-top: 6px; padding: 5px 12px; font-size: 12px; }
-.todo-where, .todo-wait { font-size: 12px; color: var(--text-3); }
-.todo-card h3 { margin: 0; font: 650 18px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
-.todo-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.todo-card ol { margin: 0 0 4px; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
-.todo-how { margin: 0; color: var(--text-2); font-size: 14px; }
-.todo-how code { color: var(--text); }
-.todo-foot { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.todo-drop { font-size: 12px; color: var(--text-3); padding: 2px 4px; }
-.todo-drop:hover:not([disabled]) { color: var(--stuck); text-decoration: underline; }
-.todo-drop.done { color: var(--stuck); }
+/* One row: three columns that start on one line (the title, the head of the asks and the button are one line high). */
+.todo-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.todo-card { --row-h: 38px; display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) 236px; gap: 12px 28px; align-items: start; padding: 18px 20px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--you) 30%, var(--hair)); border-radius: var(--r-l); cursor: pointer; min-width: 0; }
 .todo-card:hover, .todo-card.sel { background: var(--hover); border-color: color-mix(in srgb, var(--you) 60%, transparent); }
 .todo-card.bad { border-color: color-mix(in srgb, var(--stuck) 55%, transparent); background: color-mix(in srgb, var(--stuck) 9%, var(--glass)); }
-.todo-ask { display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }
+.todo-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.todo-card h3 { margin: 0; min-height: var(--row-h); display: flex; align-items: center; font: 650 18px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
+.todo-meta { font-size: 13px; color: var(--text-3); }
+.todo-meta + .todo-meta { font-size: 12px; overflow-wrap: anywhere; }
+.todo-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.todo-ask { min-height: var(--row-h); display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }
 .todo-ask.bad { color: var(--stuck); }
-.todo-ask .ic { width: 17px; height: 17px; }
-.todo-go { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
+.todo-ask .ic { width: 17px; height: 17px; flex: none; }
+.todo-ask + ol, .todo-ask + .todo-subj { margin-top: -4px; }
+.todo-subj { margin: 0 0 4px 25px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.todo-card ol { margin: 0 0 4px; padding-left: 25px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.todo-acts { display: flex; flex-direction: column; gap: 8px; }
+.todo-go { height: var(--row-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
 .todo-go:hover { text-decoration: none; filter: brightness(1.1); }
 .todo-go[disabled] { cursor: progress; filter: saturate(.4); }
 .todo-go .ic { width: 16px; height: 16px; }
+.todo-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.todo-more .btn { height: 30px; display: flex; align-items: center; justify-content: center; padding: 0 8px; font-size: 12px; }
+.todo-drop:hover:not([disabled]), .todo-drop.done { border-color: var(--stuck); color: var(--stuck); }
+.todo-drop[disabled] { cursor: progress; }
 .todo-rest { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); color: var(--text); }
 .todo-rest:last-child { border-bottom: 0; }
 .todo-rest:hover { background: var(--hover); }
