@@ -14,7 +14,7 @@ Stav správy vedie iba pošta (model 3, P-072): skript nedrží zoznam prevzatý
 Budíček znamená, že vlákno nezobudil žiadny zvonček ani časovač. Hook dá riadok „operator nudge“ s príkazom `node ${CLAUDE_PLUGIN_ROOT}/bin/nudge-why.mjs --thread <id> --transcript <súbor>`.
 1. Spusti ho; vypíše fakty (koniec posledného ťahu so Stav a budíkom, časovače po čase, zvončeky, čakajúcu a pozdržanú poštu, volanie nástroja, ktoré čakalo na schválenie či dialóg, dlhú prácu na pozadí) a riadky `cause:`.
 2. Jednou vetou v odpovedi pomenuj príčinu, prečo operátor musel budiť. Bez príčiny v záznamoch to povedz.
-3. `cause: … (workflow error)` (časovač nezazvonil, okno či dialóg zastavil ťah, ťah skončil čakám bez budíka): ulož lokálne poučenie, ako to obísť, a chybu nahlás správcovi workflow (`workflow:error`); kód workflow či pošty neopravuj.
+3. `cause: … (workflow error)` (časovač nezazvonil, okno či dialóg zastavil ťah, ťah skončil čakám bez budíka): chybu nahlás správcovi workflow (`workflow:error`) a pokračuj; obchádzku neukladaj a kód workflow či pošty neopravuj (P-003).
 4. Potom pošta (nižšie) a ďalší krok handoveru. Nie hlásenie stavu namiesto práce, lebo operátor budí na prácu.
 
 ## Čakajúce správy (P-044)
