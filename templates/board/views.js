@@ -341,20 +341,26 @@ const ASKS = [
   { id: 'tasks', icon: 'task', cls: '', head: (n) => `Urob sám ${plural(n, 'vec', 'veci', 'vecí')}` },
 ];
 /**
- * The way to answer a topic: its thread, or for a topic without one a button that starts it (server.mjs /api/start,
- * operator 2026-12-10). `S.started[key]`: the start of this page, { busy } while T3 starts it, then the new thread.
+ * The way to answer a topic: its thread; a held topic whose thread the board has not read, and a topic without one, get a
+ * button that opens or starts it (server.mjs /api/start, operator 2026-12-10). Under it "Skartovať tému" (/api/discard).
+ * `S.started[key]`: what this page did, { busy: kind } while T3 works, then the thread and `discard` once it got the instruction.
  */
 function todoGo(t) {
-  const st = S.started[t.key];
-  const th = t.thread && t.thread.link ? t.thread : st && st.link ? st : null;
-  if (th) return threadGo(th, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go');
-  return `<button class="todo-go" ${st && st.busy ? 'disabled' : act('start', { key: t.key })}>${icon('chat')}${st && st.busy ? 'Zakladám vlákno…' : 'Založiť vlákno →'}</button>`;
+  const st = S.started[t.key] || {};
+  const th = t.thread && t.thread.link ? t.thread : st.link ? st : null;
+  const go = th
+    ? threadGo(th, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'} →`, 'todo-go')
+    : `<button class="todo-go" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon('chat')}${st.busy === 'start' ? (t.holder ? 'Otváram vlákno…' : 'Zakladám vlákno…') : t.holder ? 'Otvoriť vlákno →' : 'Založiť vlákno →'}</button>`;
+  const drop = st.discard
+    ? '<span class="todo-drop done">Skartovanie: pokyn je vo vlákne</span>'
+    : `<button class="todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${st.busy === 'discard' ? 'Posielam pokyn…' : 'Skartovať tému'}</button>`;
+  return go + drop;
 }
 /** One row: who, how long and "Viac o téme" on the left (one place in every row, operator 2026-12-10), the asks in the middle, the thread button on the right. */
 function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
-  const none = !(t.thread && t.thread.link) && !(S.started[t.key] && S.started[t.key].link);
+  const none = !t.holder && !(S.started[t.key] && S.started[t.key].link);
   const late = t.missed ? `<div class="todo-ask bad">${icon('clock')}<b>Agent zmeškal budík</b></div><p class="todo-how">Budík zvonil pred ${span(M.now - ms(t.alarmAt))} a vlákno sa neprebudilo. Otvor ho a napíš mu, nech pokračuje.</p>` : '';
   const how = none ? `<p class="todo-how">Téma nemá vlákno. Tlačidlo ho založí v T3 v projekte <b>${esc(t.project || t.domain)}</b> a agent tému prevezme.</p>` : '';
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>

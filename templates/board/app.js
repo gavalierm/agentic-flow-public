@@ -332,36 +332,48 @@ const ACTIONS = {
   pickd: (d) => { togglePick(false); const dom = d.domain || null; if (dom !== S.domain) setDomain(dom); },
   help: () => toggleHelp(true),
   palette: () => openPalette(),
-  start: (d) => startThread(d.key),
+  start: (d) => topicPost('start', d.key),
+  discard: (d) => topicPost('discard', d.key),
 };
 /**
- * A thread for a topic without one (server.mjs /api/start): T3 starts it in the project of the topic and the app opens
- * it. When T3 starts none, the prompt goes to the clipboard and the page says where to paste it.
+ * The two writes of the page (server.mjs topicPost): `start` opens the thread of the topic, or T3 starts one in the
+ * project of the topic; `discard` gives the thread the operator's instruction to cancel the topic (operator 2026-12-10).
+ * When T3 takes nothing, the prompt goes to the clipboard and the page says where to paste it.
  */
-async function startThread(key) {
-  if (S.started[key]) return;
-  S.started[key] = { busy: true };
+const DISCARD_ASK = (label) => `Skartovať tému „${label}“?\n\nVlákno témy dostane tvoj pokyn a tému zruší: otázky a úlohy zaniknú, výsledky sa nezlúčia. História ostane v gite.`;
+async function topicPost(kind, key) {
+  const st = S.started[key];
+  if (st && (st.busy || (kind === 'discard' && st.discard))) return;
+  if (kind === 'start' && st && st.link) { goThread(st.app, st.link, false); return; }
+  const t = M.topics.find((x) => x.key === key);
+  if (kind === 'discard' && !window.confirm(DISCARD_ASK(t ? t.label : key))) return;
+  S.started[key] = { ...st, busy: kind };
   renderMain();
   let r = null;
   try {
-    const res = await fetch(api('api/start'), { method: 'POST', headers: { 'content-type': 'application/json', 'x-board-k': BOARD.k || '' }, body: JSON.stringify({ key }) });
+    const res = await fetch(api(`api/${kind}`), { method: 'POST', headers: { 'content-type': 'application/json', 'x-board-k': BOARD.k || '' }, body: JSON.stringify({ key }) });
     r = res.ok ? await res.json() : null;
   } catch { /* answered below */ }
-  if (r && r.ok && r.link) {
-    S.started[key] = r;
+  const el = $('#err');
+  if (r && r.ok) {
+    S.started[key] = { ...st, ...(r.link ? r : {}), discard: kind === 'discard' };
     renderMain();
-    goThread(r.app, r.link, false);
+    if (kind === 'start') { goThread(r.app, r.link, false); return; }
+    el.className = 'err info';
+    el.textContent = 'Pokyn je vo vlákne témy. Vlákno ju zruší a téma zmizne z boardu.';
+    el.hidden = false;
     return;
   }
-  delete S.started[key];
+  if (st) S.started[key] = st; else delete S.started[key];
   renderMain();
   const prompt = (r && r.prompt) || `Zaber tému ${key.split('/').pop()}`;
   let copied = false;
   try { await navigator.clipboard.writeText(prompt); copied = true; } catch { /* no clipboard: the page shows the prompt */ }
-  const el = $('#err');
+  const where = r && r.link ? 'Otváram vlákno témy, vlož ho tam' : `V T3 otvor nové vlákno${r && r.project ? ` v projekte <b>${esc(r.project)}</b>` : ''} a vlož ho`;
   el.className = 'err info';
-  el.innerHTML = `${esc((r && r.why) || 'Board vlákno nezaložil.')} ${copied ? 'Prompt je skopírovaný' : 'Skopíruj prompt'}: <code>${esc(prompt)}</code>. V T3 otvor nové vlákno${r && r.project ? ` v projekte <b>${esc(r.project)}</b>` : ''} a vlož ho.`;
+  el.innerHTML = `${esc((r && r.why) || 'Board s T3 nehovorí.')} ${copied ? 'Prompt je skopírovaný' : 'Skopíruj prompt'}: <code>${esc(prompt)}</code>. ${where}.`;
   el.hidden = false;
+  if (r && r.link) goThread(r.app, r.link, false);
 }
 /** The menu of the brains under the name of the chosen one. */
 const pickMenu = $('#pick-menu');

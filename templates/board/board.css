@@ -545,7 +545,10 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-card ol { margin: 0 0 4px; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .todo-how { margin: 0; color: var(--text-2); font-size: 14px; }
 .todo-how code { color: var(--text); }
-.todo-foot { display: flex; }
+.todo-foot { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.todo-drop { font-size: 12px; color: var(--text-3); padding: 2px 4px; }
+.todo-drop:hover:not([disabled]) { color: var(--stuck); text-decoration: underline; }
+.todo-drop.done { color: var(--stuck); }
 .todo-card:hover, .todo-card.sel { background: var(--hover); border-color: color-mix(in srgb, var(--you) 60%, transparent); }
 .todo-card.bad { border-color: color-mix(in srgb, var(--stuck) 55%, transparent); background: color-mix(in srgb, var(--stuck) 9%, var(--glass)); }
 .todo-ask { display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }

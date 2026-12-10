@@ -109,6 +109,7 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   const at = show.indexOf('show');
   const list = at === -1 ? null : show.map((a, i) => (i === at ? 'list' : a));
   const start = at === -1 ? null : show.map((a, i) => (i === at ? 'start' : a));
+  const send = at === -1 ? null : show.map((a, i) => (i === at ? 'send' : a));
   // The project of a thread does not change: kept in `cacheFile`, so a restart of the board asks T3 for no thread twice.
   const projectOf = new Map();
   if (cacheFile) { try { for (const [id, p] of Object.entries(JSON.parse(fs.readFileSync(cacheFile, 'utf8')))) projectOf.set(id, p); } catch { /* no cache yet */ } }
@@ -134,6 +135,15 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
     } catch { /* no read kept yet */ }
   }
 
+  /** `show` of one thread into the map; a thread asked once and not found is not asked again in this run. */
+  const showOne = async (id) => {
+    asked.add(id);
+    const t = (await run(show[0], [...show.slice(1), id], { env }))?.thread;
+    if (!t?.threadId) return null;
+    projectOf.set(id, t.projectId || null);
+    threads.set(id, info(t));
+    return threads.get(id);
+  };
   const refresh = async (held = []) => {
     if (!list || busy) return false;
     busy = true;
@@ -142,14 +152,7 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
       holders = want;
       // A thread asked once and not found (archived long ago, another machine) is not asked again in this run.
       const unknown = [...want].filter((id) => !projectOf.has(id) && !asked.has(id));
-      await pool(unknown, CONCURRENCY, async (id) => {
-        asked.add(id);
-        const r = await run(show[0], [...show.slice(1), id], { env });
-        const t = r?.thread;
-        if (!t?.threadId) return;
-        projectOf.set(id, t.projectId || null);
-        threads.set(id, info(t));
-      });
+      await pool(unknown, CONCURRENCY, showOne);
       if (unknown.length) saveProjects();
       const projects = new Set([...want].map((id) => projectOf.get(id)).filter(Boolean));
       await pool([...projects], CONCURRENCY, async (project) => {
@@ -168,6 +171,9 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
         // A thread of this project the list no longer names is archived (the list leaves archived threads out).
         for (const [id, t] of threads) if (t.project === project && !seen.has(id)) { if (want.has(id)) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status }); else threads.delete(id); }
       });
+      // A holder whose project is known but who is in no list (archived before this run): one `show` a run, else the
+      // board offered a new thread for a topic that has one (operator 2026-12-10, topic backlog).
+      await pool([...want].filter((id) => !threads.has(id) && !asked.has(id)), CONCURRENCY, showOne);
       allColors = (await readColors(env)) || allColors;
       colors = Object.fromEntries([...projects].sort().filter((p) => allColors.ids[p]).map((p) => [p, allColors.ids[p]]));
       const body = JSON.stringify([[...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })), colors, Object.entries(allColors.roots).sort()]);
@@ -190,5 +196,15 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
     const link = (await run(show[0], [...show.slice(1), String(id)], { env }))?.thread?.link || null;
     return { id: String(id), link, app: appLink(link) };
   };
-  return { enabled: !!list, refresh, start: startThread, version: () => version, colors: () => colors, roots: () => allColors.roots, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
+  /** The thread `id` as the board knows it, else as T3 shows it now: { id, link, app, archived, … } or null. */
+  const get = async (id) => threads.get(String(id)) || (show ? showOne(String(id)) : null);
+  /**
+   * `message` as the next turn of the thread `id` (the board, discard of a topic, operator 2026-12-10): { id, link, app }
+   * when T3 took it (a busy thread gets it after its turn), else null.
+   */
+  const sendTo = async (id, message) => {
+    const r = send ? await run(send[0], [...send.slice(1), String(id), message], { env, timeout: THREADS_TIMEOUT_MS }) : null;
+    return r?.threadId ? { id: String(r.threadId), link: r.link || null, app: appLink(r.link) } : null;
+  };
+  return { enabled: !!list, refresh, start: startThread, get, send: sendTo, version: () => version, colors: () => colors, roots: () => allColors.roots, all: () => Object.fromEntries([...threads].map(([id, t]) => [id, { ...t, held: holders.has(id) }])) };
 }
