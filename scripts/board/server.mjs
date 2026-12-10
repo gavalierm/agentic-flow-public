@@ -17,6 +17,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
+import { sameMachine } from '../config.mjs';
 import { createBoard, brainRepos } from './state.mjs';
 import { BOARD_PORT, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
 import { createThreads } from './threads.mjs';
@@ -79,7 +80,10 @@ export function createBoardServer({ root = null, env = process.env, token, port 
   let timers = [];
 
   const send = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-  const held = () => board.state().topics.map((t) => t.holder?.thread).filter(Boolean);
+  // The threads of T3 to read: the ones that hold a topic on this machine. A thread of another machine is in the T3 of
+  // that machine; asking this T3 for it cost ~0.6 s of CLI a thread at every start of the server (52 threads, ~10 s
+  // before the page showed "Pre teba", operator 2026-12-10).
+  const held = () => board.state().topics.filter((t) => t.holder?.thread && sameMachine(t.holder.machine, env)).map((t) => t.holder.thread);
   /**
    * The colours of T3 for the page: { project id of T3: name } of the threads, and by place { `b:<brain>`: name,
    * `p:<brain>/<repo>`: name } of the project of T3 in the folder of the brain or of the repo. The page gets no path.

@@ -120,6 +120,19 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   let holders = new Set();
   let allColors = { ids: {}, roots: {} };
   let colors = {};
+  // The last read of T3, kept beside the projects: a new server (a release restarts it) gives the page the threads at
+  // once and reads T3 behind it, so "Pre teba" does not wait ~5 s for the CLI (operator 2026-12-10).
+  const lastFile = cacheFile ? cacheFile.replace(/\.json$/, '-last.json') : null;
+  if (lastFile) {
+    try {
+      const last = JSON.parse(fs.readFileSync(lastFile, 'utf8'));
+      for (const t of last.threads) threads.set(t.id, t);
+      holders = new Set(last.held);
+      allColors = last.allColors;
+      colors = last.colors;
+      version = String(last.version);
+    } catch { /* no read kept yet */ }
+  }
 
   const refresh = async (held = []) => {
     if (!list || busy) return false;
@@ -161,6 +174,8 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
       const next = crypto.createHash('sha1').update(body).digest('hex').slice(0, 12);
       if (next === version) return false;
       version = next;
+      // Written whole and renamed: two servers of the machine (a test one beside the live one) never read half a file.
+      if (lastFile) { try { const tmp = `${lastFile}.${process.pid}`; fs.writeFileSync(tmp, JSON.stringify({ version, threads: [...threads.values()], held: [...want], allColors, colors })); fs.renameSync(tmp, lastFile); } catch { /* the cache is a convenience */ } }
       return true;
     } finally { busy = false; }
   };
