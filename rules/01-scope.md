@@ -6,7 +6,7 @@ Pre vlákno témy a supervisora; postupy sú v skilloch (`workflow:*`). `<brain>
 NEČÍTAJ, nehľadaj ani nekontroluj nad rámec zadania; ciele zo zadania či témy čítaš bez pýtania (P-059), ďalšie čítanie navrhni a počkaj na súhlas.
 
 ### P-002: Rozsah zadania
-Rozsah je doslovná operácia na pomenovaných cieľoch, slová vykladaj podľa zámeru (P-063). Dôsledky (odkazy, závislosti, „aby to fungovalo“) iba oznám a vykonaj po súhlase; prieskum ich nepovoľuje. Výnimka: zápisy, ktoré nariaďuje workflow (`save`, handover, logy, zabratie témy, konsolidácia).
+Rozsah je doslovná operácia na pomenovaných cieľoch, slová vykladaj podľa zámeru, korekciu a pochvalu ako smer, nie šablónu (P-063). Dôsledky (odkazy, závislosti, „aby to fungovalo“) iba oznám a vykonaj po súhlase; prieskum ich nepovoľuje. Výnimka: zápisy, ktoré nariaďuje workflow (`save`, handover, logy, zabratie témy, konsolidácia).
 
 ### P-012: Odbočenie z témy (prednostné)
 Pred prvým zápisom over, či zadanie patrí do držanej témy. Čo je mimo nej, ulož (P-007). Tému „owes nothing“ vymeň (`topic create`), inak ponúkni tému dialógom; dovtedy NERIEŠ.

@@ -159,6 +159,9 @@ export function parsePrompt(prompt, policy) {
   // mojprojekt-web 2026-11-09: the operator rejected the years of the projects, nothing was saved, a later session put
   // them back with a timeline. Before save: „nepáči sa mi“ holds „páči sa mi“.
   if ((cfg.reject_phrases || []).some((f) => low.includes(f.toLowerCase()))) return { kind: 'reject' };
+  // Operator 2026-12-10 (P-063): praise is a save signal (P-007) and a direction, not a template; after reject, which holds
+  // „nepáči“. Stems, not phrases: Slovak word order is free („veľmi sa mi to páči“ never held „páči sa mi“).
+  if ((cfg.like_phrases || []).some((f) => low.includes(f.toLowerCase()))) return { kind: 'save', like: true };
   if ((cfg.save_phrases || []).some((f) => low.includes(f.toLowerCase()))) return { kind: 'save' };
   return { kind: null };
 }
@@ -169,6 +172,13 @@ const wordsRe = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map((w) => es
 // instruction turn (notify-not-instruction, 2026-11-14).
 const ownPlain = (prompt) => plain(String(prompt || '').replace(/<(system-reminder|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content[^>]*>/gi, ' ').replace(/```[\s\S]*?```/g, ' ').replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')).trim();
 const wordList = (policy, k) => (Array.isArray(policy?.prompt?.[k]) ? policy.prompt[k] : []).filter((w) => String(w || '').trim());
+
+/**
+ * P-063 (operator 2026-12-10): a correction or praise is a direction, not a template. An agent copied the form of a
+ * correction (generic photo captions back, then a skill condition „pins from 2 cards“) where the operator meant a legend:
+ * a numbered mark on the photo and the same mark at the feature in the text.
+ */
+export const DIRECTION_LINE = 'a correction or praise of the operator is a direction, not a template (P-063): say in one sentence what they want and why (the quality, not the form of their example), apply that intent also where they named nothing, and do not make their example a fixed form or a mechanical condition; when the direction allows more than one form (content, layout, text), make 2-3 variants in it, recommended first, and let the operator choose before you change a skill or more items';
 
 /** P-063 (report-e640905d): an operator instruction turn: a word with two readings gets the reading said before the first change. */
 export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
@@ -465,9 +475,10 @@ export async function run(input) {
   if (kind === 'nudge') extras.unshift(nudgeLine(ctx.thread, input?.transcript_path, deployedSkillName(ctx.projectDir, 'fix')));
   if (kind === 'keepalive') extras.unshift('turn resumed after interruption (server restart): continue the interrupted work from your context/handover');
   else if (kind === 'error') extras.unshift('error reported: use skill workflow:error (P-003)');
+  else if (kind === 'save' && parsed.like) extras.unshift(`the operator likes something: save what they like (skill workflow:save, P-013, P-007); ${DIRECTION_LINE}`);
   else if (kind === 'save') extras.unshift('save requested: use skill workflow:save (P-013)');
-  else if (kind === 'misread') extras.unshift('the operator says you misread them: first restate in one sentence what you now understand they mean; if two readings lead to different results, ask one AskUserQuestion with the readings as options; only when the meaning is clear record it (save decision P-008, workflow:error P-003) in the operator\'s words (P-063)');
-  else if (kind === 'reject') extras.unshift('the operator rejects or prefers something: when it is about the work (content, form, approach), record it now with save decision (P-008) in the operator\'s words, not your reading of them, before acting; a rejection not saved comes back in a later session. What a skill does changes only in the skill (save skill); an exception from a skill for this turn is not saved (P-008)');
+  else if (kind === 'misread') extras.unshift(`the operator says you misread them: first restate in one sentence what you now understand they mean; if two readings lead to different results, ask one AskUserQuestion with the readings as options; only when the meaning is clear record it (save decision P-008, workflow:error P-003) in the operator's words (P-063); ${DIRECTION_LINE}`);
+  else if (kind === 'reject') extras.unshift(`the operator rejects or prefers something: when it is about the work (content, form, approach), record it now with save decision (P-008) in the operator's words, not your reading of them, before acting; a rejection not saved comes back in a later session. What a skill does changes only in the skill (save skill); an exception from a skill for this turn is not saved (P-008); ${DIRECTION_LINE}`);
   else if (kind === 'done') extras.unshift('done requested by the operator: close the whole held topic (done --topic, skill workflow:done), not only the unit of work; topic main and a thread without a topic close the unit');
   // Mail lines once per change of the waiting count (P-044, P-023 c); a wake turn already carries them.
   const signaled = state?.mail_signaled ?? 0;

@@ -174,11 +174,10 @@
     "done_prompts": ["finish", "hotovo", "uzavri to", "uzavri", "uzavri tému", "done", "workflow:done"],
     "misread_phrases": [
       "nerozumieš",
-      "nerozumel si",
-      "nepochopil si",
+      "nerozumel",
+      "nepochopil",
       "zle si pochopil",
-      "to som nemyslel",
-      "nemyslel som",
+      "nemyslel",
       "myslel som tým",
       "nie tak",
       "you misunderstood",
@@ -187,8 +186,8 @@
     ],
     "reject_phrases": [
       "nechcem",
-      "nepáči sa mi",
-      "nepáčí sa mi",
+      "nepáči",
+      "nepáčí",
       "nedávaj tam",
       "nepridávaj",
       "daj to preč",
@@ -202,15 +201,18 @@
       "remove that",
       "drop that"
     ],
+    "like_phrases": [
+      "páči",
+      "páčí",
+      "i like"
+    ],
     "save_phrases": [
       "ulož",
       "zapamätaj",
       "zapíš si",
-      "páči sa mi",
       "volám sa",
       "remember this",
       "save this",
-      "i like this",
       "my name is"
     ],
     "wake_template": "you have mail in topic",
