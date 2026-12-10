@@ -308,8 +308,11 @@ export const MAIL_ONCE_VERSION = '2.0.37';
 export function onceArgs(ctx, parts) {
   if (!mailClientHas(ctx, MAIL_ONCE_VERSION)) return [];
   let turn = '';
-  try { turn = ctx.brainDir && ctx.thread ? readJson(threadStateFile(ctx.brainDir, ctx.thread), {})?.turn_started_at || '' : ''; } catch { /* no state: the hour below */ }
-  const seed = [ctx.thread || '', turn || new Date().toISOString().slice(0, 13), ...parts.map(String)].join('\u0000');
+  try { turn = ctx.brainDir && ctx.thread ? readJson(threadStateFile(ctx.brainDir, ctx.thread), {})?.turn_started_at || '' : ''; } catch { /* no state: the window below */ }
+  // No turn state (a thread without the prompt hook, e.g. the maintainer's): a 10-minute window, not the hour. A retry
+  // after a client deadline comes within seconds; the hour swallowed the same update text of a second release in the
+  // same hour (2026-12-10).
+  const seed = [ctx.thread || '', turn || new Date().toISOString().slice(0, 15), ...parts.map(String)].join('\u0000');
   return ['--op-id', `flow-${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 32)}`];
 }
 
