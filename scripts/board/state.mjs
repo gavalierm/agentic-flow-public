@@ -117,7 +117,7 @@ export function machineAuthor(brainDir, machine) {
  * Who worked last on each topic of `ids`: { id: author } of the newest commit that released the topic, saved its
  * handover or ended its turn (the commits of its thread; a commit of maintenance, such as a move of results, does not
  * count). A free topic has no holder that names its machine, so its author says whose it is (operator 2026-12-11:
- * "Pre teba" listed topics that Štěpán released on doma-pc). One git log a brain, ~70 ms for 6 000 commits.
+ * "Pre teba" listed topics released on the machine of another operator). One git log a brain, ~70 ms for 6 000 commits.
  */
 export function lastWorkers(brainDir, ids) {
   const want = new Set(ids);

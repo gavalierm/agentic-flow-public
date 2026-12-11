@@ -20,7 +20,7 @@ import { workDir } from '../scripts/topic-files.mjs';
 import { threadId } from '../scripts/config.mjs';
 import { policyWindow } from '../scripts/compact.mjs';
 
-export const MANAGED_KEYS = ['enabledPlugins', 'autoMemoryEnabled', 'autoCompactWindow', 'permissions'];
+export const MANAGED_KEYS = ['enabledPlugins', 'autoMemoryEnabled', 'autoCompactWindow', 'attribution', 'permissions'];
 
 /** Pure function: policy + brain relative path (null: no brain) -> project .claude/settings.json content. */
 export function claudeSettings(policy, brainRel, channel = 'stable') {
@@ -40,6 +40,9 @@ export function claudeSettings(policy, brainRel, channel = 'stable') {
     enabledPlugins: enabledPluginsFor(channel),
     autoMemoryEnabled: policy.harness?.native_memory === true,
     autoCompactWindow: policyWindow(policy),
+    // Operator 2026-12-11: no Co-Authored-By line in a commit and no attribution in a PR. The harness adds it by default
+    // (measured: claude -p committed with the line; with these keys empty it did not).
+    attribution: { commit: '', pr: '' },
     permissions: { ask },
   };
 }

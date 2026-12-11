@@ -8,6 +8,8 @@
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
 //     link to a cited rule names a file, and the board opens it only when it is the file of a ref (state.mjs refOf);
+//   - the pull of the brains (pull.mjs) is the one change of a brain the server makes: every PULL_MS while a page asks,
+//     the session-start pull under the brain lock, so the board shows the work of the other machines of a shared brain;
 //   - cost (P-079): the server has no timer of its own for the data. A page somebody sees asks for the state (app.js),
 //     and its ask is what looks at the brains (one stat a brain), at the threads of T3 and at the disk: no page, no read
 //     (operator 2026-12-07). The asks of several pages are one queue: see `refresh`.
@@ -32,6 +34,8 @@ export const BOARD_HOST = '127.0.0.1';
 const REFRESH_MIN_MS = 1000;
 const THREADS_MS = 180_000;
 const SCAN_MS = 30 * 60_000;
+/** The cycle of the pull of the brains (one fetch a brain, in a process at low priority): the cycle of the threads of T3. */
+const PULL_MS = THREADS_MS;
 const HEARTBEAT_MS = 25_000;
 /** A record longer than this is cut in the page (a handover with a pasted log). */
 const TEXT_MAX = 256 * 1024;
@@ -78,6 +82,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
   let scan = readJson(scanFile(env), null);
   let scanning = false;
   let lastThreads = 0;
+  let lastPull = 0;
+  let pulling = false;
   let timers = [];
 
   const send = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -115,6 +121,17 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       send('scan', versions());
     });
   };
+  // The pull runs in its own process (brainPull is synchronous); what it took in shows at once, not at the next ask.
+  const runPull = () => {
+    if (pulling) return;
+    pulling = true;
+    lastPull = Date.now();
+    const dirs = board.brains().map((b) => b.dir);
+    if (!dirs.length) { pulling = false; return; }
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'board', 'pull.mjs'), ...dirs], { env, stdio: ['ignore', 'ignore', 'ignore'] });
+    child.on('error', () => { pulling = false; });
+    child.on('close', () => { pulling = false; if (board.refresh()) send('state', versions()); });
+  };
   const scanDue = () => !scan?.at || scan.shape !== SCAN_SHAPE || Date.now() - Date.parse(scan.at) > SCAN_MS;
   const runThreads = async () => {
     lastThreads = Date.now();
@@ -133,6 +150,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     lastRefresh = now;
     if (board.refresh()) send('state', versions());
     if (now - lastThreads > THREADS_MS) runThreads();
+    if (now - lastPull > PULL_MS) runPull();
     if (scanDue()) runScan();
   };
 
