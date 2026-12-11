@@ -34,23 +34,18 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     assert.equal(stop('Audit.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, undefined);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?']);
 
-    // Folded: the line alone keeps the seen question; a reply that drops it without counting it is not taken as content.
-    prompt(fx, 'pokračuj');
-    assert.equal(stop('Ďalej.\n\nÚlohy: (0), Otázky: (1)\n\n**Stav:** otázka').decision, undefined);
-    assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?']);
-    // A new question under the fold, counted by the line: added after the seen one.
-    prompt(fx, 'pokračuj');
-    assert.equal(stop('Ďalej.\n\n**Otázky na operátora:**\n1. A čo DNS?\n\nÚlohy: (0), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);
+    // The reply names only the item it adds (operator 2026-12-11): it is saved after the saved one. The line of the turn
+    // links the section of the questions in the handover file.
+    const link = /Otázky: 1, Úlohy: 0 \(\[handover alpha\]\((\/[^)]+handover\.md):(\d+)\)\)/.exec(prompt(fx, 'pokračuj'));
+    assert.ok(link, 'the line with the link');
+    assert.equal(fx.read(link[1], '/').split('\n')[Number(link[2]) - 1], '## Otvorené otázky');
+    assert.equal(stop('Ďalej.\n\n**Otázky na operátora:**\n1. A čo DNS?\n\nOtázky: 2, Úlohy: 0\n\n**Stav:** otázka').decision, undefined);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
-    // The line counts fewer than seen + said: no write, the fold check refuses as before.
+    // A reply without the blocks, or with an item saved already, removes and doubles nothing: v2.0.135 emptied the
+    // questions the operator never saw when the reply had the state line alone.
     prompt(fx, 'pokračuj');
-    assert.match(stop('Ďalej.\n\n**Otázky na operátora:**\n1. Iná?\n\nÚlohy: (0), Otázky: (2)\n\n**Stav:** otázka').reason, /folded in this thread/);
-    assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
-    // Nothing seen (the show command, a new thread): a reply without the blocks, or with fewer items, removes nothing.
-    // v2.0.135 emptied the questions the operator never saw when the reply had the state line alone.
-    prompt(fx, 'unfold');
-    assert.equal(stop('Stav je taký.\n\n**Stav:** otázka').decision, 'block');
-    assert.equal(stop('Tu.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, 'block');
+    assert.equal(stop('Stav je taký.\n\n**Stav:** otázka').decision, undefined);
+    assert.equal(stop('Tu.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, undefined);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
   } finally { fx.cleanup(); }
 });

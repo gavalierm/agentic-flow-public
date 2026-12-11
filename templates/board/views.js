@@ -139,9 +139,9 @@ const laneOf = (t) => (t.stuck.length ? 'stuck' : t.lane);
 const laneVar = (t) => `var(--${laneOf(t)})`;
 const laneRank = { you: 0, run: 1, away: 2, wait: 3, idle: 4 };
 /** Whom a topic waits for: the reader of the board, or the operator of the machine its thread is at (else the machine). */
-const whom = (t) => (t.away ? t.holder.who || t.holder.machine : 'teba');
+const whom = (t) => (t.away ? t.place.who || t.place.machine : 'teba');
 /** The machine of a topic of another operator and who works at it. */
-const seat = (t) => `${t.holder.machine}${t.holder.who ? ` · ${t.holder.who}` : ''}`;
+const seat = (t) => `${t.place.machine}${t.place.who ? ` · ${t.place.who}` : ''}`;
 /** The lane of a topic in words; a topic of another machine names whom it waits for. */
 const laneText = (t) => (t.lane === 'away' ? `Čaká na ${whom(t)}` : LANE[t.lane].label);
 /** The name of a lane over its topics: the lane of another machine names its operator when all of them wait for one. */
@@ -656,7 +656,7 @@ function detailTopic(t) {
     ['zmena', `${esc(stamp(t.updated))} (pred ${ago(t.updated, M.now)})`], ['vznik', esc(stamp(t.created))], t.project ? ['projekt', M.byRepo.has(repo) ? `<button ${act('focus', { key: repo })}>${esc(t.project)}</button>` : esc(t.project)] : null,
     ['druh', esc([t.cls, t.kind, t.mode && t.mode !== 'off' ? `režim ${t.mode}` : ''].filter(Boolean).join(' · ') || '–')], ['výsledky', t.results], ['14 dní', `${spark(t.act, { w: 140, h: 16, color: `var(--${t.lane})` })} ${t.actN} zápisov`]];
   return detailHead({ mark: laneIcon(laneOf(t)), tags: brainTag(t.domain) + tag(laneText(t)), dive: diveBtn(t.key), title: escNb(t.label), sub: esc(t.title ? t.subject : '') })
-    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? `v T3 stroja ${seat(t)}: otvor ho tam` : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
+    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? (t.holder ? `v T3 stroja ${seat(t)}: otvor ho tam` : `voľná, naposledy na stroji ${seat(t)}`) : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
     + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts(`Otázky na ${esc(whom(t))}`, t.questions, t.away ? 'away' : 'hot') + dTexts(`Úlohy pre ${esc(whom(t))}`, t.tasks, t.away ? 'away' : 'hot') + dTexts('Ďalší krok', t.next)
     + dSec(kv(facts), { title: 'Stav' })
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')

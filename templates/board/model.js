@@ -56,12 +56,15 @@ function buildModel(data, threads, now, colors) {
     // nudges it. A released topic has no thread the alarm could wake, so it waits for nobody (report-4065b1d6,
     // 2026-12-10: a released topic with an old alarm stood in "Pre teba" and its thread found nothing to do).
     const missed = late && !!t.holder;
-    const away = !!t.holder && !!t.holder.machine && !!data.machine && t.holder.machine !== data.machine;
+    // The machine the topic belongs to: its holder's, else (a free topic) the one of the operator who worked on it last
+    // (state.mjs lastWorkers; operator 2026-12-11: a topic released on another machine is not the reader's).
+    const place = t.holder || t.last || null;
+    const away = !!place?.machine && !!data.machine && place.machine !== data.machine;
     let lane = 'idle';
     if (running) lane = 'run';
     else if (!settled && (t.state === 'otázka' || (needs && t.state !== 'hotovo') || missed)) lane = away ? 'away' : 'you';
     else if (t.state === 'čakám' && !(late && (settled || !t.holder))) lane = 'wait';
-    return { ...t, thread, running, settled, needs, missed, away, lane, label: t.title || humanId(t.id), at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
+    return { ...t, thread, running, settled, needs, missed, place, away, lane, label: t.title || humanId(t.id), at: ms(t.updated) || 0, actN: sumOf(t.act), text: fold(`${t.id} ${t.title} ${t.subject} ${t.domain} ${t.project}`) };
   });
   const byKey = new Map(topics.map((t) => [t.key, t]));
   // The domain of a T3 project: the one whose topics its threads hold.

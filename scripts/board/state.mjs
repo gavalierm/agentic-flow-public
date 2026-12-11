@@ -113,6 +113,28 @@ export function machineAuthor(brainDir, machine) {
   return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || '';
 }
 
+/**
+ * Who worked last on each topic of `ids`: { id: author } of the newest commit that released the topic, saved its
+ * handover or ended its turn (the commits of its thread; a commit of maintenance, such as a move of results, does not
+ * count). A free topic has no holder that names its machine, so its author says whose it is (operator 2026-12-11:
+ * "Pre teba" listed topics that Štěpán released on doma-pc). One git log a brain, ~70 ms for 6 000 commits.
+ */
+export function lastWorkers(brainDir, ids) {
+  const want = new Set(ids);
+  const out = {};
+  if (!want.size) return out;
+  const tag = BRAIN_COMMIT_TAG.replace(/[[\]]/g, '\\$&');
+  const r = git(['log', '-E', `--grep=^${tag} (handover|turn|topic release) `, '--format=%an%x09%s'], { cwd: brainDir, maxBuffer: 64 * 1024 * 1024 });
+  for (const line of r.ok ? r.stdout.split('\n') : []) {
+    const [author, subject = ''] = line.split('\t');
+    const id = /^(?:handover|turn|topic release) (\S+)/.exec(subject.slice(BRAIN_COMMIT_TAG.length + 1))?.[1];
+    if (!author || !want.has(id) || id in out) continue;
+    out[id] = author;
+    if (Object.keys(out).length === want.size) break;
+  }
+  return out;
+}
+
 /** What the page gets of a knowledge record, by its kind: one shape for a record of the brain and of a repo. */
 const SHAPE = {
   decision: (r) => ({ id: str(r.id || r.key).toUpperCase(), title: str(r.title || r.name), topic: str(r.data.topic), created: str(r.data.created), origin: str(r.origin), relates: r.relates_to, supersedes: asList(r.data.supersedes).map(str) }),
@@ -167,6 +189,21 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
       ref: ref('handover', t.id, dataPath(b.dir, 'topics', t.id, L.handover)),
     };
   });
+  // A free topic waits for the operator whose thread worked on it last: `last` { machine, who } is the machine of that
+  // operator (the machine whose logs the author writes), so a topic released on another machine does not wait for the
+  // reader of this board. An author of no known machine leaves `last` empty: the topic stays with the reader.
+  const free = topics.filter((t) => !t.holder && !t.main);
+  const authors = free.length ? safe(() => lastWorkers(b.dir, free.map((t) => t.id)), {}) : {};
+  if (Object.keys(authors).length) {
+    const here = machineName();
+    const machines = safe(() => subdirs(dataPath(b.dir, 'logs')).map((d) => path.basename(d)), []);
+    const byAuthor = {};
+    for (const m of [here, ...machines.filter((m) => m !== here)]) {
+      const a = m === here ? safe(() => machineAuthor(b.dir, m), '') : who(m);
+      if (a && !(a in byAuthor)) byAuthor[a] = m;
+    }
+    for (const t of free) { const m = byAuthor[authors[t.id]]; t.last = m ? { machine: m, who: m === here ? '' : authors[t.id] } : null; }
+  }
 
   const notes = [];
   if (hasData(b.dir, 'notes')) {

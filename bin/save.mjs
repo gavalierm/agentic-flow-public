@@ -1465,7 +1465,7 @@ function saveHandover(ctx) {
   // The end of the reply by the facts now, before the agent writes it (scripts/topic-turn.mjs replyEndLine).
   if (ctx.thread) {
     const held = heldTopics(ctx.brainDir, ctx.thread);
-    const end = held.some((t) => t.id === topic) ? replyEndLine(readThreadState(ctx.brainDir, ctx.thread), held, ctx.policy, { isMain: isMainTopic }) : null;
+    const end = held.some((t) => t.id === topic) ? replyEndLine(readThreadState(ctx.brainDir, ctx.thread), held, { isMain: isMainTopic, brainDir: ctx.brainDir }) : null;
     if (end) out(end);
   }
   for (const k of ['questions', 'tasks']) { const note = !args.file && typeof args[k] === 'string' ? splitNote(k, args[k]) : null; if (note) out(note); }

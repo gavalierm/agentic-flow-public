@@ -23,7 +23,7 @@ import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
-import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemKeys, foldFacts, foldTurnLine, foldDefault, foldShown as foldShownOf, FOLD_ON_LINE, FOLD_OFF_LINE, FOLD_SHOW_LINE } from '../scripts/topic-turn.mjs';
+import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, ITEMS_FORM } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
 
@@ -208,28 +208,6 @@ export function isQuestionPrompt(prompt, policy) {
   const first = (own.match(/[\p{L}\p{N}]+/u) || [''])[0];
   return own.includes('?') || list('question_starts').some((w) => plain(w).trim() === first)
     || (list('question_phrases').length > 0 && wordsRe(list('question_phrases')).test(own));
-}
-
-/**
- * The operator folds or unfolds the items for the operator (operator 2026-11-28: „foldni, schovaj, skry“):
- * { cmd: 'fold' | 'unfold', bare } or null. The own words hold a word of `prompt.fold_words` (`unfold_words`) and either
- * nothing else besides the words of `prompt.fold_objects` and `prompt.fold_fillers` („skry to prosím“, „skry otázky“:
- * `bare`, the whole message is the command), or a word of `fold_objects` among other words („schovaj tie otázky, lebo sa
- * to nedá čítať“). „skry ten panel“ is a task, not a fold.
- */
-export function foldCommand(prompt, policy) {
-  const own = ownPlain(prompt);
-  if (!own) return null;
-  const objects = wordList(policy, 'fold_objects');
-  const rest = [...objects, ...wordList(policy, 'fold_fillers')];
-  for (const [cmd, key] of [['unfold', 'unfold_words'], ['fold', 'fold_words']]) {
-    const words = wordList(policy, key);
-    if (!words.length || !wordsRe(words).test(own)) continue;
-    const left = own.replace(new RegExp(wordsRe([...words, ...rest]).source, 'gu'), ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    if (!left) return { cmd, bare: true };
-    if (objects.length && wordsRe(objects).test(own)) return { cmd, bare: false };
-  }
-  return null;
 }
 
 export function classifyPrompt(prompt, policy) {
@@ -542,57 +520,38 @@ export async function run(input) {
   if (turnIntent === 'misread') extras.push('starting a worker or subagent before the new reading is restated or chosen in a dialog is refused once in this turn (P-063)');
   if (turnIntent === 'question') extras.push(QUESTION_TURN_LINE);
   // report-e640905d: "settle the layer" meant folding into the last chosen layer; the agent kept the effect open longer and added a pin.
-  // Operator 2026-11-28: the fold of the items for the operator. A message that is only the command is no task (no reading
-  // line, no judge, no topic gate); a command among other words („skry úlohy v menu“ may be a task) keeps them. An unfold
-  // counts only while the fold is on. While it is on, every turn gets the folded form (a bell turn too: else Stop
-  // refuses its first reply).
-  // Operator 2026-12-03: the fold is the default; an unfold then shows every item once and the fold goes on.
-  const auto = foldDefault(ctx.policy);
-  const shownBefore = state ? foldShownOf(state, ctx.policy) : null;
-  const folded = Array.isArray(shownBefore);
-  // The operator writes: they saw the last reply, so the items a bell turn showed in full are seen now (hooks/stop.mjs).
-  const bellShown = folded && turnSource === 'operator' && Array.isArray(state.items_fold_bell) ? state.items_fold_bell : null;
-  const shownNow = bellShown ? [...new Set([...shownBefore, ...bellShown])] : shownBefore;
-  const foldAsk = state && turnSource === 'operator' && kind === null ? foldCommand(input.prompt, ctx.policy) : null;
-  const fold = foldAsk && (foldAsk.cmd === 'fold' || folded) ? foldAsk : null;
-  const foldCmd = fold?.bare === true;
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
   const workTopics = held;
-  const foldShown = fold?.cmd === 'fold' ? (folded ? shownNow : itemKeys(workTopics)) : fold?.cmd === 'unfold' ? (auto ? [] : null) : shownNow;
-  if (fold?.cmd === 'fold' && !folded) extras.push(FOLD_ON_LINE);
-  const foldNow = foldFacts(foldShown, workTopics);
-  // The show command is the task of its turn: its line goes first (before an update notice) and stands for the folded form.
-  const show = fold?.cmd === 'unfold' && auto;
-  if (show) extras[foldCmd ? 'unshift' : 'push'](FOLD_SHOW_LINE(foldNow));
-  else if (fold?.cmd === 'unfold') extras.push(FOLD_OFF_LINE);
-  const foldLine = show ? null : foldTurnLine(foldNow);
-  if (foldLine) extras.push(foldLine);
-  if (turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && isInstructionPrompt(input.prompt, ctx.policy)) extras.push(INSTRUCTION_READING_LINE);
+  if (turnSource === 'operator' && kind === null && !turnIntent && isInstructionPrompt(input.prompt, ctx.policy)) extras.push(INSTRUCTION_READING_LINE);
   // report-e2d5cf30: the question line read as "leave the handover step" let the turn end "hotovo" with that step open.
   const openStep = turnIntent === 'question' && (info.held || []).find((t) => !isMainTopic(t) && t.state !== 'paused' && t.next);
   if (openStep) extras.push(`the handover of topic ${openStep.id} has a next step ("${openStep.next}"): the question does not close or cancel it, so do not end "**Stav:** hotovo"; a step the operator already approved for the topic is no new change: do it after the answer (repeat the refused write, P-059, P-026); else end "**Stav:** čakám (na <what>)" with a waker or "**Stav:** otázka" with the step as a numbered item (P-061)`);
   // The operator's own words may settle an item the handover holds for them (answer, done, refusal, another way): one line.
-  const operatorItems = turnSource === 'operator' && !foldCmd && ownPlain(input.prompt) ? operatorItemsLine(workTopics) : null;
+  const operatorItems = turnSource === 'operator' && ownPlain(input.prompt) ? operatorItemsLine(workTopics) : null;
   if (operatorItems) extras.push(operatorItems);
+  // Operator 2026-12-11: the reply names the items of the handover by one line with a link, it does not repeat them. Every
+  // turn that ends with a reply gets the line (a bell turn too); nothing checks it at Stop.
+  const itemsNamed = state && !protocolOnly ? itemsLine(ctx.brainDir, workTopics) : null;
+  if (itemsNamed) extras.push(`${ITEMS_FORM(itemsNamed)} (P-061)`);
   // P-012: an operator task (no bell, no question, no done/nudge/save/error phrase) while the thread holds a work topic: a judge
   // compares the task with the topic subject in the background; PreToolUse refuses the first write of the turn once on a mismatch.
   // flow-public#72: a thread holding several work topics: the task is judged against all of them, not only the first.
   const heldWork = (info.held || []).filter((t) => t && !isMainTopic(t) && t.subject);
   const heldTopic = heldWork[0];
-  if (state && turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && heldTopic) {
+  if (state && turnSource === 'operator' && kind === null && !turnIntent && heldTopic) {
     // flow-public#87: the topic's own task goes to the judge.
     startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
   }
   // Operator 2026-12-06: the one topic of the thread is finished (status mark "owes nothing"): the next subject replaces it
   // here. The judge is off (P-079) and the rule alone did not hold: a pilot turn worked on in the finished topic. One line,
   // only in such a thread; "založ novú tému" has its own line above.
-  if (state && turnSource === 'operator' && kind === null && !foldCmd && info.finished && ownPlain(input.prompt) && !NEW_TOPIC_ASK.test(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
+  if (state && turnSource === 'operator' && kind === null && info.finished && ownPlain(input.prompt) && !NEW_TOPIC_ASK.test(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
   // P-012 (operator 2026-11-17): an operator task in a thread that holds no topic at all (not the persona main thread): the
   // first step that starts work is refused until the thread holds a topic (PreToolUse, `topic_gate`); the thread takes a free
   // topic or makes one itself, without a dialog (operator 2026-11-30). Work needs a topic (operator 2026-11-17).
-  const gate = !!state && turnSource === 'operator' && kind === null && !turnIntent && !foldCmd && !(info.held || []).length;
+  const gate = !!state && turnSource === 'operator' && kind === null && !turnIntent && !(info.held || []).length;
   // The topic from the message (named "Téma: X", else to be taken from it), also in a question turn when it names one.
-  const noTopic = !!state && turnSource === 'operator' && kind === null && !foldCmd && !(info.held || []).length;
+  const noTopic = !!state && turnSource === 'operator' && kind === null && !(info.held || []).length;
   const openTopics = noTopic ? listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject && t.state !== 'closed') : [];
   const named = noTopic ? namedTopic(String(input.prompt || ''), openTopics) : null;
   if (gate || named) extras.push(topicFromMessageLine(ctx.projectName, named, openTopics));
@@ -609,7 +568,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), ...(fold || bellShown ? { items_fold: foldShown, items_fold_bell: null } : {}), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).

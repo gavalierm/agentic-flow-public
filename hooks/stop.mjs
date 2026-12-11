@@ -34,12 +34,12 @@ import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OW
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
-import { parseReply, PROTOCOL_EXAMPLE, FOLD_LINE, HANDOVER_BLOCK_EXAMPLE } from '../scripts/protocol.mjs';
+import { parseReply, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE } from '../scripts/protocol.mjs';
 import { handoverQuestions, handoverTasks } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
-import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS, itemKeys, itemKey, foldFacts, foldShown } from '../scripts/topic-turn.mjs';
+import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
 import { laterPromise, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScanBytes, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
@@ -57,13 +57,13 @@ export const FINAL_REPLY = 'The operator sees only your last message of this tur
 // answer written again came to the operator twice (operator 2026-12-06: "prečo mi prišla správa 2×"; his order: after a
 // block only the corrected end). The rewrite saves few tokens (14 % of a block; 78 % is the context read again).
 export const T3_SHOWS_BLOCKED = '0.1.14';
-export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the corrected end (the items for the operator, the line with their counts, the state line). Never write about this hook, a timer, a waker or IDs (P-061)';
+export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the corrected end (the items for the operator, the state line). Never write about this hook, a timer, a waker or IDs (P-061)';
 /** What the agent writes after a block: the corrected end where T3 shows the blocked reply, else the complete answer. */
 export const finalRule = (violation, t3Version = t3ServerVersion()) => (violation !== STATE_ONLY_REASON && versionAtLeast(t3Version, T3_SHOWS_BLOCKED) ? FINAL_TAIL : FINAL_REPLY);
 // flow-public#37: after a block the reply was only its state line and the result stayed in an earlier, folded message.
 export const STATE_ONLY_REASON = 'the last message of this turn is only its skeleton (the state line): the answer stays in an earlier message the operator does not see; write the complete answer above the skeleton in this last message (spec 10.3 item 1, P-061, flow-public#37)';
 
-const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (the blocks **Otázky na operátora:** and **Úlohy pre operátora:** are their content), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (next: in the handover block of the reply, `<!-- handover … -->`), a step that waits for the operator\'s answer is a question';
+const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (an item of the blocks **Otázky na operátora:** and **Úlohy pre operátora:** goes there), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (next: in the handover block of the reply, `<!-- handover … -->`), a step that waits for the operator\'s answer is a question';
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold.
 const OLD_FORM_PARTS = {
@@ -75,10 +75,7 @@ export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor
 export const EMPTY_SECTION_REASON = (heading) => `the reply has the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
 export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
-export const COUNT_REASON = (said, saved) => `the blocks of the reply do not match the handover: **Otázky na operátora:** has ${said.questions} item(s) and the section Otvorené otázky of the held topics ${saved.questions}; **Úlohy pre operátora:** has ${said.tasks} item(s) and the section Úlohy pre operátora ${saved.tasks}. The blocks are the content of these sections, so they survive a takeover and a new session: name the items in the handover block of the reply ("<!-- handover <topic>\\nquestions: <a>; <b>\\ntasks: <c>\\n-->") or write the blocks as saved; an item that is answered, done, refused or replaced by another way leaves both (spec 10.2, 10.3 item 1)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
-// Operator 2026-11-28: the fold of the items; the reply carries the counts, and in full only what the operator did not see.
-export const FOLD_REASON = (reply, said, fold) => `the items for the operator are folded in this thread (P-061: an item the operator saw is not repeated), and the reply does not match: before the state line it needs the line "${FOLD_LINE(fold.tasks, fold.questions)}" (the handover of the held topics holds ${fold.questions} question(s) and ${fold.tasks} task(s)) and no block of the items the operator already saw; in full, numbered under its heading, goes only an item they did not see yet: ${fold.newQuestions.length} under **Otázky na operátora:**${fold.newQuestions.length ? ` (${quoted(fold.newQuestions)})` : ''}, ${fold.newTasks.length} under **Úlohy pre operátora:**${fold.newTasks.length ? ` (${quoted(fold.newTasks)})` : ''}. The reply has ${reply.fold ? `the line "${FOLD_LINE(reply.fold.tasks, reply.fold.questions)}"` : 'no such line'} and blocks with ${said.questions} question(s) and ${said.tasks} task(s). An item you added or removed goes into the handover block of the reply ("<!-- handover <topic>\\nquestions: <a>; <b>\\ntasks: <c>\\n-->", the whole section) (P-061, spec 10.3 item 1)`;
 const factsText = (facts, alarms) => [
   ...facts.map(({ topic, facts: f }) => `topic ${topic.id}: ${f.next.length} next step(s), ${f.questions ?? 0} open question(s), ${f.tasks ?? 0} task(s) for the operator${f.alarms.length ? `, alarm ${f.alarms.map((a) => a.kind).join('+')}` : ''}`),
   ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
@@ -91,11 +88,10 @@ export const HANDOVER_BLOCK_REASON = (lines) => `the handover of the reply was n
 
 /**
  * What the final reply writes into the handovers (Map topic -> fields of save.mjs handover), or { error: [lines] }: its
- * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** when they
- * are more than the handover holds (the blocks are the content of these sections, spec 10.3 item 1; fewer or none removes nothing). Folded (`shown`, the
- * item keys the operator saw): the seen items stay and the reply's items are added, only when the fold line counts them so.
+ * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** the handover
+ * lacks, after its own (the blocks add to these sections, spec 10.3 item 1; an item they leave out stays).
  */
-export function replyHandovers(reply, held, shown = null) {
+export function replyHandovers(reply, held) {
   const writes = new Map();
   const errors = [];
   const work = held.filter((t) => !isMainTopic(t));
@@ -115,19 +111,14 @@ export function replyHandovers(reply, held, shown = null) {
   if (held.length === 1 && reply.state) {
     const t = held[0];
     const f = { ...(writes.get(t.id) || {}) };
-    const seen = Array.isArray(shown) ? new Set(shown) : null;
-    for (const [k, read, kind] of [['questions', handoverQuestions, 'q'], ['tasks', handoverTasks, 't']]) {
+    for (const [k, read] of [['questions', handoverQuestions], ['tasks', handoverTasks]]) {
       if (f[k] !== undefined) continue;
       const saved = (read(t.handover) || []).map((s) => String(s).trim());
-      const kept = seen ? saved.filter((s) => seen.has(itemKey(t.id, kind, s))) : [];
-      const said = reply[k] || [];
-      // The fold line counts the whole section; without it the reply holds every item (no seen item may stay).
-      const total = reply.fold ? reply.fold[k] : kept.length ? null : said.length;
-      if (total === null || kept.length + said.length !== total) continue;
-      const list = [...kept, ...said];
-      // The reply only adds: a reply without the block, or with fewer items, removes nothing (v2.0.135 emptied the questions
+      // The reply names only the items it adds (operator 2026-12-11), so each one not saved yet is added after the saved
+      // ones. It only adds: a reply without the block, or with fewer items, removes nothing (v2.0.135 emptied the questions
       // and tasks the operator never saw when a reply had the state line alone). An item leaves by the handover block.
-      if (list.length > saved.length) f[k] = list;
+      const added = (reply[k] || []).map((s) => String(s).trim()).filter((s, i, all) => s && !saved.includes(s) && all.indexOf(s) === i);
+      if (added.length) f[k] = [...saved, ...added];
     }
     if (Object.keys(f).length) writes.set(t.id, f);
   }
@@ -146,23 +137,8 @@ export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unrea
 
 export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
-const count = (items) => (Array.isArray(items) ? items.length : 0);
-
-/**
- * Whether the reply has the folded form: every new item in full and no other item; a line it has counts the handover or
- * only the folded items (handover minus the new items in full). A missing line passes: it only stands for items the
- * operator saw, and the risk of the fold is a new item they never see (2026-12-11: of 43 fold blocks of 5 days, 12 were
- * only a missing line and 6 a line of the folded items, each one more round with the reply read again).
- */
-export function foldReplyOk(reply, fold) {
-  if (count(reply.questions) !== fold.newQuestions.length || count(reply.tasks) !== fold.newTasks.length) return false;
-  if (!reply.fold) return true;
-  const is = (q, t) => reply.fold.questions === q && reply.fold.tasks === t;
-  return is(fold.questions, fold.tasks) || is(fold.questions - fold.newQuestions.length, fold.tasks - fold.newTasks.length);
-}
-
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, fold = null, promise = null }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null }) {
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   if (!reply.state) return NO_STATE_REASON;
@@ -174,16 +150,10 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
-  const saved = { questions: facts.reduce((n, f) => n + f.facts.questions, 0), tasks: facts.reduce((n, f) => n + f.facts.tasks, 0) };
-  const said = { questions: count(reply.questions), tasks: count(reply.tasks) };
-  // Folded (and an item exists): the line with the counts of the handover, and blocks only with the items not seen yet.
-  if (fold && saved.questions + saved.tasks > 0) {
-    // The line stands for the items not repeated: a reply with every item in full needs none (a line it has must be right).
-    if (!foldReplyOk(reply, fold)) return FOLD_REASON(reply, said, fold);
-  // A thread that holds no topic has no handover to match (operator 2026-11-30: a question answered by reading got a topic only
-  // to carry "Mám to prestaviť?"; the answer was ready after 41 s of a 97 s turn). Its items live in the thread; work needs a
-  // topic (PreToolUse, `noTopicWork`), a question to the operator does not.
-  } else if (facts.length && (said.questions !== saved.questions || said.tasks !== saved.tasks)) return COUNT_REASON(said, saved);
+  // Operator 2026-12-11: the items of the reply are not checked. The items live in the handover and the reply names them
+  // by a line with a link (topic-turn.mjs itemsLine); an item the reply adds is saved (replyHandovers). The checks of the
+  // items were the most frequent block: the fold 139 of 241 Stop blocks of 8 days (12.8 % of replies blocked on the items),
+  // the count of the full blocks before it 4.9 to 8.8 % of replies; each block is one more round with the context read again.
   // Before the state: the schedule the agent sets now changes the facts to čakám.
   if (promise) return PROMISE_REASON(promise);
   if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
@@ -268,7 +238,7 @@ export async function run(input) {
   const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, before.timer))) } : before;
   const now = Date.now();
   // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
-  const carried = typeof msg === 'string' ? replyHandovers(reply, held, foldShown(before, ctx.policy)) : { writes: new Map() };
+  const carried = typeof msg === 'string' ? replyHandovers(reply, held) : { writes: new Map() };
   const writeErrors = carried.error || await writeReplyHandovers(ctx, carried.writes, signals);
   if (writeErrors.length) {
     if (!input.stop_hook_active) { flush(); queue(); return { decision: 'block', reason: `${HANDOVER_BLOCK_REASON(writeErrors)}\n${finalRule(HANDOVER_BLOCK_REASON)}` }; }
@@ -288,9 +258,7 @@ export async function run(input) {
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
   const qKey = questionsKey(facts);
   const seen = !!qKey && before.questions_seen === qKey;
-  const shown = foldShown(before, ctx.policy);
-  const fold = foldFacts(shown, held);
-  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, fold, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
@@ -310,16 +278,6 @@ export async function run(input) {
     patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [] });
   }
   if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
-  // Folded: the operator saw this reply (their turn) with the new items in full, so from now they are folded too. Only a
-  // checked reply counts; the reply after a block is not checked above, so its form is checked here. Operator 2026-12-06:
-  // it was not counted at all, the items stayed "not seen", the next reply (the line alone, as the agent knew them shown)
-  // was blocked again, and so on: 46 of 73 fold blocks of a week followed a blocked turn.
-  // The reply of a bell turn is seen when the operator writes next: its items wait in items_fold_bell for that prompt
-  // (UserPromptSubmit); until then they stay in full.
-  if (fold && typeof msg === 'string' && (!input.stop_hook_active || foldReplyOk(reply, fold))) {
-    if (turnSource === 'operator') { if (fold.newQuestions.length || fold.newTasks.length || shown.length !== fold.questions + fold.tasks) patchThreadState(ctx.brainDir, ctx.thread, { items_fold: itemKeys(held) }); }
-    else if (fold.newQuestions.length || fold.newTasks.length) patchThreadState(ctx.brainDir, ctx.thread, { items_fold_bell: itemKeys(held) });
-  }
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.

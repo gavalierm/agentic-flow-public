@@ -6,12 +6,14 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { readThreadState, patchThreadState } from './config.mjs';
-import { handoverNextStep, handoverQuestions, handoverTasks } from './brain-checks.mjs';
+import { handoverNextStep, handoverQuestions, handoverTasks, QUESTIONS_SECTION } from './brain-checks.mjs';
+import { dataPath, layoutOf } from './layout.mjs';
+import { toPosix } from './util.mjs';
 import { turnAlarms, turnFields, summaryState, QUESTION } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
 import { threadTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
-import { FOLD_LINE, QUESTIONS_MARK, TASKS_MARK } from './protocol.mjs';
+import { QUESTIONS_MARK, TASKS_MARK } from './protocol.mjs';
 
 /**
  * Plan O2: the continuation goes to the mail with resume_at (end of the turn + this), so the mail rings it also with the same
@@ -80,42 +82,25 @@ export function operatorItemsLine(topics) {
 }
 
 /**
- * Fold of the items for the operator (operator 2026-11-28: in a long discussion the two blocks grew in every reply and
- * the answer got lost). The thread state `items_fold` holds the keys of the items the operator saw in full; an array
- * (also empty) means the fold is on. While it is on, a reply carries the line FOLD_LINE with the counts of the handover
- * instead of the blocks; an item whose key is not in the list is new and goes once in full under its heading, so a
- * question added under the fold is never hidden. An item whose text changes in the handover is new again.
- * Operator 2026-12-03: the fold is the default (policy `prompt.fold_default`): measured on 1 554 replies, the blocks were
- * in 67 % of them and took a third of the reply. A thread without the list starts with an empty one, so every item goes
- * once in full; "ukáž otázky" empties the list (all in full once more), it does not turn the fold off.
+ * The line of the reply that names the items for the operator (operator 2026-12-11: "otázky 7 (file)"): they live in the
+ * handover, the reply gives their counts and a link to the section Otvorené otázky and repeats none of them; only an item
+ * added in this turn goes in full. Nothing checks the line: each Stop block on the items cost one more round (fold and
+ * count blocks, 4.9 to 12.8 % of replies). `topics`: the held topics; null when they hold no item.
  */
-export const foldDefault = (policy) => policy?.prompt?.fold_default !== false;
-/** The keys the operator saw in this thread (the fold is on), or null (off: only with `fold_default` false). */
-export const foldShown = (state, policy) => (Array.isArray(state?.items_fold) ? state.items_fold : foldDefault(policy) ? [] : null);
-export const itemKey = (id, kind, text) => `${id}\u0000${kind}\u0000${String(text).trim()}`;
-/** Keys of the items for the operator of the topics (questions `q`, tasks `t`). */
-export const itemKeys = (topics) => topics.flatMap((t) => [...(handoverQuestions(t.handover) || []).map((s) => itemKey(t.id, 'q', s)), ...(handoverTasks(t.handover) || []).map((s) => itemKey(t.id, 't', s))]);
-/** The fold of the thread over its topics: null when off, else the counts and the new items ({ questions, tasks, newQuestions, newTasks }). */
-export function foldFacts(shown, topics) {
-  if (!Array.isArray(shown)) return null;
-  const seen = new Set(shown);
-  const items = (read, kind) => topics.flatMap((t) => (read(t.handover) || []).map((s) => ({ text: String(s).trim(), fresh: !seen.has(itemKey(t.id, kind, s)) })));
-  const q = items(handoverQuestions, 'q');
-  const t = items(handoverTasks, 't');
-  return { questions: q.length, tasks: t.length, newQuestions: q.filter((i) => i.fresh).map((i) => i.text), newTasks: t.filter((i) => i.fresh).map((i) => i.text) };
+export function itemsLine(brainDir, topics) {
+  const parts = topics.map((t) => {
+    const q = (handoverQuestions(t.handover) || []).length;
+    const k = (handoverTasks(t.handover) || []).length;
+    if (!q && !k) return null;
+    const at = String(t.handover || '').split('\n').findIndex((l) => l.trim() === QUESTIONS_SECTION) + 1;
+    const file = toPosix(dataPath(brainDir, 'topics', t.id, layoutOf(brainDir).handover));
+    return `Otázky: ${q}, Úlohy: ${k} ([handover ${t.id}](${file}${at ? `:${at}` : ''}))`;
+  }).filter(Boolean);
+  return parts.length ? parts.join('; ') : null;
 }
-/** The line of every turn while the fold is on and the handover holds an item: the agent writes the folded form at once. */
-export const foldTurnLine = (f) => (f && f.questions + f.tasks > 0
-  ? `items for the operator are folded (P-061): only an item the operator did not see yet${f.newQuestions.length + f.newTasks.length ? ` (now ${f.newQuestions.length} question(s), ${f.newTasks.length} task(s))` : ''} goes in full, once, numbered under **Otázky na operátora:** or **Úlohy pre operátora:**; the items they saw are not repeated, the line "${FOLD_LINE(f.tasks, f.questions)}" (handover counts at the end of the turn) before the state line stands for them (no line when every item is in full)`
-  : null);
-export const FOLD_ON_LINE = 'the operator folds the items for the operator in this thread (until they ask to show them again): confirm it in one sentence';
-// Operator 2026-12-06: after "unfold" a reply read the word as "more detail of the state" and the items stayed folded. The
-// line is the whole task of the turn and names every item (`f`: foldFacts with nothing seen), so no second line is needed.
-const shownItems = (mark, items) => (items.length ? `${mark} ${items.map((i, n) => `${n + 1}. "${String(i).slice(0, 200)}"`).join(' ')}` : null);
-export const FOLD_SHOW_LINE = (f) => (f && f.questions + f.tasks > 0
-  ? `the operator asks to see the items for the operator (the show command of the fold, P-061: no task, no question about the state, do not explain the word): this reply is every item of the handover in full, numbered under its heading (${[shownItems(QUESTIONS_MARK, f.newQuestions), shownItems(TASKS_MARK, f.newTasks)].filter(Boolean).join('; ')}), no line with counts, then the state line; after it they are folded again`
-  : 'the operator asks to see the items for the operator (the show command of the fold, P-061) and the handover holds none: say so in one sentence');
-export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: from this reply on write the full blocks **Otázky na operátora:** and **Úlohy pre operátora:** again, no line with counts';
+
+/** The items of the reply, the same in the line of every turn and in the line `save handover` prints. */
+export const ITEMS_FORM = (line) => `an item for the operator you add in this turn goes in full, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK}; the items of the handover are not repeated, the line "${line}" before the state line names them (the counts at the end of the turn)`;
 
 /**
  * The end of the reply the facts give now, one line `save handover` prints (operator 2026-12-06: Stop refuses a reply whose
@@ -123,18 +108,12 @@ export const FOLD_OFF_LINE = 'the operator unfolds the items for the operator: f
  * the reply, so the facts were known there). The same facts as Stop without the mail: the state is named only where the
  * mail cannot change it. `held`: the topics the thread holds, read after the write; `isMain` as in hooks/stop.mjs.
  */
-export function replyEndLine(state, held, policy, { now = Date.now(), isMain = () => false } = {}) {
+export function replyEndLine(state, held, { now = Date.now(), isMain = () => false, brainDir } = {}) {
   const alarms = threadAlarms(state, null, now);
   const facts = held.map((t) => topicFacts(t, alarms, { turnEnd: now, now, itemsOnly: isMain(t) }));
   if (!facts.length || facts.some((f) => f.questions === null || f.tasks === null)) return null;
-  const q = facts.reduce((n, f) => n + f.questions, 0);
-  const t = facts.reduce((n, f) => n + f.tasks, 0);
-  const fold = foldFacts(foldShown(state, policy), held);
-  const quoted = (items) => items.map((i) => `"${String(i).slice(0, 60)}"`).join(', ');
-  const block = (mark, items) => (items.length ? `${mark} with ${items.length} numbered item(s) in full (${quoted(items)})` : null);
-  const parts = fold
-    ? [block(QUESTIONS_MARK, fold.newQuestions), block(TASKS_MARK, fold.newTasks), q + t > 0 && fold.newQuestions.length + fold.newTasks.length < q + t ? `the line "${FOLD_LINE(t, q)}" for the items the operator saw (not repeated)` : null]
-    : [q ? `${QUESTIONS_MARK} with the ${q} item(s) of the handover` : null, t ? `${TASKS_MARK} with the ${t} item(s) of the handover` : null];
+  const line = brainDir ? itemsLine(brainDir, held) : null;
+  const parts = [line ? ITEMS_FORM(line) : null];
   const waits = facts.some((f) => f.next.length) || alarms.timers.length || alarms.background.length;
   const stateText = summaryState(facts) === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
     : waits ? '"**Stav:** čakám (na <what>)" (a next step, a timer or a background task)'
