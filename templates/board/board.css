@@ -547,6 +547,8 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .todo-ask { min-height: var(--row-h); display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }
 .todo-ask.bad { color: var(--stuck); }
+/* A task the reader does has its own colour beside a question (operator 2026-12-11: both were yellow). */
+.todo-ask.task { color: var(--wait); }
 .todo-ask .ic { width: 17px; height: 17px; flex: none; }
 .todo-ask + ol, .todo-ask + .todo-subj { margin-top: -4px; }
 .todo-subj { margin: 0 0 4px 25px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }

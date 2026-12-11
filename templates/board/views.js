@@ -338,7 +338,7 @@ function viewNow() {
 const ASKS = [
   { id: 'stuck', icon: 'alert', cls: 'bad', head: (n) => `Agent sa zasekol. Pomôž mu${n > 1 ? ` (${n})` : ''}` },
   { id: 'questions', icon: 'question', cls: '', head: (n) => plural(n, 'nezodpovedaná otázka', 'nezodpovedané otázky', 'nezodpovedaných otázok') },
-  { id: 'tasks', icon: 'task', cls: '', head: (n) => plural(n, 'nevyriešená úloha', 'nevyriešené úlohy', 'nevyriešených úloh') },
+  { id: 'tasks', icon: 'task', cls: 'task', head: (n) => plural(n, 'nevyriešená úloha', 'nevyriešené úlohy', 'nevyriešených úloh') },
 ];
 /**
  * The actions of a row, one column of one width (operator 2026-12-10: a fixed place, not a patch): the thread of the topic
