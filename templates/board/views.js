@@ -345,17 +345,21 @@ const ASKS = [
  * (a held topic whose thread the board has not read and a topic without one get a button that opens or starts it,
  * server.mjs /api/start), under it "Viac o téme" and "Skartovať" (/api/discard) side by side.
  * `S.started[key]`: what this page did, { busy: kind } while T3 works, then the thread and `discard` once it got the instruction.
+ * Each action has its colour and icon (operator 2026-12-11: "all are yellow, I do not know which one starts and which
+ * one opens"): answer a question yellow (the colour of what waits for the reader), open a thread blue, start a new one
+ * green, discard red.
  */
 function todoActs(t) {
   const st = S.started[t.key] || {};
   const th = t.thread && t.thread.link ? t.thread : st.link ? st : null;
+  const answer = !!(t.questions.length || t.stuck.length);
   const go = th
-    ? threadGo(th, `${icon('chat')}${t.questions.length || t.stuck.length ? 'Odpovedať vo vlákne' : 'Otvoriť vlákno'}`, 'todo-go')
-    : `<button class="todo-go" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon('chat')}${st.busy === 'start' ? (t.holder ? 'Otváram…' : 'Zakladám…') : t.holder ? 'Otvoriť vlákno' : 'Založiť vlákno'}</button>`;
+    ? threadGo(th, answer ? `${icon('chat')}Odpovedať vo vlákne` : `${icon('next')}Otvoriť vlákno`, `todo-go ${answer ? 'answer' : 'open'}`)
+    : `<button class="todo-go ${t.holder ? 'open' : 'new'}" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon(t.holder ? 'next' : 'plus')}${st.busy === 'start' ? (t.holder ? 'Otváram…' : 'Zakladám…') : t.holder ? 'Otvoriť vlákno' : 'Založiť vlákno'}</button>`;
   const drop = st.discard
-    ? '<span class="btn todo-drop done">Pokyn poslaný</span>'
-    : `<button class="btn todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${st.busy === 'discard' ? 'Posielam…' : 'Skartovať'}</button>`;
-  return `<div class="todo-acts">${go}<div class="todo-more"><button class="btn" ${act('topic', { key: t.key })}>Viac o téme</button>${drop}</div></div>`;
+    ? `<span class="btn todo-drop done">${icon('trash')}Pokyn poslaný</span>`
+    : `<button class="btn todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${icon('trash')}${st.busy === 'discard' ? 'Posielam…' : 'Skartovať'}</button>`;
+  return `<div class="todo-acts">${go}<div class="todo-more"><button class="btn" ${act('topic', { key: t.key })}>${icon('doc')}Viac o téme</button>${drop}</div></div>`;
 }
 /** One row: the topic and how long it waits, the asks, the actions; the three columns start on one line. */
 function todoCard(t) {

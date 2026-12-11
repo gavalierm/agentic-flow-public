@@ -552,12 +552,17 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-subj { margin: 0 0 4px 25px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .todo-card ol { margin: 0 0 4px; padding-left: 25px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .todo-acts { display: flex; flex-direction: column; gap: 8px; }
-.todo-go { height: var(--row-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--you); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
+.todo-go { --go: var(--you); height: var(--row-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--go); color: var(--bg); font-weight: 650; font-size: 14px; white-space: nowrap; }
+/* One colour an action (views.js todoActs): answer yellow, open blue, a new thread green. */
+.todo-go.open { --go: var(--run); }
+.todo-go.new { --go: var(--good); }
 .todo-go:hover { text-decoration: none; filter: brightness(1.1); }
 .todo-go[disabled] { cursor: progress; filter: saturate(.4); }
 .todo-go .ic { width: 16px; height: 16px; }
 .todo-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.todo-more .btn { height: 30px; display: flex; align-items: center; justify-content: center; padding: 0 8px; font-size: 12px; }
+.todo-more .btn { height: 30px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; font-size: 12px; }
+.todo-more .btn .ic { width: 13px; height: 13px; }
+.todo-drop { border-color: color-mix(in srgb, var(--stuck) 45%, transparent); color: color-mix(in srgb, var(--stuck) 80%, var(--text-2)); }
 .todo-drop:hover:not([disabled]), .todo-drop.done { border-color: var(--stuck); color: var(--stuck); }
 .todo-drop[disabled] { cursor: progress; }
 .todo-rest { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--hair-2); color: var(--text); }

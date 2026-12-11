@@ -22,6 +22,7 @@ const ICONS = {
   question: '<circle cx="8" cy="8" r="5.8"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.1"/>',
   task: '<rect x="2.8" y="2.8" width="10.4" height="10.4" rx="2"/><path d="M5.4 8.2l1.8 1.8 3.4-3.8"/>',
   next: '<path d="M2.8 8h10.4M9.2 4l4 4-4 4"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
   chat: '<path d="M2.6 4.2a1.6 1.6 0 0 1 1.6-1.6h7.6a1.6 1.6 0 0 1 1.6 1.6v5a1.6 1.6 0 0 1-1.6 1.6H7.4l-2.8 2.6v-2.6h-.4a1.6 1.6 0 0 1-1.6-1.6z"/>',
   // things: a text, a list, a topic, a project, an author
   doc: '<rect x="3.2" y="2.2" width="9.6" height="11.6" rx="1.4"/><path d="M5.6 5.6h4.8M5.6 8h4.8M5.6 10.4h2.8"/>',
