@@ -148,11 +148,17 @@ export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
 const count = (items) => (Array.isArray(items) ? items.length : 0);
 
-/** Whether the reply has the folded form: the new items in full, and the line with the counts unless every item is in full. */
+/**
+ * Whether the reply has the folded form: every new item in full and no other item; a line it has counts the handover or
+ * only the folded items (handover minus the new items in full). A missing line passes: it only stands for items the
+ * operator saw, and the risk of the fold is a new item they never see (2026-12-11: of 43 fold blocks of 5 days, 12 were
+ * only a missing line and 6 a line of the folded items, each one more round with the reply read again).
+ */
 export function foldReplyOk(reply, fold) {
-  const allInFull = fold.newQuestions.length === fold.questions && fold.newTasks.length === fold.tasks;
-  const lineOk = reply.fold ? reply.fold.questions === fold.questions && reply.fold.tasks === fold.tasks : allInFull;
-  return lineOk && count(reply.questions) === fold.newQuestions.length && count(reply.tasks) === fold.newTasks.length;
+  if (count(reply.questions) !== fold.newQuestions.length || count(reply.tasks) !== fold.newTasks.length) return false;
+  if (!reply.fold) return true;
+  const is = (q, t) => reply.fold.questions === q && reply.fold.tasks === t;
+  return is(fold.questions, fold.tasks) || is(fold.questions - fold.newQuestions.length, fold.tasks - fold.newTasks.length);
 }
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */

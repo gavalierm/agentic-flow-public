@@ -1471,6 +1471,7 @@ function saveHandover(ctx) {
   for (const k of ['questions', 'tasks']) { const note = !args.file && typeof args[k] === 'string' ? splitNote(k, args[k]) : null; if (note) out(note); }
   if (merged?.kept.length) out(`kept from the current handover: ${merged.kept.join(', ')} (an option not given keeps its section; --<option> "" empties it)`);
   if (merged && merged.added !== null) out(`Hotové: ${merged.added} item(s) added after the current ones (--done adds; --done-replace rewrites Hotové; --done "" empties it)`);
+  if (merged?.taskReplaced) out(`Zadanie rewritten: --task replaces the whole section and does not add; a line of the previous Zadanie is gone (git log -p -- ${handoverRel} holds it); to add an order give --task the previous text with the order after it`);
 }
 
 /**

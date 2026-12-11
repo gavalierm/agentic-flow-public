@@ -91,7 +91,9 @@ export function handoverBodies(text) {
  * Hotové is the history of the topic: --done adds its items after the current ones (an item already there is not added
  * twice); `--done ""` empties it; --done-replace (fields.replaceDone) or --file rewrites it. The other sections are the current state and are replaced.
  * Cause (thread parametre-produktov, 2026-11-17): `--done "<new item>"` replaced the 56 items of Hotové again and again;
- * the agent restored them from git each time. `added` is the number of items --done added.
+ * the agent restored them from git each time. `added` is the number of items --done added. `taskReplaced`: --task left out
+ * a line of the current Zadanie (2026-12-11, uprava-skillu-nahodenie: --task meant to add an order replaced the operator's
+ * words; the agent restored them from git); the caller names it, the write stays.
  */
 export function mergeHandover(current, fields) {
   const now = current ? handoverBodies(current) : new Map();
@@ -99,6 +101,7 @@ export function mergeHandover(current, fields) {
   const kept = [];
   const lines = [];
   let added = null;
+  let taskReplaced = false;
   const items = (body) => (body || []).filter((l) => l.trim() && !/^-+$/.test(l.trim()));
   for (const [k, heading] of HANDOVER_KEYS) {
     let body;
@@ -112,14 +115,16 @@ export function mergeHandover(current, fields) {
         added = extra.length;
         body = [...old, ...extra];
       }
-    } else if (given(k)) body = handoverBodies(renderHandover({ [k]: fields[k] })).get(heading);
-    else if (now.has(heading) && now.get(heading).some((l) => l.trim())) { body = now.get(heading); kept.push(heading.slice(3)); }
+    } else if (given(k)) {
+      body = handoverBodies(renderHandover({ [k]: fields[k] })).get(heading);
+      if (k === 'task') { const next = new Set(items(body).map((l) => l.trim())); taskReplaced = items(now.get(heading)).some((l) => !next.has(l.trim())); }
+    } else if (now.has(heading) && now.get(heading).some((l) => l.trim())) { body = now.get(heading); kept.push(heading.slice(3)); }
     else body = ['-'];
     lines.push(heading, ...body);
   }
   const six = new Set([...HANDOVER_KEYS.map(([, h]) => h), REPORTS_SECTION]);
   for (const [heading, body] of now) if (!six.has(heading)) { lines.push(heading, ...body); kept.push(heading.slice(3)); }
-  return { text: `${lines.join('\n')}\n`, kept, added };
+  return { text: `${lines.join('\n')}\n`, kept, added, taskReplaced };
 }
 
 /** Lines of a generated section in a handover (heading included); 0 without it. */

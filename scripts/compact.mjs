@@ -16,7 +16,8 @@ import { toPosix } from './util.mjs';
 
 export const NUDGE_RATIO = 0.8;
 /** The large context window (1M): a context over the policy window runs on it, auto-compaction did not come at the policy
- * window (a project 2026-11-18: "~223k of 200k", later 468k, the line repeated for tens of turns). */
+ * window (a project 2026-11-18: "~223k of 200k", later 468k, the line repeated for tens of turns). The hook input of
+ * Claude Code 2.1.345+ names the model window (`context_window.context_window_size`); this value is the fallback. */
 export const LARGE_WINDOW = 1_000_000;
 // PostToolUse reads the tail at every tool call until the nudge: 1 MB, not the 2 MB of the turn readers (P-079).
 const TAIL_BYTES = 1024 * 1024;
@@ -31,6 +32,8 @@ export function policyWindow(policy) {
  * settings (T3 Code: the provider option autoCompactWindow, passed with --settings and the env below): with 500000 there
  * 24 of 27 auto-compactions came at ~467k, the nudge for the policy window came at 160k, ~300k tokens before the
  * compaction, and 40 % of the calls ran over the policy window (166 sessions, 2026-11-28). The env counts, then the policy.
+ * `context_window.context_window_size` of the hook input is not this window: it is the model window (1000000 with the env
+ * 300000, 150000 or unset; Claude Code 2.1.345, 2026-12-11, report-ed8208e3), so it serves only `compactNudge({ large })`.
  */
 export function sessionWindow(policy, env = process.env) {
   const real = Number(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
@@ -99,9 +102,9 @@ export function contextTokens(transcriptPath) {
  * Once per context (thread state `compact_nudged`, cleared at every session start): at NUDGE_RATIO of the auto-compact
  * window the main thread that holds a topic saves its handover now. Returns { line, patch } or null.
  */
-export function compactNudge({ tokens, window, state = {}, held = [], ratio = NUDGE_RATIO }) {
+export function compactNudge({ tokens, window, large, state = {}, held = [], ratio = NUDGE_RATIO }) {
   if (!tokens || !window || state.compact_nudged || !held.length) return null;
-  if (tokens > window) window = Math.max(window, LARGE_WINDOW);
+  if (tokens > window) window = Math.max(window, Number(large) || LARGE_WINDOW);
   if (tokens < window * ratio) return null;
   const id = held[0].id;
   const k = (n) => `${Math.round(n / 1000)}k`;

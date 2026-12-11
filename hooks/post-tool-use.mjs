@@ -26,15 +26,7 @@ import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
 import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
 
-export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message; once per read step)', principles: ['P-027', 'P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
-
-// P-027 (2026-11-11): a web project's main thread read a whole page, all CSS and JS, web sources and an image itself and
-// its context was compacted after 8 minutes. The main thread learns how much tool output it took in since the session
-// (re)started, a resource signal, not an order: the line that sent every further survey and every web check after the
-// second to a worker was followed 10 times in 629 (208 sessions, 21 days, operator 2026-12-10), so delegation is the
-// agent's choice for a large survey.
-export const READ_STEP_CHARS = 80_000;
-export const IMAGE_CHARS = 6_000;
+export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
 
 export const WATCH_INTERVAL_MS = 15_000;
 export const WATCHED_LEVELS = ['blocker', 'steer'];
@@ -103,47 +95,6 @@ export async function watch(ctx, input, now = Date.now()) {
   return lines.length ? lines.join('\n') : null;
 }
 
-/** Characters a tool result adds to the context; an image counts as IMAGE_CHARS, not its base64 data. */
-export function outputChars(response) {
-  if (response == null) return 0;
-  if (typeof response === 'string') return response.length;
-  let images = 0;
-  const text = JSON.stringify(response, (key, value) => {
-    if (value && typeof value === 'object' && value.type === 'image') { images += 1; return undefined; }
-    if (key === 'base64' || (key === 'data' && typeof value === 'string' && value.length > 1000)) { images += 1; return undefined; }
-    return value;
-  }) || '';
-  return text.length + images * IMAGE_CHARS;
-}
-
-/**
- * Read budget of the main thread (P-027): tool output since the session start or the last compaction (session-start
- * clears it). Returns { line, budget }: a line at each READ_STEP_CHARS step.
- */
-export function readNudge(budget, input, chars = outputChars(input.tool_response)) {
-  const b = { chars: 0, step: 0, ...(budget || {}) };
-  b.chars += chars;
-  const step = Math.floor(b.chars / READ_STEP_CHARS);
-  if (step <= b.step) return { line: null, budget: b };
-  b.step = step;
-  return { line: `context: ~${Math.round(b.chars / 1000)} KB of tool output in this context; a large survey you need only as a conclusion fits a worker (workflow:delegate), small reads stay here (P-027)`, budget: b };
-}
-
-/** Read budget line for the main thread; subagents read on their own context and are not counted. */
-export function readBudget(ctx, input) {
-  if (input.agent_id || input.agent_type || !ctx.brainDir || !ctx.thread) return null;
-  // The size of the output is counted before the lock (a large result); the sum is added to the current budget inside
-  // it, so the results of parallel reads all count.
-  const chars = outputChars(input.tool_response);
-  let line = null;
-  updateThreadState(ctx.brainDir, ctx.thread, (state) => {
-    const r = readNudge(state.read_budget, input, chars);
-    line = r.line;
-    return { ...state, read_budget: r.budget };
-  });
-  return line;
-}
-
 /**
  * P-026 (operator 2026-11-16): near the auto-compact window the main thread that holds a topic saves its handover while
  * it still has the whole context; once per context (session-start clears `compact_nudged`).
@@ -154,7 +105,7 @@ export function compactLine(ctx, input) {
   // after a compaction: the operator messages its summary does not hold (the same state read, P-079)
   const kept = keptLine(ctx, input, state);
   if (state.compact_nudged) return kept;
-  const r = compactNudge({ tokens: contextTokens(input.transcript_path), window: sessionWindow(ctx.policy), state, held: heldTopics(ctx.brainDir, ctx.thread) });
+  const r = compactNudge({ tokens: contextTokens(input.transcript_path), window: sessionWindow(ctx.policy), large: input.context_window?.context_window_size, state, held: heldTopics(ctx.brainDir, ctx.thread) });
   if (!r) return kept;
   patchThreadState(ctx.brainDir, ctx.thread, r.patch);
   return [r.line, kept].filter(Boolean).join('\n');
@@ -223,7 +174,7 @@ export async function run(input, now = Date.now()) {
   if (!input.agent_id && ctx.brainDir && ctx.thread && input.session_id && input.hook_event_name !== 'PostToolUseFailure' && loadsProposal(input)) patchThreadState(ctx.brainDir, ctx.thread, { proposal_loaded: input.session_id });
   // P-061: a waker armed by this call (background task or agent, scheduler, mail) lets the turn end waiting.
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));
-  const lines = [shown, readBudget(ctx, input), await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
+  const lines = [shown, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
 }
 

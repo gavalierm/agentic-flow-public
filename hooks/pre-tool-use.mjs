@@ -1644,7 +1644,8 @@ export const dialogText = (toolInput) => (Array.isArray(toolInput?.questions) ? 
 // what it decides, what each option does, one recommended option with its reason; no internal marks the operator did not use.
 export const MIN_QUESTION_TEXT = 80;
 const RECOMMENDED_RE = /\((?:recommended|odporúčané)\)\s*$/i;
-const REASON_RE = /(?<![\p{L}])(?:lebo|pretože|keďže|preto|aby|dôvod\p{L}*|inak|because|since|so that|otherwise|reason)(?![\p{L}])/iu;
+// The reason of the recommended option is in the rule text (rules/08-reply.md), not a deny: a word list (lebo, pretože, …)
+// refused 56 dialogs in 5 days and 43 of them gave the reason without such a word ("Git ich obnoví", 2026-12-11).
 const MARKS = [
   ['mail message ID', /\b\d{8}T\d{6,9}Z-[0-9a-f]{8}\b/g],
   ['decision or rule ID', /\b[A-Z]-\d{3,4}\b/g],
@@ -1666,7 +1667,7 @@ export function dialogMarks(toolInput, operatorText = '', topicIds = []) {
   }
   return found;
 }
-/** D-0039: what the dialog's structure lacks: a short question, an option without a description, not exactly one recommended option, no reason. */
+/** D-0039: what the dialog's structure lacks: a short question, an option without a description, not exactly one recommended option. */
 export function dialogGaps(toolInput) {
   const qs = Array.isArray(toolInput?.questions) ? toolInput.questions : [];
   const gaps = [];
@@ -1679,7 +1680,6 @@ export function dialogGaps(toolInput) {
     if (bare.length) gaps.push(`${n}option(s) ${bare.join(', ')} without a description: say what the option does, as its result`);
     const rec = opts.filter((o) => RECOMMENDED_RE.test(String(o?.label || '')));
     if (rec.length !== 1) gaps.push(`${n}${rec.length} options are marked recommended, exactly one must be: end its label with "(Recommended)" or "(odporúčané)"`);
-    else if (String(rec[0].description || '').trim() && !REASON_RE.test(rec[0].description)) gaps.push(`${n}the recommended option's description gives no reason: say why (e.g. "…, lebo …")`);
   });
   return gaps;
 }

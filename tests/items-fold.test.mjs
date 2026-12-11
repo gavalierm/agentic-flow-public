@@ -43,6 +43,7 @@ test('the fold is the default: an item goes once in full, then the counts line s
     assert.match(hidden.reason, /1 under \*\*Otázky na operátora:\*\* \("Druhá\?"\)/);
     assert.equal(stop('Audit.\n\n**Otázky na operátora:**\n1. Druhá?\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);
     assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (2)\n\n**Stav:** otázka').decision, undefined);
+    assert.equal(stop('Ďalej.\n\n**Stav:** otázka').decision, undefined, 'a missing line stands only for seen items: no block');
 
     // "ukáž otázky": every item in full once more, then the fold goes on.
     // The line is first and names every item: a reply read "unfold" as "more detail of the state" (operator 2026-12-06).
@@ -67,6 +68,7 @@ test('the fold is the default: an item goes once in full, then the counts line s
     const bell = 'Pošta.\n\n**Otázky na operátora:**\n1. Štvrtá?\n\nÚlohy: (1), Otázky: (4)\n\n**Stav:** otázka';
     assert.equal(stop(bell).decision, undefined);
     assert.equal(stop(bell).decision, undefined, 'a second bell turn still carries it in full');
+    assert.equal(stop(bell.replace('Otázky: (4)', 'Otázky: (3)')).decision, undefined, 'the line may count only the folded items');
     prompt('ďalej');
     assert.equal(stop('Ďalej.\n\nÚlohy: (1), Otázky: (4)\n\n**Stav:** otázka').decision, undefined);
 

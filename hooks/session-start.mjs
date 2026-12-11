@@ -62,11 +62,10 @@ export async function run(input) {
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
-  // P-021: the revision this session loaded; the prompt and tool hooks announce a later update once. P-001: a new or
-  // compacted context starts with an empty read budget (post-tool-use readNudge). A resume keeps the context, so the
-  // compaction nudge stays spent (T3 resumes the session every turn: the line repeated each turn, 2026-11-18).
+  // P-021: the revision this session loaded; the prompt and tool hooks announce a later update once. A resume keeps the
+  // context, so the compaction nudge stays spent (T3 resumes the session every turn: the line repeated each turn, 2026-11-18).
   if (ctx.brainDir && ctx.thread) {
-    try { const w = installedWorkflow(); patchThreadState(ctx.brainDir, ctx.thread, { plugin_sha: w.sha, plugin_version: w.version, boot_plugin_sha: w.sha, boot_plugin_version: w.version, read_budget: null, ...(input.source === 'resume' ? {} : { compact_nudged: false }), ...(['startup', 'clear'].includes(input.source || 'startup') ? { operator_log: [], operator_kept: null, compact_keep_pending: false } : {}), ...(catalog.stateHash ? { catalog_boot_hash: catalog.stateHash } : {}) }); } catch { /* state is best effort */ }
+    try { const w = installedWorkflow(); patchThreadState(ctx.brainDir, ctx.thread, { plugin_sha: w.sha, plugin_version: w.version, boot_plugin_sha: w.sha, boot_plugin_version: w.version, ...(input.source === 'resume' ? {} : { compact_nudged: false }), ...(['startup', 'clear'].includes(input.source || 'startup') ? { operator_log: [], operator_kept: null, compact_keep_pending: false } : {}), ...(catalog.stateHash ? { catalog_boot_hash: catalog.stateHash } : {}) }); } catch { /* state is best effort */ }
   }
   // flow-public#46: a compaction inside a turn drops which targets the turn refused; the refusals still lock (P-054).
   const closed = input.source === 'compact' ? closedTargetsNote(ctx, input) : null;
