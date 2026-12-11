@@ -333,12 +333,12 @@ function viewNow() {
 
 /* ---- Pre teba ---- */
 // What the agents want from the reader, as a list a child reads (operator 2026-12-10): a card a topic, its asks in
-// plain words with a verb (answer, do, help), the age of the wait and one button into the thread where the answer goes.
+// plain words (unanswered questions, unsolved tasks: operator 2026-12-11, a state, not an order), the age of the wait and one button into the thread where the answer goes.
 // The next step of the agent is not here: it is not the reader's work. The rest of the topics is one sentence a lane.
 const ASKS = [
   { id: 'stuck', icon: 'alert', cls: 'bad', head: (n) => `Agent sa zasekol. Pomôž mu${n > 1 ? ` (${n})` : ''}` },
-  { id: 'questions', icon: 'question', cls: '', head: (n) => `Odpovedz na ${plural(n, 'otázku', 'otázky', 'otázok')}` },
-  { id: 'tasks', icon: 'task', cls: '', head: (n) => `Urob sám ${plural(n, 'vec', 'veci', 'vecí')}` },
+  { id: 'questions', icon: 'question', cls: '', head: (n) => plural(n, 'nezodpovedaná otázka', 'nezodpovedané otázky', 'nezodpovedaných otázok') },
+  { id: 'tasks', icon: 'task', cls: '', head: (n) => plural(n, 'nevyriešená úloha', 'nevyriešené úlohy', 'nevyriešených úloh') },
 ];
 /**
  * The actions of a row, one column of one width (operator 2026-12-10: a fixed place, not a patch): the thread of the topic
