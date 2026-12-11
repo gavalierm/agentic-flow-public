@@ -104,6 +104,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
   topic('free', { title: 'Free', project: 'web' });
   topic('held', { title: 'Held', project: 'web' }, { thread: 't-1', machine: 'm' });
   topic('away', { title: 'Away', project: 'web' }, { thread: 't-2', machine: 'other' });
+  topic('gone', { title: 'Gone', project: 'web' }, { thread: 't-3', machine: 'm' });
   fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
   spawnSync('git', ['init', '-q', brain]);
   spawnSync('git', ['init', '-q', web]);
@@ -111,7 +112,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
   const threads = {
     ...noThreads,
     start: async (dir, message) => { calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: 't3code://threads/e/n-1' }; },
-    get: async (id) => ({ id, link: `https://t3/threads/e/${id}`, app: `t3code://threads/e/${id}`, archived: true }),
+    get: async (id) => ({ id, link: `https://t3/threads/e/${id}`, app: `t3code://threads/e/${id}`, archived: id === 't-3' }),
     send: async (id, message) => { calls.push([id, message]); await new Promise((r) => setTimeout(r, 20)); return { id, link: `https://t3/threads/e/${id}`, app: null }; },
   };
   const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
@@ -127,6 +128,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
     }
     // A held topic opens its holder (archived too), a topic held on another machine and an unknown one get nothing.
     assert.equal((await (await start('b/held')).json()).link, 'https://t3/threads/e/t-1');
+    assert.equal((await (await start('b/gone')).json()).link, 'https://t3/threads/e/t-3');
     for (const send of [start, discard]) {
       assert.equal((await (await send('b/away')).json()).ok, false);
       assert.equal((await (await send('b/../../x')).json()).ok, false);
@@ -135,6 +137,10 @@ test('the thread of a topic and its discard: token in a header only, the holder 
     // Discard: two clicks at once give the holder the operator's instruction once.
     await Promise.all([discard('b/held'), discard('b/held')]);
     assert.deepEqual(calls, [['t-1', 'Pokyn operátora (brain board): tému held skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id held.']]);
+    calls.length = 0;
+    // T3 refuses a message to an archived holder: a new thread takes the topic over on the operator's click, then cancels it.
+    await discard('b/gone');
+    assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): tému gone drží vlákno t-3, ktoré je archivované. Prevezmi ju: topic.mjs claim gone --force --operator-approved. Pokyn operátora (brain board): tému gone skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id gone.']]);
     calls.length = 0;
     // Two clicks at once start one thread, in the folder of the project of the topic, with the fixed message.
     const [a, b] = await Promise.all([start('b/free'), start('b/free')].map((p) => p.then((r) => r.json())));

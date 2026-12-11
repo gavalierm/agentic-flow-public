@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export { DEFAULT_TTL_DAYS, header, today } from '../scripts/test-header.mjs';
-import { today, plan, testBudget, commitDays, budgetLine, lineCount, CODE_FILE } from '../scripts/test-header.mjs';
+import { today, plan, testBudget, commitDays, budgetLine, coreRoomError, lineCount, CODE_FILE } from '../scripts/test-header.mjs';
 
 /** Test files npm test runs (tests/**\/*.test.mjs), repo-relative, sorted. */
 export function testFiles(root = ROOT) {
@@ -195,7 +195,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const t of bad) console.log(`${t.file}: ${t.error}`);
     console.log(`${all.length} test file(s): ${all.filter((t) => t.keep).length} core, ${all.filter((t) => t.guarded).length} guarded, ${all.filter((t) => t.ttl).length} temporary, ${bad.length} without a valid header`);
     console.log(budgetLine(p, 'the next release (node tests/ttl.mjs expire)'));
-    process.exit(bad.length ? 1 : 0);
+    const core = coreRoomError(p);
+    if (core) console.log(core);
+    process.exit(bad.length || core ? 1 : 0);
   } else if (cmd === 'expire') {
     try {
       const gone = expire(root, { day, dry: rest.includes('--dry') });

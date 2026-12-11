@@ -80,7 +80,7 @@ import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mj
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
-import { skillPlan, budgetLine, isTestFile } from '../scripts/test-header.mjs';
+import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
 import { personRedirect, requireOperatorRepo, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
@@ -974,14 +974,18 @@ function editBasis(name) {
  * P-079 (operator 2026-11-22: domain skills gathered ~1550 tests in a week that nobody rotated; one worker run held 1309):
  * a save of a skill removes in the same commit the tests the test budget of the skill does not hold (scripts/test-header.mjs:
  * past their day, or over the budget). A file of this save stays; a test the skill text names stays and takes lasting room.
- * fresh: { name: content } of the files of this save, removed: the files it removes. Returns { ops, line }.
+ * fresh: { name: content } of the files of this save, removed: the files it removes. Returns { ops, line, note } (note: the
+ * commit message names the removed tests).
  */
+const NO_ROTATION = Object.freeze({ ops: [], line: '', note: '' });
 function skillTestRotation(dir, relDir, text, fresh, removed) {
   const p = skillPlan(dir, { fresh, skip: removed, pinned: (f) => namesOwnScript(text, f, path.basename(dir)) });
-  if (!p) return { ops: [], line: '' };
+  if (!p) return NO_ROTATION;
+  const core = coreRoomError(p);
+  if (core) fail(`${core}; nothing saved`);
   const gone = p.rows.filter((r) => r.gone);
   const ops = gone.map((r) => ({ path: `${relDir}/${r.file}`, remove: true }));
-  return { ops, line: gone.length || p.rows.some((r) => r.demoted) ? budgetLine(p, 'this save') : '' };
+  return { ops, line: gone.length || p.rows.some((r) => r.demoted || r.next) ? budgetLine(p, 'this save') : '', note: removedNote(p) };
 }
 
 /** --approved "<words>" of a skill save: the yes of a person, so never in a turn a message started (P-047). */
@@ -1155,7 +1159,7 @@ function saveSkill(ctx) {
     }
   }
   const scriptTexts = Object.fromEntries(ops.slice(1).filter((o) => !o.remove).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), fullText, scriptTexts, removeList) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), fullText, scriptTexts, removeList) : NO_ROTATION;
   const expired = rotation.ops;
   ops.push(...expired);
   const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)).filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts, docs: pendingDocs, before: sizesBefore(skillDir, oldText, pendingDocs), ...skillBudget(ctx) });
@@ -1163,7 +1167,7 @@ function saveSkill(ctx) {
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
-  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})` });
+  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` });
   finish(ctx, res, [rel, ...scripts]);
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
@@ -1253,14 +1257,14 @@ function saveRepoSkill(ctx, repo, name) {
     runners.set(sc.base, scriptRunner(sc.base, process.platform, sc.content));
   }
   const scriptTexts2 = Object.fromEntries(ops.slice(1).map((o) => [path.posix.basename(o.path), o.content]));
-  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), fullText, scriptTexts2, []) : { ops: [], line: '' };
+  const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), fullText, scriptTexts2, []) : NO_ROTATION;
   const expired = rotation.ops;
   ops.push(...expired);
   const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.filter((b) => !SKILL_DOC.test(b)), removedScripts: expired.map((o) => path.posix.basename(o.path)), layout: workLayout(ctx), scriptTexts: scriptTexts2, docs: pendingDocs, before: sizesBefore(dirAbs, oldText, pendingDocs), ...skillBudget(ctx) });
   const errors = found2.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
-  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})` })));
+  out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (rotation.line) out(rotation.line);

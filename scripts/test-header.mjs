@@ -96,8 +96,9 @@ const byDayThenName = (a, b) => (a.added || '9999').localeCompare(b.added || '99
  * a file not committed yet; pinned: it cannot leave, e.g. the skill text names it, and it takes lasting room first;
  * fresh: a file of this very save, counted but not removed now). untaggedDays: the life of a test without a header
  * after its last change (a skill); null leaves such a test to the caller (a repo refuses it).
- * Returns { rows, budget, keepUsed, tempUsed }; a row: { file, lines, head, lasting, demoted, expires, gone }, gone is
- * 'expired' or 'budget'.
+ * Returns { rows, budget, keepUsed, tempUsed }; a row: { file, lines, head, lasting, demoted, expires, gone, next }, gone
+ * is 'expired' or 'budget'; next is the same for a fresh file: it stays now and leaves at the next save (2026-12-10: the
+ * save that added 86 lines of tests to update-seo.test.mjs did not name it, the next save of other files removed it).
  */
 export function plan(tests, budget, { day = today(), untaggedDays = UNTAGGED_TTL_DAYS } = {}) {
   const rows = tests.map((t) => ({ file: t.file, lines: lineCount(t.text), head: header(t.text), added: t.added || null, changed: t.changed || null, pinned: !!t.pinned, fresh: !!t.fresh }));
@@ -110,11 +111,13 @@ export function plan(tests, budget, { day = today(), untaggedDays = UNTAGGED_TTL
   for (const r of temporary) {
     const cap = addDays(r.added || day, DEFAULT_TTL_DAYS);
     if (r.head.error) { if (untaggedDays !== null) r.expires = addDays(r.changed || day, untaggedDays); } else r.expires = r.head.ttl && r.head.ttl < cap ? r.head.ttl : cap;
-    if (r.expires && r.expires < day && !r.fresh) r.gone = 'expired';
+    if (r.expires && r.expires < day) r[r.fresh ? 'next' : 'gone'] = 'expired';
   }
   let tempUsed = 0;
   for (const r of temporary.filter((x) => !x.gone).sort((a, b) => byDayThenName(b, a))) {
-    if (r.fresh || !r.expires || tempUsed + r.lines <= budget.tempLines) tempUsed += r.lines; else r.gone = 'budget';
+    const fits = !r.expires || tempUsed + r.lines <= budget.tempLines;
+    if (fits || r.fresh) tempUsed += r.lines;
+    if (!fits && !r.next) r[r.fresh ? 'next' : 'gone'] = 'budget';
   }
   return { rows, budget, keepUsed, tempUsed };
 }
@@ -128,11 +131,33 @@ export function budgetLine(p, gate) {
   const temp = p.rows.filter((r) => !r.lasting && !r.gone);
   const demoted = p.rows.filter((r) => r.demoted);
   const gone = p.rows.filter((r) => r.gone);
+  const next = p.rows.filter((r) => r.next);
+  const why = (r, k) => `${path.posix.basename(r.file)} (${r[k] === 'budget' ? 'over the budget' : `expired ${r.expires}`})`;
   const parts = [`test budget (P-079): lasting ${p.keepUsed} of ${p.budget.keepLines} lines (${lasting.length} file(s)), temporary ${p.tempUsed} of ${p.budget.tempLines} lines (${temp.length} file(s))`];
-  if (gone.length) parts.push(`${gone.length} file(s) leave at ${gate}: ${some(gone.map((r) => `${path.posix.basename(r.file)} (${r.gone === 'budget' ? 'over the budget' : `expired ${r.expires}`})`))}`);
+  if (gone.length) parts.push(`${gone.length} file(s) leave at ${gate}: ${some(gone.map((r) => why(r, 'gone')))}`);
+  if (next.length) parts.push(`${next.length} file(s) of this save stay now and leave at the next save of the skill, also a save of other files: ${some(next.map((r) => why(r, 'next')))}`);
   if (demoted.length) parts.push(`${demoted.length} "// keep:" file(s) found no lasting room and count as temporary: ${some(demoted.map((r) => path.posix.basename(r.file)))}; "// keep: core" takes room before "// keep: guarded", then the oldest; to keep another test remove a lasting one`);
-  if (gone.length || demoted.length) parts.push('the budget is fixed by the workflow (operator 2026-11-22): do not restore removed tests and do not ask the operator; a removed test is in git');
+  if (gone.length || next.length || demoted.length) parts.push('the budget is fixed by the workflow (operator 2026-11-22): a removed test that is not critical stays in git, do not restore it and do not ask the operator; a removed critical test (data loss or overwrite, consent, safety) you restore from git yourself, only its critical tests, as "// keep: core" (operator 2026-12-10): it takes lasting room first and another lasting test leaves; a core test without room is refused, then it stays in git');
   return parts.join('; ');
+}
+
+/**
+ * The error of a "// keep: core" file without lasting room, or '' (operator 2026-12-10: a removed critical test returns
+ * from git, and no loop of removal and return). Such a file would count as temporary and leave again; the gate that
+ * writes it (a save of a skill, tests/ttl.mjs check) refuses it, so a returned core test either stays or is not written.
+ * Core never pushes out an older core (the oldest core takes room first), so two critical tests do not take turns.
+ */
+export function coreRoomError(p) {
+  const rows = p.rows.filter((r) => r.head.keep && r.demoted);
+  if (!rows.length) return '';
+  const core = p.rows.filter((r) => r.pinned || r.head.keep).reduce((n, r) => n + r.lines, 0);
+  return `test budget (P-079): "// keep: core" ${some(rows.map((r) => path.posix.basename(r.file)))} found no lasting room (core and the tests the skill text names ${core} of ${p.budget.keepLines} lines): it would leave again, so it is refused (operator 2026-12-10: no loop of removal and return); shorten or merge core tests, or leave the test in git`;
+}
+
+/** The note a commit that removes tests carries: git log names why a test file left (2026-12-10: the commit named only the edit). */
+export function removedNote(p) {
+  const gone = p.rows.filter((r) => r.gone);
+  return gone.length ? `; test budget P-079 removed ${some(gone.map((r) => path.posix.basename(r.file)))}` : '';
 }
 
 /**

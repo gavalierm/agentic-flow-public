@@ -23,6 +23,7 @@
 // refuses an Agent call that names the copy without the marker or with another model.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { parseArgs, fail, readStdin, readText, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, inSubagent } from '../scripts/config.mjs';
 import { heldTopics, hasCodeCopy, isDiscussionTopic, implementationClass, ensureCodeCopy, taskCopy, recordImplementation, implementMarker, IMPLEMENT_CLASSES, IMPLEMENT_HELP } from '../scripts/topic.mjs';
@@ -49,14 +50,18 @@ function browserLine() {
   return `- Stránku, ktorej obsah načíta JavaScript, a dávku stránok čítaj prehliadačom stroja: \`${b} text <url> [<url> ...] --out <priečinok pracovných súborov>\` (jeden príkaz, 4 stránky naraz; súbory čítaj cez Grep alebo Read); klik, formulár a stránkovanie skriptom \`${b} run <skript.mjs>\` (\`export default async ({ browser, page, args }) => ...\`, API Puppeteer). Neinštaluj puppeteer ani playwright: prehliadač na stroji je, hook inštaláciu zamietne.`;
 }
 
-/** The brief line on work files; an attempt and a one-run script go to the helper folder where the end of a turn empties it. */
-function workFilesLine(ctx, topic = null) {
+/**
+ * The brief line on work files: each brief gets folders of its own (report-2b93e1aa: 4 workers run in parallel in one
+ * topic got the same tmp/_pomocne/ and one overwrote the script of another; the same clone or output name collides the
+ * same way). An attempt and a one-run script go to its helper folder where the end of a turn empties it.
+ */
+function workFilesLine(ctx, topic = null, worker = `pracovnik-${randomBytes(3).toString('hex')}`) {
   const dir = workDir(ctx, topic);
   const helper = helperDir(ctx, dir);
-  const w = toPosixPath(dir);
+  const own = `${toPosixPath(dir)}/${worker}`;
   return helper
-    ? `- Pracovné súbory iba do ${w}/, nikdy /tmp ani ~ (P-052): pokus a jednorazový skript do jeho ${path.basename(helper)}/ (koniec ťahu ho zmaže), klon a súbor, ktorý rodič ešte potrebuje, priamo doň.`
-    : `- Pracovné súbory (pokusy, klon, medzivýsledky) iba do ${w}/, nikdy /tmp ani ~ (P-052).`;
+    ? `- Pracovné súbory iba do ${own}/ (tvoj priečinok, súbežný pracovník má iný), nikdy /tmp ani ~ (P-052): pokus a jednorazový skript do ${toPosixPath(helper)}/${worker}/ (koniec ťahu ho zmaže), klon a súbor, ktorý rodič ešte potrebuje, do ${own}/.`
+    : `- Pracovné súbory (pokusy, klon, medzivýsledky) iba do ${own}/ (tvoj priečinok, súbežný pracovník má iný), nikdy /tmp ani ~ (P-052).`;
 }
 
 /** Skills with at least one meaningful task word in their name, description or aliases, most matches first (a count of distinct words). */

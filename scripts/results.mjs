@@ -23,7 +23,7 @@ import { dataPath, dataRel, layoutOf, hasScratch } from './layout.mjs';
 import { fieldsOp, readTopicRecord, oneTopicFile, HELPER_DIR } from './topic-files.mjs';
 import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
-import { toPosix, git } from './util.mjs';
+import { toPosix, git, escapeRe } from './util.mjs';
 import { resultsRepo, contentWrite } from './target.mjs';
 
 export const RESULTS_FIELD = 'results';
@@ -189,7 +189,9 @@ const globRe = (glob) => new RegExp(`^${glob.split('*').map((x) => x.replace(/[.
  * The helper folder and a folder in it are never in `dirs`.
  * A report 2026-12-08 (a cancelled topic took the work files another topic cited with it): the handover of the other topic
  * named them the way the first one did, so three more shapes count.
- *   `or`: a topic whose work files a `tmp/…` path names when topic `id` has no such file (done --topic of `or`);
+ *   `or`: a topic whose work files a `tmp/…` path names when topic `id` has no such file and the text names topic `or`
+ *   (done --topic of `or`; report-4396e0aa: a handover whose own work files were gone cited `tmp/venv` of its own, and
+ *   the close of another topic with a `tmp/venv` took the path for its own and refused);
  *   a pattern: `tmp/x/*.png` is the files of the folder that match, `tmp/x/*` the folder;
  *   a bare file name beside a cited file ("tmp/skripty/crops.mjs a tint.mjs") is its neighbour.
  */
@@ -198,6 +200,7 @@ export function citedWork(brainDir, id, text, { or = null } = {}) {
   const dirs = new Set();
   const topicsName = dataRel(brainDir, 'topics');
   const src = String(text || '');
+  const orNamed = !!or && new RegExp(`(?<![\\w-])${escapeRe(or)}(?![\\w-])`).test(src);
   for (const m of src.matchAll(CITE_RE)) {
     let p = m[1].replace(/\\/g, '/').replace(/[.:!?…]+$/, '');
     let glob = null;
@@ -207,7 +210,7 @@ export function citedWork(brainDir, id, text, { or = null } = {}) {
     if (path.isAbsolute(p) && p.includes(`/${topicsName}/`)) abs = path.resolve(p);
     else if (p === 'tmp' || p.startsWith('tmp/')) {
       abs = dataPath(brainDir, 'topics', id, ...p.split('/'));
-      if (or && !statOf(abs)) abs = dataPath(brainDir, 'topics', or, ...p.split('/'));
+      if (orNamed && !statOf(abs)) abs = dataPath(brainDir, 'topics', or, ...p.split('/'));
     } else {
       const at = p.indexOf(`${topicsName}/`);
       if (at === 0 || (at > 0 && p[at - 1] === '/')) abs = path.join(brainDir, ...p.slice(at).split('/'));

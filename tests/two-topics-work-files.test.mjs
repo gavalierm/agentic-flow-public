@@ -42,6 +42,10 @@ test('a thread of two topics: the brief and a shown page go to the topic of the 
     assert.equal(brief.status, 0, brief.out);
     assert.match(brief.out, /topics\/t2\/tmp\//);
     assert.doesNotMatch(brief.out, /topics\/t1\/tmp\//);
+    // report-2b93e1aa: workers run in parallel in one topic got one folder and overwrote each other's scripts
+    const own = (out) => /topics\/t2\/tmp\/(pracovnik-[0-9a-f]{6})\//.exec(out)?.[1];
+    const again = fx.run('delegate.mjs', ['prepare', '--topic', 't2', '--task', 'Zhrň export']);
+    assert.ok(own(brief.out) && own(again.out) && own(brief.out) !== own(again.out), 'each brief names a folder of its own');
     assert.equal(fx.run('delegate.mjs', ['prepare', '--topic', 'tx', '--task', 'x']).status, 1, 'a topic the thread does not hold is refused');
     write(tmp(fx, 't2', 'stranka.html'), '<p>t2</p>\n');
     const shown = fx.hook('post-tool-use.mjs', { hook_event_name: 'PostToolUse', tool_name: 'mcp__t3-code__html_preview', tool_input: { path: tmp(fx, 't2', 'stranka.html') }, tool_response: 'ok' });

@@ -157,6 +157,9 @@ export function createBoardServer({ root = null, env = process.env, token, port 
    *   - /api/discard: the operator does not tend the topic (operator 2026-12-10, "skartovať"): the holder thread gets the
    *     instruction as its next turn, a free topic a new thread that takes it first. The thread cancels it with
    *     `done --topic --cancel` (spec 5.4: the holder cancels, on the operator's instruction; a turn the operator sent is one).
+   * A holder of this machine that T3 no longer has, or that is archived when the page writes to it (T3 refuses a message to
+   * an archived thread, 2026-12-11), is gone: a new thread takes the topic over first, the click being the operator's
+   * explicit instruction (P-037).
    * One write a topic and kind: a second click gets the first answer (`sent`), until the topic leaves the board.
    */
   const sent = new Map();
@@ -178,18 +181,22 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       const prompt = kind === 'discard' ? discardText(t.id) : `Zaber tému ${t.id}`;
       const holder = t.holder?.thread ? String(t.holder.thread) : null;
       if (holder && !sameMachine(t.holder.machine, env)) { json(req, res, { ok: false, prompt, why: `Vlákno témy je na stroji ${t.holder.machine || 'iný stroj'}: otvor ho tam.` }); return; }
-      if (holder) {
-        const th = await threads.get?.(holder);
-        if (kind === 'start') { json(req, res, th?.link ? { ok: true, id: holder, link: th.link, app: th.app } : { ok: false, prompt, why: 'Vlákno témy T3 nenašiel.' }); return; }
+      const th = holder ? await threads.get?.(holder) : null;
+      const gone = holder && (!th?.link || (kind === 'discard' && th.archived));
+      if (holder && !gone) {
+        if (kind === 'start') { json(req, res, { ok: true, id: holder, link: th.link, app: th.app }); return; }
         const r = await once(`discard:${key}`, () => threads.send?.(holder, prompt) ?? Promise.resolve(null));
-        json(req, res, r ? { ok: true, sent: true, ...r, prompt } : { ok: false, prompt, link: th?.link || null, app: th?.app || null, why: 'Vlákno pokyn neprijalo.' });
+        json(req, res, r ? { ok: true, sent: true, ...r, prompt } : { ok: false, prompt, link: th.link, app: th.app, why: 'Vlákno pokyn neprijalo.' });
         return;
       }
       const b = board.brains().find((x) => x.name === t.brain);
       const dir = (t.project && brainRepos(b || {}).find((r) => r.name === t.project)?.dir) || b?.dir;
-      const first = kind === 'discard' ? `Zaber tému ${t.id}. ${prompt}` : prompt;
-      const th = await once(`start:${key}`, () => (dir && threads.start?.(dir, first)) || Promise.resolve(null));
-      json(req, res, th ? { ok: true, ...th, prompt: first } : { ok: false, prompt: first, project: t.project || t.domain, why: 'T3 vlákno nezaložil: projekt témy v T3 nie je.' });
+      const take = gone
+        ? `Pokyn operátora (brain board): tému ${t.id} drží vlákno ${holder}, ktoré je ${th ? 'archivované' : 'v T3 preč'}. Prevezmi ju: topic.mjs claim ${t.id} --force --operator-approved.`
+        : `Zaber tému ${t.id}`;
+      const first = kind === 'discard' ? `${gone ? take : `${take}.`} ${prompt}` : take;
+      const made = await once(`start:${key}`, () => (dir && threads.start?.(dir, first)) || Promise.resolve(null));
+      json(req, res, made ? { ok: true, ...made, prompt: first } : { ok: false, prompt: first, project: t.project || t.domain, why: 'T3 vlákno nezaložil: projekt témy v T3 nie je.' });
     });
   };
   const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard') };

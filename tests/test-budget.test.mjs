@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { plan, commitDays } from '../scripts/test-header.mjs';
+import { plan, commitDays, coreRoomError } from '../scripts/test-header.mjs';
 
 const t = (file, head, lines, added, more = {}) => ({ file, text: `${head}\n${'x\n'.repeat(lines - 1)}`, added, ...more });
 
@@ -35,6 +35,18 @@ test('plan: lasting room goes to core, then guarded, the oldest first; the rest 
   assert.deepEqual([p.keepUsed, p.tempUsed], [100, 60]);
   // a repo refuses a test without a header, it does not rotate it
   assert.equal(plan(tests, { keepLines: 100, tempLines: 70 }, { day: '2026-11-22', untaggedDays: null }).rows.find((r) => r.file === 'none').gone, undefined);
+});
+
+// Operator 2026-12-10: a removed critical test returns as core, and removal and return must not go in a loop.
+test('coreRoomError: a returned core test either has lasting room or is refused; an older core keeps its room', () => {
+  const budget = { keepLines: 100, tempLines: 50 };
+  const base = [t('core-old', '// keep: core', 40, '2026-11-01'), t('g-old', '// keep: guarded', 50, '2026-10-01')];
+  const fits = plan([...base, t('back', '// keep: core', 50, undefined, { fresh: true })], budget, { day: '2026-12-10' });
+  assert.equal(coreRoomError(fits), '', 'a core test that fits takes room before an older guarded one');
+  assert.equal(fits.rows.find((r) => r.file === 'g-old').demoted, true);
+  const over = plan([...base, t('back', '// keep: core', 70, undefined, { fresh: true })], budget, { day: '2026-12-10' });
+  assert.match(coreRoomError(over), /"\/\/ keep: core" back found no lasting room \(core and the tests the skill text names 110 of 100 lines\)/);
+  assert.equal(over.rows.find((r) => r.file === 'core-old').lasting, true, 'the returned core does not push out an older core');
 });
 
 test('commitDays: a rename does not renew a test; a file added again after its removal is a new file', () => {

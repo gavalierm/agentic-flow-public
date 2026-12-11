@@ -354,7 +354,8 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
     for (const d of res.dirs.filter(mine)) dirs.push({ by: id, dir: d });
   }
   for (const t of readTopics(ctx.brainDir).filter((x) => x.id !== id && x.state !== 'closed')) {
-    // A `tmp/…` path the other topic has no file for names a work file of this one (a report 2026-12-08).
+    // A `tmp/…` path the other topic has no file for names a work file of this one when its handover names this topic
+    // (a report 2026-12-08; report-4396e0aa: without the name it is a path of that topic whose work files are gone).
     const cited = citedWork(ctx.brainDir, t.id, t.handover, { or: id });
     for (const d of cited.dirs.filter(mine)) dirs.push({ by: t.id, dir: d });
     const files = cited.files.filter(mine);

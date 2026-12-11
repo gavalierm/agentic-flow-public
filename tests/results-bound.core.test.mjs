@@ -115,7 +115,9 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     // from `tmp/`, a bare name beside a cited file and a pattern. A pattern of a whole folder is the folder.
     for (const [name, text] of [['data-web.json', '{"web":1}'], ['crops.mjs', '// crops'], ['tint.mjs', '// tint'], ['m1.png', 'png']]) assert.equal(inRepo(fx, `topics/b1/${name}`), text, `${name} is saved into b1`);
     assert.ok(!repoFiles(fx).includes('topics/b1/poznamka.txt'), 'a file the pattern does not match is not saved');
-    assert.deepEqual(citedWork(fx.brain, 'b1', 'merania tmp/merania/*', { or: 'a1' }), { files: [], dirs: [tmp(fx, 'a1', 'merania')] });
+    assert.deepEqual(citedWork(fx.brain, 'b1', 'merania z a1: tmp/merania/*', { or: 'a1' }), { files: [], dirs: [tmp(fx, 'a1', 'merania')] });
+    // report-4396e0aa: a handover that does not name a1 cites a work file of its own (gone), not one of a1.
+    assert.deepEqual(citedWork(fx.brain, 'b1', 'venv tmp/merania/*', { or: 'a1' }), { files: [], dirs: [] });
     assert.ok(!repoFiles(fx).some((f) => /skill-navrh/i.test(f)), 'nothing else of b1 is synced by the close of a1');
     assert.deepEqual(gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'topics/b1').split('\n'), ['topics/b1/.tema.json', 'topics/b1/handover.md'], 'the brain holds the record and the handover, no result');
     // b1's own sync saves it under a name by P-049.
