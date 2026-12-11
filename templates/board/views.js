@@ -319,7 +319,7 @@ function brainRecord(r, W, H) {
     { id: 'near', label: 'Z tej istej témy', n: near.length, color: 'var(--k-decision)', leaves: capped(near.map(recLeaf), open, 5) },
     { id: 'text', label: 'Záznam', icon: 'doc', n: '', color: 'var(--text-3)', leaves: [{ text: 'Celý text záznamu', meta: 'detail →', attrs: open }] },
   ].filter((b) => b.leaves.length);
-  return brainTree({ W, H, branches, nav: wayNav(), center: { title: r.name, icon: KIND_ICON[r.type], sub: `${(KTYPE[r.type] || { one: 'zápisok' }).one}${r.name === r.id ? '' : ` · ${r.id}`}`, color, attrs: open, tip: tip(r.name, r.desc || r.id, 'Klikni: celý text záznamu') } });
+  return brainTree({ W, H, branches, nav: wayNav(), center: { title: r.name, icon: KIND_ICON[r.type], sub: r.type === 'note' ? `zápisok · ${stamp(r.created)}` : `${KTYPE[r.type].one}${r.name === r.id ? '' : ` · ${r.id}`}`, color, attrs: open, tip: tip(r.name, r.desc || r.id, 'Klikni: celý text záznamu') } });
 }
 function viewNow() {
   const W = Math.max(300, main.clientWidth - 40), H = Math.max(W < 620 ? 600 : 380, main.clientHeight - 32 - 46);

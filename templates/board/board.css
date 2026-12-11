@@ -436,14 +436,17 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .core span { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .core:hover, .core:focus-visible, .tcore:hover, .tcore:focus-visible { scale: 1.04; }
 /* The middle of a node page is a soft box, not a circle: --r gives its light the size of a large orb. */
-.tcore { --r: 62px; position: absolute; translate: -50% -50%; display: grid; gap: 5px; padding: 14px 22px; text-align: center; border-radius: 46% 54% 52% 48% / 56% 48% 52% 44%; }
+.tcore { --r: 62px; position: absolute; translate: -50% -50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 18px 28px; text-align: center; border-radius: 46% 54% 52% 48% / 56% 48% 52% 44%; }
 /* The icon of the node is a badge on its rim, where the line of the way runs in: it takes no room of the name. */
 .tcore > .ic { position: absolute; left: 50%; top: -14px; translate: -50% 0; width: 28px; height: 28px; padding: 5px; border-radius: 50%; color: var(--c); border: 1.5px solid color-mix(in srgb, var(--c) 78%, transparent); }
 .tcore.flat { border-radius: var(--r-l); }
 .tcore.flat b { -webkit-line-clamp: 1; }
 .tcore.flat > span { -webkit-line-clamp: 1; }
 .tcore b { font: 600 16px/1.25 var(--sans); -webkit-line-clamp: 3; overflow-wrap: anywhere; }
-.tcore > span { font-size: 12px; line-height: 1.3; color: var(--text-2); -webkit-line-clamp: 2; }
+/* The text of the middle stays inside its shape (operator 2026-12-11): the column is the width of the shape, a long id
+   breaks anywhere and ends after two lines, the whole one is in the tip and the detail. */
+.tcore > span, .tcore b { max-width: 100%; min-width: 0; }
+.tcore > span { font-size: 12px; line-height: 1.3; color: var(--text-2); -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 /* A leaf has no box: an icon at the end of its line and a text. One on the left side has the icon last, at the line. */
 .leaf { position: absolute; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 4px; border-radius: var(--r-m); text-align: left; color: var(--text); transition: translate .15s, background .15s; }
 .leaf.r { flex-direction: row-reverse; padding: 0 4px 0 12px; }

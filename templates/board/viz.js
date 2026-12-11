@@ -222,7 +222,7 @@ function brainOrbs({ W, H: pageH, center, nodes }) {
  *              and more blurred, and the line from the nearest into the area is the way the page came;
  *              prev, next: { label, attrs, tip } the nodes beside the area under the same node; pos: '3 / 29' }
  */
-const TREE = { narrowW: 820, core: 196, hub: 58, twig: 34, leafMax: 420, navH: 64, up: [15, 10, 7] };
+const TREE = { narrowW: 820, core: 216, hub: 58, twig: 34, leafMax: 420, navH: 64, up: [15, 10, 7] };
 /** A node of the way through the tree: `side` has its name under it, a node of the path beside it. `d` is how far it is. */
 const ghostNode = (g, { x, y, r, d = 0, side = '', pos = '', i = 0, tight = false, cls = '' }) => `<button class="ghost${side ? ` side ${side}` : ''}${tight ? ' tight' : ''}${x === undefined ? ' inline' : ''}${cls}" style="${x === undefined ? '' : `left:${f1(x)}px;top:${f1(y)}px;`}--r:${r}px;--d:${d};--c:${g.color || 'var(--text-3)'};--i:${i}" ${g.attrs} data-tip="${g.tip || ''}"><i></i><span class="gl"><b>${esc(side === 'prev' ? `‹ ${g.label}` : side === 'next' ? `${g.label} ›` : g.label)}</b>${pos ? `<span>${esc(pos)}</span>` : ''}</span></button>`;
 /** Width of a leaf of the tree on a page `W` wide, and about how many letters one line of it holds. */
@@ -230,7 +230,7 @@ const leafWidth = (W) => (W < TREE.narrowW ? W - 26 - 30 - 8 : Math.min(TREE.lea
 const leafChars = (W, meta = 0) => Math.max(16, Math.floor((leafWidth(W) - 46 - meta) / 6.9));
 function brainTree({ W, H, center, branches, nav = null }) {
   const narrow = W < TREE.narrowW;
-  const GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 132;
+  const GROUP = 26, CW = narrow ? W - 8 : TREE.core, CH = narrow ? 76 : 144;
   // The branches go to the two sides in their order, each to the shorter side: the first one (the most urgent) is top right.
   const sides = narrow ? [branches, []] : [[], []];
   const high = [0, 0];
