@@ -1,16 +1,19 @@
 // Brain board, its machine file and its links: light (no server, no reader of brains), so the PreToolUse hook can make a
 // link to the board on each dialog without loading the page code (P-079).
-//   - the file `board.json` (mode 0600) keeps the port, the token, the pid of the running server and the public address
-//     (`url`: the board behind a tunnel, set by `board.mjs public <url>`); a write keeps the keys it does not name;
+//   - the file `board.json` (mode 0600) keeps the port, the token, the pid of the running server, the public address
+//     (`url`: the board behind a tunnel, set by `board.mjs public <url>`) and `lan` (`board.mjs lan on`: the board also
+//     answers on the addresses of the machine in its local network); a write keeps the keys it does not name;
 //   - a link names a file the page opens by its path (`#s=file:<path>[:<line>]`): the server opens it only when the path
 //     is the file of a record it lists (state.mjs refOf), so the link gives nothing the board does not show already.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { PLUGIN_ROOT, machineConfigDir, readJson, isInside } from '../util.mjs';
 import { dataPath } from '../layout.mjs';
 
 export const BOARD_PORT = 3791;
+export const BOARD_HOST = '127.0.0.1';
 
 export const boardFile = (env = process.env) => path.join(machineConfigDir(env), 'board.json');
 /** Port, token, pid and public address of the board of this user. The token stays over restarts, so a saved link works. */
@@ -21,7 +24,22 @@ export function boardConfig(env = process.env) {
     token: typeof have.token === 'string' && have.token.length >= 32 ? have.token : crypto.randomBytes(24).toString('hex'),
     pid: Number(have.pid) || null,
     url: publicUrl(have.url),
+    lan: have.lan === true,
   };
+}
+
+/**
+ * The address the server listens on: 127.0.0.1, or every address of the machine when the operator turned `lan` on
+ * (operator 2026-12-11: the board of one machine opened from a notebook in the same home network, no tunnel). The page
+ * goes over plain http then: the token travels in the clear in that network, so `lan` is a choice of the machine, off
+ * by default; the board of a machine reached from outside goes through a tunnel (`url`).
+ */
+export const boardHost = (cfg) => (cfg.lan ? '0.0.0.0' : BOARD_HOST);
+/** The links of the board in the local network: one an IPv4 address of the machine (none without `lan`). */
+export function lanLinks(cfg) {
+  if (!cfg.lan) return [];
+  const ips = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+  return [...new Set(ips)].map((ip) => `http://${ip}:${cfg.port}/?k=${cfg.token}`);
 }
 /** Writes the keys of `cfg` and keeps the others (the server writes its pid, `board.mjs public` the address). */
 export function writeBoardConfig(cfg, env = process.env) {

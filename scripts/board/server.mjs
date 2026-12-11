@@ -22,14 +22,13 @@ import { spawn } from 'node:child_process';
 import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
 import { sameMachine } from '../config.mjs';
 import { createBoard, brainRepos } from './state.mjs';
-import { BOARD_PORT, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
+import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
 
 // The machine file of the board and its links are in link.mjs (light, the hook reads it); the commands import them from here.
-export { BOARD_PORT, boardFile, boardConfig, writeBoardConfig };
+export { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig };
 
-export const BOARD_HOST = '127.0.0.1';
 /** The shortest time between two looks at the brains, the cycle of the T3 threads, the age after which the disk is scanned again. */
 const REFRESH_MIN_MS = 1000;
 const THREADS_MS = 180_000;

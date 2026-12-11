@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createBoardServer, writeBoardConfig, boardFile, boardConfig, tokenOk } from '../scripts/board/server.mjs';
-import { ruleLinks, boardLink } from '../scripts/board/link.mjs';
+import { ruleLinks, boardLink, boardHost } from '../scripts/board/link.mjs';
 
 const TOKEN = 'a'.repeat(48);
 const noThreads = { enabled: false, refresh: async () => false, version: () => '', all: () => ({}) };
@@ -89,6 +89,10 @@ test('a link to a cited rule opens only a file the board lists; the dialog gets 
   writeBoardConfig({ url }, env);
   writeBoardConfig({ port: 1, token: TOKEN, pid: 2 }, env);
   assert.equal(boardConfig(env).url, url);
+  // The local network is the operator's choice of a machine (plain http there): off until `board.mjs lan on`.
+  assert.equal(boardHost(boardConfig(env)), '127.0.0.1');
+  writeBoardConfig({ lan: true }, env);
+  assert.equal(boardHost(boardConfig(env)), '0.0.0.0');
   fs.rmSync(root, { recursive: true, force: true });
 });
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Brain board: one live page over every brain of this machine (what waits for the operator, the open topics, the
-// notes, the knowledge, the disk). Read only. The page is served on 127.0.0.1 and every link carries the token.
+// notes, the knowledge, the disk). Read only. The page is served on 127.0.0.1 (with `lan on` also in the local network)
+// and every link carries the token.
 //   board.mjs start [--port <n>] [--root <dir>]     start the server in the background (or find the running one), print the link
 //   board.mjs serve [--port <n>] [--root <dir>] [--follow-release]   run the server in this process; --follow-release
 //                                                   (under a service manager that restarts it) ends it when the plugin
@@ -9,6 +10,8 @@
 //   board.mjs stop                                  stop the server
 //   board.mjs snapshot --out <page.html> [--root <dir>]   the page with the state inside, no server
 //   board.mjs public [<https://…>|--clear]          the public address of the board (a tunnel): print, set or clear it
+//   board.mjs lan [on|off]                          the board also in the local network of the machine (plain http, the
+//                                                   token in the clear there; off by default): print, turn on or off
 //   board.mjs link <file>[:<line>]                  the address of a rule file on the board (P-061: a cited rule opens
 //                                                   with one click, also from a dialog)
 import fs from 'node:fs';
@@ -17,12 +20,13 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, fail, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
-import { boardLink, publicUrl } from '../scripts/board/link.mjs';
+import { boardLink, publicUrl, boardHost, lanLinks } from '../scripts/board/link.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
 const root = typeof args.root === 'string' ? args.root : null;
-const link = (cfg) => `http://${BOARD_HOST}:${cfg.port}/?k=${cfg.token}`;
+/** The link of this machine, then the links in the local network (`lan`), one a line. */
+const link = (cfg) => [`http://${BOARD_HOST}:${cfg.port}/?k=${cfg.token}`, ...lanLinks(cfg)].join('\n');
 /** How often a board under --follow-release looks at the version of the plugin (one small file). */
 const FOLLOW_MS = 60_000;
 const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -35,8 +39,8 @@ try {
   const cfg = boardConfig();
   if (typeof args.port === 'string' && Number(args.port) > 0) cfg.port = Number(args.port);
   if (cmd === 'serve') {
-    const server = createBoardServer({ root, token: cfg.token, port: cfg.port });
-    try { await server.listen(); } catch (err) { fail(`board: port ${cfg.port} of ${BOARD_HOST} is not free (${err.code || err.message}); the board may already run (board.mjs url), or give --port <n>`); }
+    const server = createBoardServer({ root, token: cfg.token, port: cfg.port, host: boardHost(cfg) });
+    try { await server.listen(); } catch (err) { fail(`board: port ${cfg.port} of ${boardHost(cfg)} is not free (${err.code || err.message}); the board may already run (board.mjs url), or give --port <n>`); }
     writeBoardConfig({ port: cfg.port, token: cfg.token, pid: process.pid });
     process.stdout.write(`${link(cfg)}\n`);
     const stop = () => server.close().then(() => process.exit(0));
@@ -79,13 +83,26 @@ try {
       writeBoardConfig({ url });
     }
     process.stdout.write(`${boardConfig().url || 'board: no public address (board.mjs public https://<host>)'}\n`);
+  } else if (cmd === 'lan') {
+    // The address of the server changes only with a new server: a running one stops, a service manager starts it again,
+    // else `board.mjs start` does.
+    const want = args._[1];
+    if (want !== undefined && want !== 'on' && want !== 'off') fail('usage: board.mjs lan [on|off]');
+    if (want !== undefined && (want === 'on') !== cfg.lan) {
+      writeBoardConfig({ lan: want === 'on' ? true : null });
+      const running = (await answers(cfg)) && alive(cfg.pid);
+      if (running) process.kill(cfg.pid, 'SIGTERM');
+      process.stdout.write(`board: local network ${want}${running ? '; the running board was stopped, start it again: board.mjs start (a service starts it by itself)' : ''}\n`);
+    }
+    const now = boardConfig();
+    process.stdout.write(now.lan ? `board: answers in the local network:\n${lanLinks(now).join('\n') || '(no IPv4 address of the machine)'}\n` : 'board: only this machine (127.0.0.1); board.mjs lan on opens it to the local network\n');
   } else if (cmd === 'link') {
     const m = /^(.*?)(?::(\d+))?$/.exec(String(args._[1] || ''));
     if (!m[1]) fail('usage: board.mjs link <file>[:<line>]');
     const link = boardLink(path.resolve(m[1]), { line: Number(m[2]) || 0 });
     if (!link) fail('board: no public address of the board (board.mjs public https://<host>); in the text of a reply link the file by its absolute path');
     process.stdout.write(`${link}\n`);
-  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|link (board.mjs --help); state file ${boardFile()}`);
+  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|lan|link (board.mjs --help); state file ${boardFile()}`);
 } catch (err) {
   fail(`board: ${err.message}`);
 }
