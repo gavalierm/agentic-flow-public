@@ -238,10 +238,9 @@ export function nextRepoDecisionId(domain, repo) {
   const repoDir = path.join(domain.root, repo);
   const decisionsRel = dataRel(repoDir, 'projectKnowledge', dataRel(dataPath(repoDir, 'projectKnowledge'), 'decisions'));
   let max = historyDecisionMax(repoDir, decisionsRel);
-  // The own clone of save (spec 4.1) holds the latest decisions of origin, written by every thread of the machine.
-  const clone = ownCloneDir(repoDir);
-  const cloned = fs.existsSync(path.join(clone, '.git')) ? [{ dir: dataPath(clone, 'projectKnowledge') }] : [];
-  if (cloned.length) max = Math.max(max, historyDecisionMax(clone, decisionsRel));
+  const knowledge = cloneKnowledgeDir(repoDir);
+  const cloned = knowledge ? [{ dir: knowledge }] : [];
+  if (cloned.length) max = Math.max(max, historyDecisionMax(ownCloneDir(repoDir), decisionsRel));
   for (const { dir } of [...knowledgeDirs(domain, repo), ...cloned]) {
     let files = [];
     try { files = fs.readdirSync(dataPath(dir, 'decisions')); } catch { continue; }
@@ -254,6 +253,24 @@ export function nextRepoDecisionId(domain, repo) {
     }
   }
   return `D-${String(max + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Knowledge folder of the own clone of save (spec 4.1), or null without the clone. The clone holds the latest decisions
+ * of origin, written by every thread of the machine, also while a checkout with changes of its own keeps the old files
+ * (fastForwardCheckout; report-b9e390b7, 2026-12-12).
+ */
+export function cloneKnowledgeDir(repoDir) {
+  const clone = ownCloneDir(repoDir);
+  return fs.existsSync(path.join(clone, '.git')) ? dataPath(clone, 'projectKnowledge') : null;
+}
+
+/** IDs of the decisions in the own clone of a repo (D-NNNN, from the file names), [] without the clone. */
+export function cloneDecisionIds(repoDir) {
+  const knowledge = cloneKnowledgeDir(repoDir);
+  let files = [];
+  try { files = knowledge ? fs.readdirSync(dataPath(knowledge, 'decisions')) : []; } catch { return []; }
+  return files.map((f) => /^d-(\d+)/i.exec(f)).filter(Boolean).map((m) => `D-${m[1].padStart(4, '0')}`);
 }
 
 /**

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DOMAIN_MARKER, WORKFLOW_CONFIG, LOCAL_CONFIG, PERSONA_BRAIN, BRAIN_COMMIT_TAG, brainExists } from './config.mjs';
 import { git, listFiles, readJson, realPathLoose, toPosix } from './util.mjs';
-import { domainRepos, knowledgeDirs } from './repo-knowledge.mjs';
+import { domainRepos, knowledgeDirs, cloneDecisionIds } from './repo-knowledge.mjs';
 import { dataPath, layoutOf } from './layout.mjs';
 import { listTopicRecords } from './topic-files.mjs';
 import { readMemory, readDecisions, readRules, readSkills, repoRecords } from './records.mjs';
@@ -163,7 +163,11 @@ export const sameStore = (a, b) => !!a && !!b && same(a.dir, b.dir);
 
 /** Decision IDs a store has (its main checkout and topic worktrees for a repo). */
 export function decisionIds(store, base = store.dir) {
-  return new Set(storeRecords(store, base).filter((r) => r.kind === 'decision').map((r) => String(r.id || r.key).toUpperCase()));
+  const ids = new Set(storeRecords(store, base).filter((r) => r.kind === 'decision').map((r) => String(r.id || r.key).toUpperCase()));
+  // A decision save just wrote through the own clone is not in a checkout with changes of its own: the handover that
+  // named it was refused (report-b9e390b7, 2026-12-12).
+  if (store.kind === 'repo') for (const id of cloneDecisionIds(store.dir)) ids.add(id);
+  return ids;
 }
 
 // The commits of save.mjs that delete a decision, in a brain and in a repo: "[brain-script] remove decision D-NNNN:
