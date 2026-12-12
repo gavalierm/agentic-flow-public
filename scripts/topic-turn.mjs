@@ -100,7 +100,7 @@ export function itemsLine(brainDir, topics) {
 }
 
 /** The items of the reply, the same in the line of every turn and in the line `save handover` prints. */
-export const ITEMS_FORM = (line) => `an item for the operator you add in this turn goes in full, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK}; the items of the handover are not repeated, the line "${line}" before the state line names them (the counts at the end of the turn)`;
+export const ITEMS_FORM = (line) => `an item for the operator you add in this turn goes in full, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK}; a reply that ends "**Stav:** otázka" also writes the item it waits on, word for word from the handover (the operator answers what the reply shows, not the link); the other items of the handover are not repeated, the line "${line}" before the state line names them (the counts at the end of the turn)`;
 
 /**
  * The end of the reply the facts give now, one line `save handover` prints (operator 2026-12-06: Stop refuses a reply whose

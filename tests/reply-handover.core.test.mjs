@@ -44,7 +44,8 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     // A reply without the blocks, or with an item saved already, removes and doubles nothing: v2.0.135 emptied the
     // questions the operator never saw when the reply had the state line alone.
     prompt(fx, 'pokračuj');
-    assert.equal(stop('Stav je taký.\n\n**Stav:** otázka').decision, undefined);
+    // report-445ba694 (2026-12-12): a reply that ends otázka shows the item it waits on; the refusal removes nothing either.
+    assert.match(stop('Stav je taký.\n\n**Stav:** otázka').reason, /without the item it waits on/);
     assert.equal(stop('Tu.\n\n**Otázky na operátora:**\n1. Mám to nasadiť?\n\n**Stav:** otázka').decision, undefined);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
   } finally { fx.cleanup(); }

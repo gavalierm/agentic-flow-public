@@ -34,7 +34,7 @@ import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OW
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
-import { parseReply, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE } from '../scripts/protocol.mjs';
+import { parseReply, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE, QUESTIONS_MARK, TASKS_MARK } from '../scripts/protocol.mjs';
 import { handoverQuestions, handoverTasks } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
@@ -82,6 +82,9 @@ const factsText = (facts, alarms) => [
 ].join('; ');
 export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts (next: / questions: / tasks: in the handover block of the reply, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
 export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again.`;
+// report-445ba694 (2026-12-12): a reply ended "otázka" with only the line that names the items; the operator does not open
+// the link and asked which question it was.
+export const ASKED_ITEM_REASON = `the reply ends "**Stav:** otázka" without the item it waits on: the line with the link only names the items, and the operator answers what the reply shows. Write the open question or task the topic waits on, word for word from the handover, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK} above the state line (P-061)`;
 export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
 
 export const HANDOVER_BLOCK_REASON = (lines) => `the handover of the reply was not written: ${lines.join('; ')}. Write the block again, corrected, in the end of the reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys are the options of save.mjs handover, the topic may be left out while the thread holds one) (P-011)`;
@@ -150,13 +153,15 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
-  // Operator 2026-12-11: the items of the reply are not checked. The items live in the handover and the reply names them
+  // Operator 2026-12-11: the items of the reply are not counted. The items live in the handover and the reply names them
   // by a line with a link (topic-turn.mjs itemsLine); an item the reply adds is saved (replyHandovers). The checks of the
   // items were the most frequent block: the fold 139 of 241 Stop blocks of 8 days (12.8 % of replies blocked on the items),
   // the count of the full blocks before it 4.9 to 8.8 % of replies; each block is one more round with the context read again.
+  // Only a reply that ends otázka must show one item (ASKED_ITEM_REASON below).
   // Before the state: the schedule the agent sets now changes the facts to čakám.
   if (promise) return PROMISE_REASON(promise);
   if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
+  if (reply.state === QUESTION && !protocolOnly && !(reply.operator || []).length) return ASKED_ITEM_REASON;
   const asks = facts.some((f) => f.facts.questions > 0 && !isDiscussionMode(f.topic));
   // A turn that goes on with a next step needs no dialog: it would hold the continuation (the question stays in the reply).
   const goesOn = facts.some((f) => (f.facts.next || []).length > 0);

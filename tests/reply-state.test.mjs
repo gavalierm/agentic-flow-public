@@ -206,6 +206,8 @@ test('Stop 10.3 item 2: the state against the facts; an open question is otázka
     assert.match(stopRaw(fx, end('hotovo')).reason, /declares "\*\*Stav:\*\* hotovo" but the facts give "otázka" \(topic alpha: 1 next step\(s\), 1 open question\(s\)/);
     // Operator 2026-11-17: the open question is the state; the step still continues (the continuation does not hang on it).
     assert.match(stopRaw(fx, end('čakám (na pokračovanie)')).reason, /the facts give "otázka"/, 'an open question is not hidden by the step');
+    // report-445ba694 (2026-12-12): otázka with only the line that names the items left the operator without the question.
+    assert.match(stopRaw(fx, 'Hotová časť.\n\nOtázky: 1, Úlohy: 0\n\n**Handover:**\n1. alpha → dopísať testy\n\n**Stav:** otázka').reason, /without the item it waits on/);
     const before = Date.now();
     assert.equal(stopRaw(fx, end('otázka')).decision, undefined);
     const close = readState(fx.brain, 'a1').last_close;
