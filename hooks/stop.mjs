@@ -22,7 +22,8 @@
 // Before the checks the hook writes the handover the reply carries (operator 2026-12-06: one model call ends a turn): the
 // hidden block `<!-- handover … -->` (scripts/protocol.mjs) and, for the one held topic, the items of the blocks **Otázky na
 // operátora:** / **Úlohy pre operátora:** the handover lacks (replyHandovers adds, it never removes), with the code of save.mjs
-// handover (scripts/handover-write.mjs). The checks below then see the new handover.
+// handover (scripts/handover-write.mjs). The checks below then see the new handover. The block never stops the turn: what
+// the hook could not write goes to the next turn as a signal and the checks are left out (operator 2026-12-13).
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
@@ -36,7 +37,7 @@ import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { parseReply, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE, QUESTIONS_MARK, TASKS_MARK } from '../scripts/protocol.mjs';
-import { handoverQuestions, handoverTasks } from '../scripts/brain-checks.mjs';
+import { handoverQuestions, handoverTasks, handoverNextStep, isWaitStep } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
@@ -88,12 +89,15 @@ export const PROMISE_REASON = (sentence) => `the reply promises a later step ("$
 export const ASKED_ITEM_REASON = `the reply ends "**Stav:** otázka" without the item it waits on: the line with the link only names the items, and the operator answers what the reply shows. Write the open question or task the topic waits on, word for word from the handover, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK} above the state line (P-061)`;
 export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
 
-export const HANDOVER_BLOCK_REASON = (lines) => `the handover of the reply was not written: ${lines.join('; ')}. Write the block again, corrected, in the end of the reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys are the options of save.mjs handover, the topic may be left out while the thread holds one) (P-011)`;
+// The hook never re-runs the agent for its handover block (operator 2026-12-13: "hook je len poistka, nechceme by hook
+// zastavoval a robil re-fire agenta pre jeho zly zapis"): what it could not write is shown at the start of the next turn.
+export const HANDOVER_NOTE = (lines) => `the handover block of the last reply was not written in full: ${lines.join('; ').slice(0, 400)}. Write the part that is missing in the block of this reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys task, done, done-replace, next, files, questions, tasks; "next:" without text is no step) (P-011)`;
 
 /**
- * What the final reply writes into the handovers (Map topic -> fields of save.mjs handover), or { error: [lines] }: its
- * hidden blocks, and for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** the handover
- * lacks, after its own (the blocks add to these sections, spec 10.3 item 1; an item they leave out stays).
+ * What the final reply writes into the handovers (Map topic -> fields of save.mjs handover) and `error`, the lines of the
+ * blocks it could not place (no topic, a topic not held, a line left out; undefined without one): its hidden blocks, and
+ * for the one held topic the items of **Otázky na operátora:** / **Úlohy pre operátora:** the handover lacks, after its own
+ * (the blocks add to these sections, spec 10.3 item 1; an item they leave out stays).
  */
 export function replyHandovers(reply, held) {
   const writes = new Map();
@@ -101,7 +105,8 @@ export function replyHandovers(reply, held) {
   const work = held.filter((t) => !isMainTopic(t));
   const names = held.map((t) => t.id).join(', ');
   for (const b of reply.handoverBlocks || []) {
-    if (b.errors.length) { errors.push(...b.errors.map((e) => `${b.topic ? `${b.topic}: ` : ''}${e}`)); continue; }
+    errors.push(...b.notes.map((e) => `${b.topic ? `${b.topic}: ` : ''}${e}`));
+    if (!Object.keys(b.fields).length) continue;
     // A thread with several topics: a block without a name belongs to the topic the first line of the reply names
     // (`<projekt> / <téma>`); the refusal cost one more turn (report-f9d14bac, 2026-12-07).
     const id = b.topic || (held.length === 1 ? held[0].id : work.length === 1 ? work[0].id : held.find((t) => t.id === reply.headTopic)?.id || null);
@@ -111,7 +116,6 @@ export function replyHandovers(reply, held) {
     if ('done-replace' in f) { f.done = f['done-replace']; f.replaceDone = true; delete f['done-replace']; }
     writes.set(id, { ...(writes.get(id) || {}), ...f });
   }
-  if (errors.length) return { error: errors };
   if (held.length === 1 && reply.state) {
     const t = held[0];
     const f = { ...(writes.get(t.id) || {}) };
@@ -126,7 +130,7 @@ export function replyHandovers(reply, held) {
     }
     if (Object.keys(f).length) writes.set(t.id, f);
   }
-  return { writes };
+  return { writes, error: errors.length ? errors : undefined };
 }
 
 // flow-public#85: a reply wrote a <task-notification> block (completed, exit 0) for a job still running and went on as if it
@@ -195,6 +199,7 @@ export async function run(input) {
   };
   if (!ctx.brainDir) { await close(); return {}; }
   const signals = [];
+  const lastSignals = [];
   // One brain write per turn for the buffered logs (P-030); `ops` (the topic state) go into the same commit and are pushed.
   const flush = (ops = [], message = null, { retry = false } = {}) => {
     try {
@@ -219,8 +224,8 @@ export async function run(input) {
   };
   // Signals are queued for the next prompt (P-023 c).
   const queue = () => {
-    if (!ctx.thread || !signals.length) return;
-    updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, pending_signals: [...(state.pending_signals || []), ...signals].slice(-(ctx.policy.limits?.hook_signal_lines ?? 2)) }));
+    if (!ctx.thread || !(signals.length + lastSignals.length)) return;
+    updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, pending_signals: [...(state.pending_signals || []), ...signals, ...lastSignals].slice(-(ctx.policy.limits?.hook_signal_lines ?? 2)) }));
   };
   if (!ctx.thread) { flush(); return {}; }
 
@@ -247,11 +252,10 @@ export async function run(input) {
   const now = Date.now();
   // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
   const carried = typeof msg === 'string' ? replyHandovers(reply, held) : { writes: new Map() };
-  const writeErrors = carried.error || await writeReplyHandovers(ctx, carried.writes, signals);
-  if (writeErrors.length) {
-    if (!input.stop_hook_active) { flush(); queue(); return { decision: 'block', reason: `${HANDOVER_BLOCK_REASON(writeErrors)}\n${finalRule(HANDOVER_BLOCK_REASON)}` }; }
-    signals.push(`handover of the reply not written: ${writeErrors.join('; ').slice(0, 300)}`);
-  }
+  const writeErrors = [...(carried.error || []), ...await writeReplyHandovers(ctx, carried.writes, signals)];
+  // Queued last, so the signal lines of the turn never push it out (hook_signal_lines). The reply is not checked against
+  // the facts then: they lack what the block did not write, so a check would re-run the agent for the same write.
+  if (writeErrors.length) lastSignals.push(HANDOVER_NOTE(writeErrors));
   if (carried.writes?.size) { held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);
   // Topic main counts with its items for the operator (bob 2026-11-29: a main thread whose handover of main held 3 questions
@@ -266,7 +270,7 @@ export async function run(input) {
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
   const qKey = questionsKey(facts);
   const seen = !!qKey && before.questions_seen === qKey;
-  const violation = typeof msg === 'string' && !input.stop_hook_active ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  const violation = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
@@ -338,15 +342,17 @@ export async function run(input) {
   const timer = threadTimers(st)[0] || null;
   if (timer) return (await close({ next: timer.then, resumeAt: resumeAtFor(timer) }), {});
   const running = work.filter((t) => !lost.has(t.id));
-  const snooze = !running.some((t) => t.state !== 'paused' && t.next) && running.find((t) => t.state === 'paused' && t.paused_until && Date.parse(t.paused_until) > Date.now());
+  // A wait in Ďalší krok counts for the state, never for the continuation (P-011, isWaitStep).
+  const steps = (t) => (handoverNextStep(t.handover) || []).filter((s) => !isWaitStep(s));
+  const snooze = !running.some((t) => t.state !== 'paused' && steps(t).length) && running.find((t) => t.state === 'paused' && t.paused_until && Date.parse(t.paused_until) > Date.now());
   if (snooze) return (await close({ next: `pause of topic ${snooze.id} ended: run topic.mjs resume ${snooze.id}, then continue from handover`, resumeAt: snooze.paused_until }), {});
   // A background task or a schedule rings the thread itself; the step runs after it (10.2 point 1).
   if (validWaker(st)) return (await close(), {});
   // P-026: the next step travels with the closed turn and wake rings "continue from handover"; resume_at makes it ring also
   // with the same step (plan O2), the cap of continue_max is counted at the wake; a stuck topic has no continuation.
   // A snapshot in this turn (skill snapshot): the operator clears the context next; a continuation would go on in the old one.
-  const cont = snapshotThisTurn(st) ? null : running.find((t) => t.state !== 'paused' && t.next && !stuckNow(ctx, t, st));
-  await close(cont ? { next: cont.next, resumeAt: new Date(Date.now() + CONTINUE_RESUME_MS).toISOString() } : {});
+  const cont = snapshotThisTurn(st) ? null : running.find((t) => t.state !== 'paused' && steps(t).length && !stuckNow(ctx, t, st));
+  await close(cont ? { next: steps(cont).join('; '), resumeAt: new Date(Date.now() + CONTINUE_RESUME_MS).toISOString() } : {});
   return {};
 }
 
@@ -359,7 +365,8 @@ export async function writeReplyHandovers(ctx, writes, signals = []) {
   // Serial: each write commits and pushes the brain (one git index).
   for (const [topic, fields] of writes) {
     try {
-      const w = writeHandover(ctx, topic, { fields });
+      const w = writeHandover(ctx, topic, { fields, lenient: true });
+      errors.push(...(w.notes || []).map((n) => `${topic}: ${n}`));
       if (w.error) errors.push(`${topic}: ${w.error.split('\n').join('; ')}`);
       else if (w.merged?.added) signals.push(`handover ${topic}: ${w.merged.added} item(s) added to Hotové`);
     } catch (err) { errors.push(`${topic}: ${err.message.split('\n')[0]}`); }

@@ -1,7 +1,7 @@
 // keep: core
 // The handover rides in the final reply (operator 2026-12-06: one model call ends a turn, not save handover and then the
 // reply). The risk it guards: the Stop hook writes the handover, so a block it misreads loses or overwrites the topic's
-// state; a bad block must be refused with nothing written, and the reply's items must not wipe items the operator saw.
+// state; a line it cannot place is left out with nothing guessed, and the reply's items must not wipe items the operator saw.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
@@ -9,8 +9,9 @@ import { topicRel } from '../scripts/topic.mjs';
 import { handoverQuestions, handoverNextStep, renderHandover } from '../scripts/brain-checks.mjs';
 import { parseReply } from '../scripts/protocol.mjs';
 import { replyHandovers } from '../hooks/stop.mjs';
+import { readThreadState } from '../scripts/config.mjs';
 
-test('the Stop hook writes the hidden handover block and the reply items, refuses a bad block with nothing written', () => {
+test('the Stop hook writes the hidden handover block and the reply items, leaves out a line it cannot place', () => {
   const fx = setup();
   try {
     const stop = (msg, active = false) => fx.hook('stop.mjs', { stop_hook_active: active, last_assistant_message: msg, raw: true }).json;
@@ -23,16 +24,12 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     assert.match(handover(), /- porty\n- zmena X/);
     assert.equal((handoverNextStep(handover()) || []).length, 0);
 
-    // A bad key: refused, nothing written (the next step stays empty, Hotové unchanged).
+    // A bad key: left out, nothing written (the next step stays empty, Hotové unchanged), the turn is not stopped
+    // (operator 2026-12-13: the hook is only a safety net); the next turn shows what was not written.
     const before = handover();
-    const bad = stop('Ďalej.\n\n<!-- handover alpha\nnxt: krok 2\n-->\n**Stav:** čakám (na pokračovanie)');
-    assert.match(bad.reason, /handover of the reply was not written: alpha: unknown key "nxt"/);
+    assert.equal(stop('Ďalej.\n\n<!-- handover alpha\nnxt: krok 2\n-->\n**Stav:** čakám (na pokračovanie)').decision, undefined);
     assert.equal(handover(), before);
-
-    // A wait is no step (operator 2026-12-13): the continuation would wake the thread with nothing to do.
-    const wait = stop('Ďalej.\n\n<!-- handover alpha\nnext: (čaká na komentár operátora k živej stránke)\n-->\n**Stav:** čakám (na komentár)');
-    assert.match(wait.reason, /is a wait, no step/);
-    assert.equal(handover(), before);
+    assert.match(prompt(fx, 'pokračuj'), /not written in full: alpha: unknown key "nxt"/);
 
     // A question in the reply that the handover lacks is written to it (no COUNT refusal); the state check sees it.
     prompt(fx, 'pokračuj');
@@ -73,4 +70,39 @@ test('a placeholder is no next step: no continuation wakes a thread that has not
     assert.deepEqual(handoverNextStep(renderHandover({ task: 't', next })), [], next);
   for (const next of ['Žiadne zmeny v X, iba overiť Y', 'nasadiť (žiadny refaktor)'])
     assert.equal(handoverNextStep(renderHandover({ task: 't', next })).length, 1, next);
+});
+
+// Operator 2026-12-13: "hook je len poistka, nechceme by hook zastavoval a robil re-fire agenta pre jeho zly zapis" (22 blocks
+// of 8 days re-ran an agent for its block). The risks: a block read wrong loses the rest of the handover, a wait wakes the
+// thread with nothing to do, a filter that drops a real step stalls the work.
+test('a block written wrong never stops the turn: section names are keys, a step of mode discussion is left out, a wait never continues', () => {
+  const fx = setup();
+  try {
+    const stop = (msg) => fx.hook('stop.mjs', { last_assistant_message: msg, raw: true }).json;
+    const handover = () => fx.read(topicRel(fx.brain, 'alpha', 'handover'));
+    const lastNext = () => readThreadState(fx.brain, fx.thread).last_close?.next ?? null;
+    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'code']).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'Sieť', '--done', 'porty', '--next', 'krok 1']).status, 0);
+    // The section names and the topic in brackets (skill save showed `[<topic>]`).
+    prompt(fx, 'pokračuj');
+    assert.equal(stop('Hotovo.\n\n<!-- handover\n[alpha]\nHotové: zmena X\nĎalší krok:\n-->\n**Stav:** hotovo').decision, undefined);
+    assert.match(handover(), /- porty\n- zmena X/);
+    assert.deepEqual(handoverNextStep(handover()), []);
+    // Mode discussion: the step is left out, the rest is written.
+    assert.equal(fx.run('topic.mjs', ['mode', 'alpha', 'discussion']).status, 0);
+    prompt(fx, 'pokračuj');
+    assert.equal(stop('Bod A.\n\n<!-- handover alpha\ndone: bod A\nnext: nájsť regulátor\n-->\n**Stav:** čakám (na pokračovanie)').decision, undefined);
+    assert.match(handover(), /- bod A/);
+    assert.deepEqual(handoverNextStep(handover()), []);
+    assert.match(prompt(fx, 'pokračuj'), /next "nájsť regulátor" left out: topic alpha is in mode discussion/);
+    assert.equal(fx.run('topic.mjs', ['mode', 'alpha', 'off']).status, 0);
+    // A wait is written and counts for the state; the continuation skips it. An action continues.
+    prompt(fx, 'pokračuj');
+    assert.equal(stop('Ďalej.\n\n<!-- handover alpha\nnext: (čaká na komentár operátora k živej stránke)\n-->\n**Stav:** čakám (na komentár)').decision, undefined);
+    assert.equal(handoverNextStep(handover()).length, 1);
+    assert.equal(lastNext(), null);
+    prompt(fx, 'pokračuj');
+    assert.equal(stop('Ďalej.\n\n<!-- handover alpha\nnext: nasadiť po builde\n-->\n**Stav:** čakám (na pokračovanie)').decision, undefined);
+    assert.equal(lastNext(), 'nasadiť po builde');
+  } finally { fx.cleanup(); }
 });

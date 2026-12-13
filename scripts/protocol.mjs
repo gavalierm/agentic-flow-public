@@ -85,17 +85,29 @@ function handoverSection(before) {
 
 // The handover of a turn rides in the final reply as an HTML comment (operator 2026-12-06: one model call ends the turn,
 // not `save.mjs handover` and then the reply; T3 does not show the comment). The Stop hook writes it with the code of
-// `save.mjs handover` (scripts/handover-write.mjs) before it checks the reply against the facts:
-//   <!-- handover [<topic>]
+// `save.mjs handover` (scripts/handover-write.mjs) before it checks the reply against the facts. The exact form (P-011):
+//   <!-- handover <topic>
 //   done: <a>; <b>
-//   next: <step>        (an empty value empties the section, "next:" alone = no next step)
+//   next: <action>      ("next:" without text: no next step; a key left out keeps its section)
 //   -->
-// Keys are the options of save.mjs handover. The topic may be left out while the thread holds one topic, or when the first line of the reply names it (`<projekt> / <téma>`).
+// The hook is only a safety net (operator 2026-12-13: "hook je len poistka, nechceme by hook zastavoval a robil re-fire
+// agenta pre jeho zly zapis"; 22 blocks of 8 days re-ran the agent for its block): a section name is read as its key
+// ("Hotové:" 4 times), a topic in brackets as the topic (the `[<topic>]` of skill save), a line without a key after a key
+// as the next line of its value, a key given twice as one list; a line it cannot place is left out with a note the next
+// turn shows. It never refuses the block.
 export const HANDOVER_BLOCK_KEYS = ['task', 'done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
-export const HANDOVER_BLOCK_EXAMPLE = '<!-- handover <topic>\ndone: <a>; <b>\nnext: <step>\n-->';
+export const HANDOVER_BLOCK_EXAMPLE = '<!-- handover <topic>\ndone: <a>; <b>\nnext: <action>\n-->';
 const HANDOVER_BLOCK = /<!--[ \t]*handover\b([\s\S]*?)-->/gi;
-const BLOCK_FIELD = /^([a-z][a-z-]*)[ \t]*:[ \t]*(.*)$/i;
-/** The handover blocks of a reply outside code (fences and inline): [{ topic, fields, errors, start, end }]. */
+const BLOCK_FIELD = /^(\p{L}[\p{L} _-]*?)[ \t]*:[ \t]*(.*)$/u;
+const BLOCK_TOPIC = /^[ \t]*[[<(]?([A-Za-z0-9][\w.-]*)[\]>)]?(?=[ \t]|$)[ \t]*(.*)$/;
+const bare = (k) => k.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
+const KEY_OF = new Map([
+  ...HANDOVER_BLOCK_KEYS.map((k) => [k, k]),
+  ['zadanie', 'task'], ['hotove', 'done'], ['dalsi krok', 'next'], ['subory', 'files'],
+  ['otvorene otazky', 'questions'], ['otazky', 'questions'], ['otazky na operatora', 'questions'],
+  ['ulohy pre operatora', 'tasks'], ['ulohy', 'tasks'], ['done replace', 'done-replace'],
+]);
+/** The handover blocks of a reply outside code (fences and inline): [{ topic, fields, notes, start, end }]. */
 export function handoverBlocks(text) {
   if (typeof text !== 'string' || !text.includes('<!--')) return [];
   // Fences masked with spaces of the same length, so the indexes stay those of the text.
@@ -103,24 +115,29 @@ export function handoverBlocks(text) {
   const out = [];
   for (const m of masked.matchAll(HANDOVER_BLOCK)) {
     const lines = m[1].split('\n');
-    const head = /^[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t]|$)[ \t]*(.*)$/.exec(lines[0]);
-    const topic = head && !BLOCK_FIELD.test(lines[0].trim()) ? head[1] : null;
-    if (topic) lines[0] = head[2];
     const fields = {};
-    const errors = [];
+    const notes = [];
+    // The topic: the first word after "handover" (fields may follow it on that line), or a line of one word before the first key.
+    const keyOf = (line) => { const f = BLOCK_FIELD.exec(line); return f ? KEY_OF.get(bare(f[1])) : null; };
+    const first = keyOf(lines[0].trim()) ? null : BLOCK_TOPIC.exec(lines[0]);
+    let topic = first ? first[1] : null;
+    if (first) lines[0] = first[2];
+    let last = null;
     for (const raw of lines) {
       const line = raw.trim();
       if (!line) continue;
       const f = BLOCK_FIELD.exec(line);
-      const key = f?.[1].toLowerCase();
-      if (!f) errors.push(`line "${line.slice(0, 80)}" is no "<key>: <value>"`);
-      else if (!HANDOVER_BLOCK_KEYS.includes(key)) errors.push(`unknown key "${f[1]}" (keys: ${HANDOVER_BLOCK_KEYS.join(', ')})`);
-      else if (key in fields) errors.push(`key "${key}" given twice`);
-      else fields[key] = f[2].trim();
+      const key = keyOf(line);
+      const alone = !f && !last && !topic ? BLOCK_TOPIC.exec(line) : null;
+      if (alone && !alone[2]) topic = alone[1];
+      else if (key) { fields[key] = fields[key] ? `${fields[key]}\n${f[2].trim()}` : f[2].trim(); last = key; }
+      else if (!f && last) fields[last] = fields[last] ? `${fields[last]}\n${line}` : line;
+      else notes.push(f ? `unknown key "${f[1]}" (keys: ${HANDOVER_BLOCK_KEYS.join(', ')}), its line left out` : `line "${line.slice(0, 80)}" is no "<key>: <value>", left out`);
     }
-    if ('done' in fields && 'done-replace' in fields) errors.push('done adds to Hotové, done-replace rewrites it: give one of them');
-    if (!errors.length && !Object.keys(fields).length) errors.push('no key (done, next, ...)');
-    out.push({ topic, fields, errors, start: m.index, end: m.index + m[0].length });
+    // done adds to Hotové and done-replace rewrites it: both given, the rewrite takes the items of both.
+    if ('done' in fields && 'done-replace' in fields) { fields['done-replace'] = [fields['done-replace'], fields.done].filter(Boolean).join('\n'); delete fields.done; }
+    if (!Object.keys(fields).length && !notes.length) notes.push('no key (done, next, ...)');
+    out.push({ topic, fields, notes, start: m.index, end: m.index + m[0].length });
   }
   return out;
 }

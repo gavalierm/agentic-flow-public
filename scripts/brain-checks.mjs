@@ -42,6 +42,14 @@ export function freeHandover() {
  */
 const NO_ITEM_RE = /^[\s([{„"'“]*(?:(?:-+|—|–)?\s*[)\]}“"'.!…]*\s*$|(?:(?:žiadn|ziadn|prázdn|prazdn)\p{L}*(?:\s+(?:ďalší\s+|dalsi\s+)?krok)?|nič|nic|none|n\/a|nothing|empty)\s*(?:[)\]}“"'.!…]*\s*$|[)\]}“"']*\s*[–—:;,(]|[)\]}“"']*\s+-\s))/iu;
 export const isNoItem = (s) => NO_ITEM_RE.test(String(s ?? ''));
+/**
+ * A wait is no step (P-011): "(čaká na komentár operátora k živej stránke)" as Ďalší krok (a project brain 2026-12-13 17:12)
+ * made the continuation wake the thread, and it answered "Ďalší krok nemám". The item stays in the handover and counts for
+ * the state (čakám); only the continuation skips it (hooks/stop.mjs), so the hook neither refuses nor re-runs the agent
+ * (operator 2026-12-13: "hook je len poistka, nechceme by hook zastavoval a robil re-fire agenta pre jeho zly zapis").
+ */
+const WAIT_STEP_RE = /^[\s([{„"“']*(?:čak|cak|počk|pock)\p{L}*\s+na\s/iu;
+export const isWaitStep = (s) => WAIT_STEP_RE.test(String(s ?? ''));
 export const handoverItems = (v) => {
   // The whole value first: "(žiadny; čaká na voľbu C/A)" split on ';' left "čaká na voľbu C/A)" as a step.
   if (!Array.isArray(v) && isNoItem(String(v ?? '').trim())) return [];
