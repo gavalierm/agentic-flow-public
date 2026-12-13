@@ -113,6 +113,23 @@ export function taskScanBytes(wakers, transcriptPath, min) {
   return size > from ? Math.max(min, Math.min(size - from, TASK_SCAN_MAX)) : min;
 }
 
+/**
+ * The transcripts to search for the ends of the task wakers, with the bytes of each end (taskScanBytes): this session's
+ * at least `min`, another session's only when a waker was armed there (`transcript`). From T3 0.1.16 a fresh-context
+ * send ends a busy session and stops its background tasks; the "killed" notification goes only into that session's
+ * transcript, so the new session kept the waker for 2 h and its turns had to end "čakám" (pilot 2026-12-13,
+ * report-3d1e56e8). A waker without `transcript` (armed before) belongs to this session.
+ */
+export function taskScans(wakers, transcriptPath, min) {
+  const by = new Map([[transcriptPath, []]]);
+  for (const w of wakers || []) {
+    if (!w.tasks?.length) continue;
+    const file = w.transcript || transcriptPath;
+    by.set(file, [...(by.get(file) || []), w]);
+  }
+  return [...by].filter(([file]) => file).map(([file, ws]) => ({ file, bytes: taskScanBytes(ws, file, file === transcriptPath ? min : 0) })).filter((s) => s.bytes > 0);
+}
+
 /** Wakers without those whose tasks all ended: the harness rings nobody for them any more (operator 2026-11-13: a release
  * notified 1 h before still counted for 2 h, so "Stav: hotovo" passed with a next step in the handover). */
 export function withoutFinished(wakers, finished) {
@@ -137,7 +154,8 @@ export function wakerFromTool(input, now = Date.now()) {
   if (input?.hook_event_name === 'PostToolUseFailure') return null;
   const tasks = taskIds(ti, resp, respText);
   const pos = fileSize(input?.transcript_path);
-  const bg = (kind, ids = tasks) => ({ kind, at, until: new Date(now + BACKGROUND_WAKER_MS).toISOString(), ...(ids.length ? { tasks: ids, ...(pos === null ? {} : { pos }) } : {}) });
+  // `transcript` with `pos`: the end of the task is written into the session that armed it (taskScans).
+  const bg = (kind, ids = tasks) => ({ kind, at, until: new Date(now + BACKGROUND_WAKER_MS).toISOString(), ...(ids.length ? { tasks: ids, ...(pos === null ? {} : { pos, transcript: input.transcript_path }) } : {}) });
   // t3_background_wait: only a task T3 took over rings (`matched`); `waiting=false` gives the wait up, so the wakers of its
   // tasks go. A wait for an ended task and each `waiting=false` armed 2 h more, and TaskStop of the ended task left them
   // (a project 2026-11-30: "čakám" with nothing running).
@@ -259,7 +277,7 @@ export function recordWaker(brainDir, thread, waker) {
     // A repeated wait for the same tasks replaces its entry: copies would push other wakers out of the 20 kept.
     const same = (w) => (waker.id && w.id === waker.id) || (waker.tasks?.length && w.kind === waker.kind && w.tasks?.length === waker.tasks.length && w.tasks.every((id) => waker.tasks.includes(id)));
     const old = keep.find(same);
-    return { ...state, wakers: waker.remove ? keep : [...keep.filter((w) => !same(w)), Number.isFinite(old?.pos) ? { ...waker, pos: old.pos } : waker] };
+    return { ...state, wakers: waker.remove ? keep : [...keep.filter((w) => !same(w)), Number.isFinite(old?.pos) ? { ...waker, pos: old.pos, transcript: old.transcript } : waker] };
   });
 }
 

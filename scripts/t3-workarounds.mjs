@@ -124,12 +124,20 @@ export function checkFixedIn(w, version) {
   return ['OK', `T3 ${version} < ${w.fixed_in}: the workaround stays active; upgrade T3 to drop it`];
 }
 
-/** Thread id of the newest provider log (events.mcp-<uuid>.log -> mcp:<uuid>). */
+/** Thread id of the newest provider log. The file name turns every ":" of the id into "-" (t3-clear.mjs), so the name
+ * cannot be read back: "events.mcp-launch-<hash>.log" is thread "mcp:launch:<hash>" (report-3d1e56e8). The id comes
+ * from the providerSessionId of the first line ("…:thread:<URL-encoded id>:<session>"). */
 export function newestThread(t3Home) {
   const dir = path.join(t3Home, 'logs', 'provider');
   try {
     const n = fs.readdirSync(dir).filter((f) => /^events\..+\.log$/.test(f)).map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m)[0]?.f;
-    return n ? n.slice(7, -4).replace(/^([a-z]+)-(?=[0-9a-f]{8}-)/, '$1:') : null;
+    if (!n) return null;
+    const fd = fs.openSync(path.join(dir, n), 'r');
+    const head = Buffer.alloc(2048);
+    const len = fs.readSync(fd, head, 0, head.length, 0);
+    fs.closeSync(fd);
+    const m = head.toString('utf8', 0, len).match(/"providerSessionId":"[^"]*?:thread:([^:"]+):/);
+    return m ? decodeURIComponent(m[1]) : null;
   } catch { return null; }
 }
 

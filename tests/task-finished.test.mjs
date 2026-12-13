@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { finishedTasks, withoutFinished, wakerFromTool, recordWaker, taskScanBytes, TASK_SCAN_MAX } from '../scripts/waker.mjs';
+import { finishedTasks, withoutFinished, wakerFromTool, recordWaker, taskScanBytes, taskScans, TASK_SCAN_MAX } from '../scripts/waker.mjs';
 import { readThreadState } from '../scripts/config.mjs';
 
 const note = (id, status, result) => `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<output-file>/tmp/x/${id}.output</output-file>\n<status>${status}</status>\n<summary>Agent "x" finished</summary>\n<note>A task-notification fires each time this agent stops.</note>\n<result>${result}</result>\n</task-notification>`;
@@ -89,4 +89,24 @@ test('t3_background_wait: only a task T3 took over arms a waker; a refused call 
     recordWaker(brain, 'th', call({ taskIds: ['t1'], waiting: false }, '{"matched":[],"unmatched":["t1"]}'));
     assert.deepEqual(readThreadState(brain, 'th').wakers, []);
   } finally { fs.rmSync(brain, { recursive: true, force: true }); }
+});
+
+test('a task stopped with its session (T3 0.1.16 fresh-context send) spends its waker in the new session: its end is searched in the transcript that armed it (pilot 2026-12-13)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'waker-'));
+  try {
+    const old = path.join(dir, 'old.jsonl');
+    const cur = path.join(dir, 'new.jsonl');
+    fs.writeFileSync(old, 'x'.repeat(100));
+    fs.writeFileSync(cur, 'z'.repeat(40));
+    const w = wakerFromTool({ tool_name: 'Bash', tool_input: { command: 'sleep 200', run_in_background: true }, tool_response: { backgroundTaskId: 'b1' }, transcript_path: old });
+    assert.deepEqual([w.pos, w.transcript], [100, old]);
+    // the old session ends: T3 writes the "killed" notification as a queued line of the old transcript only
+    fs.appendFileSync(old, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\n<task-id>b1</task-id>\n<status>killed</status>\n<summary>Background command was stopped</summary>\n</task-notification>' }) + '\n');
+    const scans = taskScans([w], cur, 10);
+    assert.deepEqual(scans.map((x) => x.file), [cur, old]);
+    const finished = new Set(scans.flatMap(({ file, bytes }) => [...finishedTasks(fs.readFileSync(file, 'utf8').slice(-bytes))]));
+    assert.deepEqual(withoutFinished([w], finished), []);
+    // a waker armed before (no transcript) belongs to this session
+    assert.deepEqual(taskScans([{ tasks: ['b2'], pos: 0 }], cur, 10).map((x) => x.file), [cur]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
