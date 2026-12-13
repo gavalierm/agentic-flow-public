@@ -1,10 +1,42 @@
 # workflow (agentic-flow)
 
+**Pamäť a poriadok pre AI agentov v Claude Code.** Agent si pamätá, čo sa rozhodlo, vie, kde minule skončil, a učí sa z vlastných chýb. Keď od teba niečo potrebuje, nájdeš to na jednom mieste.
+
+![Prehliadka brain boardu: zoznam Pre teba, mozog domény, téma v mozgu a mapa záznamov](docs/img/board-tour.webp)
+
+<sub>Ukážka na vymyslených dátach: pekáreň, kemp pri jazere a cyklo klub.</sub>
+
+## Čo dostaneš
+
+- **Brain: pamäť projektu.** Rozhodnutia, pamäť, skilly a témy ležia v samostatnom git repe vedľa projektu. Nová session ich načíta, nezačína od nuly.
+- **Témy namiesto chatu.** Každá práca je téma so zadaním, hotovými krokmi, ďalším krokom a otázkami na teba. Ďalšie vlákno pokračuje tam, kde predošlé skončilo, aj na inom počítači.
+- **Učenie z chýb.** Keď niečo zlyhá alebo povieš „to je zle“, agent zapíše skill. V podobnej situácii ho nabudúce použije sám.
+- **Strážcovia (hooky).** Ťah agenta nekončí bez stavu, bez budíka ani bez otázky, ktorú treba položiť. Do brainu sa zapisuje iba skriptmi, nie ručne.
+- **Viac agentov, viac strojov.** Pošta a budík (repo `agentic-comms`) nosia pokyny medzi vláknami a budia agenta, keď má pokračovať.
+- **Brain board.** Jedna stránka v prehliadači nad všetkými brainmi stroja.
+
+## Brain board
+
+Board ukáže, čo od teba agenti chcú, čo práve robia a čo vedia. Iba číta: nič v brainoch nemení.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/board-todo.webp" alt="Zoznam Pre teba"><br><b>Pre teba.</b> Otázky a úlohy agentov, každá s tlačidlom do vlákna, kde patrí odpoveď. Farba povie, čo treba: otázka, úloha, zaseknutý agent.</td>
+<td width="50%"><img src="docs/img/board-brain.webp" alt="Mozog domény"><br><b>Mozog.</b> Brain domény: pamäť, rozhodnutia, skilly a zápisky ako guľe, vedľa nich témy podľa toho, na koho čakajú.</td>
+</tr>
+<tr>
+<td><img src="docs/img/board-topic.webp" alt="Téma v mozgu"><br><b>Téma.</b> Otázky na teba, ďalší krok, vlákno a záznam témy. Zaseknutý agent je červený.</td>
+<td><img src="docs/img/board-map.webp" alt="Mapa záznamov"><br><b>Mapa.</b> Všetky brainy, projekty, témy a poznanie a väzby medzi nimi.</td>
+</tr>
+</table>
+
+Ďalej má board zoznam tém, zápisky, poznanie s hľadaním, udalosti za 14 dní a sken disku. Spustenie: `node ~/.claude/skills/workflow/bin/board.mjs start` vypíše odkaz s tokenom. Stránka beží iba na tomto počítači; `board.mjs lan on` ju otvorí aj v lokálnej sieti.
+
+## Čo to je
+
 Plugin pre Claude Code, ktorý dáva agentovi pevné pravidlá práce, základné skilly a skripty na prácu s „brain“ (pamäť, rozhodnutia, témy, handover). Jeden klon na stroji, zapína sa osobitne v každom projekte. Princípy, z ktorých workflow vychádza, sú v `docs/principles/`. Plán implementácie a nasadenia pilotu je v `PLAN.md`.
 
 Stav: M1–M3 hotové (brain, témy, štart, stavový riadok, hooky, skilly `save`, `find`, `topic`, `done`, `error`, `delegate`, `consolidate`), M5 hotové (pošta vo workflow: stavový riadok `mail: n`, skill `comms`), M6 hotové (budenie cez T3, repo `agentic-comms`), M7 hotové (adaptér Codex; funkčnosť v Codexe overí smoke test pilotu). Pošta sama (M4) je v repe `agentic-comms`.
-
-## Čo to je
 
 - **Workflow** (tento repozitár) je mechanika: pravidlá, skilly, hooky, skripty. Neobsahuje nič o konkrétnom projekte ani človeku.
 - **Brain** je samostatné git repo s dátami jedného projektu: pamäť, rozhodnutia, pravidlá projektu, skilly projektu, témy. Leží vedľa projektu (predvolene `../<nazov-brain>`).

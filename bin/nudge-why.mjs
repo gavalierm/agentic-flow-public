@@ -17,7 +17,6 @@ import { heldTopics } from '../scripts/topic.mjs';
 import { wakeFile } from '../scripts/wake-job.mjs';
 import { parseDelay } from '../scripts/waker.mjs';
 import { diagnose, format, readTranscript } from '../scripts/nudge-why.mjs';
-import { sessionTranscript } from '../scripts/bypass.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -25,11 +24,8 @@ const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 /** The newest transcript of the project dir (Claude Code: ~/.claude/projects/<dir with / as ->) that names the thread. */
 // The project dir under each spelling (a symlinked path and its real one name different transcript folders): the newest
 // transcript of them all wins (pilot 2026-11-14: an old transcript of the lowercase path was taken first).
-function findTranscript(projectDirs, thread, sessionId) {
+function findTranscript(projectDirs, thread) {
   const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
-  // The session of the thread (state t3_cursor, written at session start): its transcript under any project folder.
-  const own = sessionTranscript(sessionId);
-  if (own) return own;
   const dirs = new Set();
   for (const d of projectDirs.filter(Boolean)) {
     dirs.add(d);
@@ -85,7 +81,7 @@ try {
   const turn = dataDir ? readJson(path.join(dataDir, 'turns', `${enc}.json`), null) : null;
   const wakeState = dataDir ? readJson(path.join(dataDir, 'client', 'wake', 'wake-state.json'), null) : null;
   const log = str(args['wake-log']) ? fs.readFileSync(args['wake-log'], 'utf8') : wf?.instance && !args['no-journal'] ? wakeLog(wf.instance, since) : '';
-  const transcriptFile = str(args.transcript) || findTranscript([ctx.projectDir, process.cwd()], thread, state.t3_cursor);
+  const transcriptFile = str(args.transcript) || findTranscript([ctx.projectDir, process.cwd()], thread);
   const transcript = readTranscript(transcriptFile);
   const prevTranscript = readTranscript(str(args['prev-transcript']) || previousTranscript(transcriptFile, thread));
   let mail = null;

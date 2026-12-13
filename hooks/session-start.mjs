@@ -8,7 +8,7 @@ import { loadContext } from '../scripts/config.mjs';
 import { buildBootContext, stampBootPull, layoutGuard } from '../scripts/boot.mjs';
 import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
-import { handleT3Session } from '../scripts/t3-clear.mjs';
+import { realSessionDirs } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
 import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch, takeSyncTasks } from '../scripts/brain.mjs';
 import { startResultsRefresh } from '../scripts/target.mjs';
@@ -188,17 +188,13 @@ export function providerLinks(env = process.env) {
   try { return linkPluginToProviders({ env }); } catch { return []; }
 }
 
-/** T3-WORKAROUND(t3-clear-cursor) T3 /clear workaround (t3code#24152): record T3's resume cursor, redirect it to the new session on clear. */
+/** The session folder beside the transcript of a T3 thread becomes a real folder (realSessionDirs, alice 2026-11-10). */
 export function t3Session(ctx, input) {
-  if (!process.env.T3CODE_THREAD_ID || !ctx.brainDir || !ctx.thread) return null;
+  if (!process.env.T3CODE_THREAD_ID || !ctx.brainDir || !ctx.thread || !input.transcript_path) return null;
   try {
-    const state = readThreadState(ctx.brainDir, ctx.thread);
-    const r = handleT3Session(input, state, { thread: process.env.T3CODE_THREAD_ID, logDir: process.env.WORKFLOW_T3_PROVIDER_LOGS || undefined });
-    // Only the keys the handler set (t3_cursor, t3_cleared_*): the rest of the state keeps its current value.
-    if (r.state !== state) patchThreadState(ctx.brainDir, ctx.thread, Object.fromEntries(Object.entries(r.state).filter(([k, v]) => state[k] !== v)));
-    return r.note;
+    return realSessionDirs(path.dirname(input.transcript_path), [input.session_id]).join('\n') || null;
   } catch (err) {
-    return `T3 /clear: workaround failed (${err.message})`;
+    return `história: priečinok session sa nepodarilo overiť (${err.message})`;
   }
 }
 

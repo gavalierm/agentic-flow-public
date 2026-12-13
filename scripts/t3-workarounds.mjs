@@ -7,7 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { RESUME_RE, versionAtLeast, t3Runtime, t3Home as serverHome } from './t3-clear.mjs';
+import { versionAtLeast, t3Runtime, t3Home as serverHome } from './t3-clear.mjs';
 import { THREAD_GONE } from './thread-title.mjs';
 
 export const REGISTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 't3-workarounds.json');
@@ -40,35 +40,6 @@ export async function waitForServer(t3Home, { timeoutMs = SERVER_WAIT_MS, stepMs
     if (now() >= end) return rt;
     await sleep(stepMs);
   }
-}
-
-/** Provider log lines written since `since` (ISO): the resume cursor must still be readable in the query.open events. */
-export function checkProviderLog(t3Home, since) {
-  const dir = path.join(t3Home, 'logs', 'provider');
-  let names;
-  try { names = fs.readdirSync(dir).filter((n) => /^events\..+\.log$/.test(n)); } catch { return ['FAIL', `provider log dir ${dir} missing (path changed?)`]; }
-  const sinceMs = since ? Date.parse(since) : 0;
-  let lines = 0, opens = 0, resumes = 0, parsed = 0;
-  for (const n of names) {
-    const file = path.join(dir, n);
-    if (fs.statSync(file).mtimeMs < sinceMs) continue;
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      const t = /^\[([^\]]+)\]/.exec(line);
-      if (!line || (sinceMs && !(t && Date.parse(t[1]) >= sinceMs))) continue;
-      lines++;
-      if (!line.includes('query.open')) continue;
-      opens++;
-      if (!line.includes('"resume"')) continue;
-      resumes++;
-      if (new RegExp(RESUME_RE.source).test(line)) parsed++;
-    }
-  }
-  const scope = since ? `since T3 start ${since}` : 'in all logs';
-  if (!lines) return ['PENDING', `no provider log lines ${scope}; run a thread, then check again`];
-  if (!opens) return ['FAIL', `${lines} provider log lines ${scope}, none with query.open (event renamed?)`];
-  if (!resumes) return ['PENDING', `${opens} query.open ${scope}, none resumed; resume a thread (send to an idle one), then check again`];
-  if (parsed < resumes) return ['FAIL', `${resumes - parsed} of ${resumes} resumed query.open ${scope} do not match the cursor format (t3-clear.mjs RESUME_RE)`];
-  return ['OK', `${parsed} resumed query.open ${scope} readable`];
 }
 
 /** Upstream state of the fix PR (GitHub API, no token: public repo). */
@@ -124,7 +95,7 @@ export function checkFixedIn(w, version) {
   return ['OK', `T3 ${version} < ${w.fixed_in}: the workaround stays active; upgrade T3 to drop it`];
 }
 
-/** Thread id of the newest provider log. The file name turns every ":" of the id into "-" (t3-clear.mjs), so the name
+/** Thread id of the newest provider log. The file name turns every ":" of the id into "-", so the name
  * cannot be read back: "events.mcp-launch-<hash>.log" is thread "mcp:launch:<hash>" (report-3d1e56e8). The id comes
  * from the providerSessionId of the first line ("…:thread:<URL-encoded id>:<session>"). */
 export function newestThread(t3Home) {
@@ -142,15 +113,13 @@ export function newestThread(t3Home) {
 }
 
 /** Run all checks; returns { version, results: [{ id, status, message }] }. */
-export async function checkAll({ t3Home = serverHome(), t3Bin = 't3', thread, since, upstream = true, fetchImpl, run, registry = REGISTRY, waitMs = SERVER_WAIT_MS } = {}) {
+export async function checkAll({ t3Home = serverHome(), t3Bin = 't3', thread, upstream = true, fetchImpl, run, registry = REGISTRY, waitMs = SERVER_WAIT_MS } = {}) {
   const rt = await waitForServer(t3Home, { timeoutMs: waitMs });
-  const from = since ?? rt.startedAt;
   const results = [];
   const add = (id, r) => { if (r) results.push({ id, status: r[0], message: r[1] }); };
   for (const w of readRegistry(registry)) {
     for (const a of w.auto) {
-      if (a === 'provider-log') add(w.id, checkProviderLog(t3Home, from));
-      else if (a === 'upstream') add(w.id, upstream ? await checkUpstream(w.upstream, fetchImpl) : ['PENDING', 'upstream check skipped']);
+      if (a === 'upstream') add(w.id, upstream ? await checkUpstream(w.upstream, fetchImpl) : ['PENDING', 'upstream check skipped']);
       else if (a === 'cli-show') add(w.id, checkCliShow(t3Bin, thread ?? newestThread(t3Home), run));
       else if (a === 'cli-gone') add(w.id, checkCliGone(t3Bin, run));
       else if (a === 'cli-effort') add(w.id, checkCliEffort(t3Bin, run));

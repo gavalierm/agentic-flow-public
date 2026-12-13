@@ -278,7 +278,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   const profile = operatorProfile();
   if (profile.lines) status += `\n${profile.lines.join('\n')}`;
   else notices.push(profile.notice);
-  // T3-WORKAROUND(t3-clear-cursor) T3 (claudeAgent) keeps resuming the session id it opened with (t3code#24152); session-start redirects it (t3-clear.mjs).
+  // The session folder made real at session start (session-start t3Session, realSessionDirs).
   if (t3Note) status += `\n${t3Note}`;
   parts.push(`${BOOT_MARKERS[1]}\n${status}`);
 

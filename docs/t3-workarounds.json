@@ -2,33 +2,6 @@
   "about": "T3 workarounds of the workflow (PLAN M-decision 35). Every T3 upgrade runs `node <plugin>/bin/t3-workarounds.mjs check`; the code of each workaround carries the marker `T3-WORKAROUND(<id>)`.",
   "workarounds": [
     {
-      "id": "t3-clear-cursor",
-      "title": "After /clear T3 keeps resuming the session it opened first; the hook links <cursor>.jsonl to the new session's transcript",
-      "upstream": {
-        "repo": "pingdotgg/t3code",
-        "issue": 24152,
-        "fix_pr": 35054
-      },
-      "files": [
-        "scripts/t3-clear.mjs",
-        "hooks/session-start.mjs",
-        "scripts/boot.mjs"
-      ],
-      "depends_on": [
-        "provider log <t3-home>/logs/provider/events.<thread, ':' -> '-'>.log with lines `[<ISO time>] ...\"type\":\"query.open\",\"options\":{...\"resume\":\"<session id>\"`",
-        "T3 resumes the session id it opened with (claudeAgent resume cursor)",
-        "T3 sets T3CODE_THREAD_ID in the agent's environment",
-        "Claude Code appends to <session>.jsonl in place (Windows without Developer Mode: hard link instead of symlink, made by a detached process once the new transcript exists)"
-      ],
-      "auto": [
-        "fixed-in"
-      ],
-      "pilot": null,
-      "remove_when": "no machine runs T3 < 0.1.10; then remove the marked code (clearSession, t3_cursor) and this entry; realSessionDirs in t3-clear.mjs is not part of this workaround and stays",
-      "fixed_in": "0.1.10",
-      "verified": "2026-11-17, T3 0.1.10: pilot thread (code word, /clear, second word, interrupt) answered from the session after /clear; the provider log resumed the new session id (pingdotgg/t3code#35054 merged 2026-11-12). From 0.1.10 scripts/t3-clear.mjs leaves /clear alone (T3_CLEAR_FIXED)."
-    },
-    {
       "id": "t3-cli-title",
       "title": "The hook cannot rename a thread; it reads the title via the T3 CLI and asks the agent to rename (P-036); topics start threads via the CLI",
       "upstream": {

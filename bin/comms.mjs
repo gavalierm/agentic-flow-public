@@ -339,11 +339,11 @@ function fromNote(ctx, from) {
 /**
  * --stamp (operator 2026-12-09): the dialog of this session in which the operator approved the whole text (dialogApproval)
  * becomes the stamp the mail keeps, and the recipient takes the message as an instruction of an operator (P-047). The
- * session is CLAUDE_CODE_SESSION_ID, else the thread's (t3_cursor). Fails without such a dialog; nothing is sent.
+ * session is CLAUDE_CODE_SESSION_ID. Fails without such a dialog; nothing is sent.
  */
 function operatorStamp(ctx, text) {
   if (args.stamp !== true) fail('--stamp takes no value: the workflow reads the dialog of this session itself; nothing sent');
-  const sid = process.env.CLAUDE_CODE_SESSION_ID || (ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread).t3_cursor : null);
+  const sid = process.env.CLAUDE_CODE_SESSION_ID || null;
   const ok = dialogApproval(sessionTranscript(sid), text);
   if (!ok) fail('--stamp refused: no answered dialog of this session shows this whole text; ask the operator with AskUserQuestion, put the whole text of the message in the preview of the option that approves it, and after the answer send the same text with --stamp; nothing sent');
   return { by: machineName(), ...ok, at: ok.at || new Date().toISOString() };

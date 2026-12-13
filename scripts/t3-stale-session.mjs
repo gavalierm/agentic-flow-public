@@ -88,7 +88,7 @@ export function staleSessionCatchUp(input, state, { now = new Date() } = {}) {
     for (const [id, s] of Object.entries(sessions)) {
       if (id === sid || !s?.transcript) continue;
       const m = mtimeMs(s.transcript);
-      // The pre-0.1.10 /clear redirect (t3-clear-cursor) links the old transcript name to the new one: the same file.
+      // A transcript linked to this one (the /clear redirect of T3 before 0.1.10, still on disk) is the same file.
       if (m === null || m <= seenMs || (own && realpath(s.transcript) === own)) continue;
       for (const t of turnsAfter(s.transcript, seenMs)) found.push({ ...t, session: id });
     }
