@@ -281,7 +281,10 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     // Nobody reads a text file SKILL.md does not name.
     if (!body.includes(file)) add('error', 0, 'doc', `${file} is not named in SKILL.md: write in SKILL.md when the agent reads it ("<situation>: read <file>")`);
     const level = growthLevel(String(content).length, docLimit, before === undefined || !(file in docs) ? undefined : before.docs?.[file] ?? null);
-    if (level) add(level, 0, 'growth', `${file} ${String(content).length} chars, budget ${docLimit}${level === 'error' ? ': a text file over the budget is saved only when it does not grow' : ''}: split it by situation into further text files of the skill`);
+    // The split by situation, exactly (operator 2026-12-13: an agent moved a rule behind a link and took it for a bypass of
+    // the limit): what is read only in one situation leaves, a line "<situation>: <file>" stays; what is read before every
+    // task stays and is shortened, since in another file read every time it is the same text.
+    if (level) add(level, 0, 'growth', `${file} ${String(content).length} chars, budget ${docLimit}${level === 'error' ? ': a text file over the budget is saved only when it does not grow' : ''}: split it by situation: a part read only in one situation goes into another text file of the skill and leaves here one line "<situation>: <file>.md"; a part read before every task stays here, shortened or merged (in another file read every time it is the same text)`);
   }
   for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);
   // A skill with tens of scripts is a program kept as a procedure (operator 2026-11-30; measured 2026-11-29: two skills
