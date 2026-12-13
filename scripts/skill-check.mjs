@@ -150,7 +150,7 @@ export function growthLevel(chars, limit, before) {
 const SPLIT_HINT = 'keep in SKILL.md the hard rules, the steps as commands and a table "situation -> file"; move a part read in one situation into a text file of the skill (save.mjs skill <name> --doc <file>.md, named in SKILL.md, read on demand), and leave out what a script prints itself';
 
 /** Folders of the skills beside `dir`: its own owner folder and the other owner folders of the same store ([{ name, dir }]). */
-function siblingSkills(dir) {
+export function siblingSkills(dir) {
   if (!dir) return [];
   const owners = [path.dirname(dir)];
   try { for (const e of fs.readdirSync(path.dirname(owners[0]), { withFileTypes: true })) if (e.isDirectory() && path.join(path.dirname(owners[0]), e.name) !== owners[0]) owners.push(path.join(path.dirname(owners[0]), e.name)); } catch { /* one folder */ }

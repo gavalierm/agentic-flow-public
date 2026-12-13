@@ -80,6 +80,7 @@ import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mj
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
+import { skillTestGate } from '../scripts/skill-tests.mjs';
 import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
@@ -1081,6 +1082,16 @@ function sizesBefore(dir, oldText, pendingDocs) {
 const skillBudget = (ctx) => ({ bodyLimit: ctx.policy?.limits?.skill_body_chars ?? SKILL_BODY_CHARS, docLimit: ctx.policy?.limits?.skill_doc_chars ?? SKILL_DOC_CHARS });
 const fileLine = (base, runner, file) => (SKILL_DOC.test(base) ? `text file read on demand: ${file} (name it in SKILL.md with the situation it is read in)` : `script runs as: ${runner} ${file} (write this path in the skill text)`);
 
+/**
+ * Core tests of the skill system and the tests a save writes, before and after the save (scripts/skill-tests.mjs): a
+ * regression refuses the save. ops: the ops of the save in the skill folder, expired: those of the test budget.
+ */
+function skillTests(skillDir, storeDir, ops, expired) {
+  const gate = skillTestGate({ skillDir, storeDir, ops: ops.map((o) => ({ base: path.posix.basename(o.path), content: o.content, remove: Boolean(o.remove), expired: expired.includes(o) })) });
+  if (gate.refuse) fail(`${gate.refuse}; nothing saved`);
+  for (const line of gate.lines) out(line);
+}
+
 function saveSkill(ctx) {
   const [name] = rest;
   // report-5d6c4ce2: the usage listed only the new-skill form, so an agent editing an existing skill passed a
@@ -1201,6 +1212,7 @@ function saveSkill(ctx) {
   const errors = found.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
+  skillTests(skillDir, path.dirname(path.dirname(skillDir)), ops, expired);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
   const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` });
   finish(ctx, res, [rel, ...scripts]);
@@ -1302,6 +1314,7 @@ function saveRepoSkill(ctx, repo, name) {
   const errors = found2.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
+  skillTests(dirAbs, path.dirname(dirAbs), ops, expired);
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
