@@ -70,6 +70,20 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     assert.notEqual(r.status, 0, r.out);
     assert.match(r.out, /what the skill runs \(print-step\.mjs\)/);
     assert.equal(save(['--script', script, '--approved', 'áno, zmeň']).status, 0, 'a changed script with the yes');
+    // Operator 2026-12-13: a bug fix and a supplier change he confirmed go at once and are announced; a new skill never.
+    fs.writeFileSync(script, first.replace('log(1)', 'log(3)'));
+    r = save(['--script', script, '--fix', 'bug', '--reason', 'krátko']);
+    assert.match(r.out, /--fix bug needs --reason/);
+    r = save(['--script', script, '--fix', 'bug', '--reason', 'krok vypísal 2 namiesto 3']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /tell the operator in your reply: skill sa-demo saved without approval as a fix \(bug\)/);
+    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /fix bug without approval \(krok vypísal 2 namiesto 3\)/);
+    fs.writeFileSync(script, first.replace('log(1)', 'log(4)'));
+    assert.match(save(['--script', script, '--fix', 'supplier', '--reason', 'dodávateľ zmenil formát']).out, /operator <YYYY-MM-DD>/);
+    assert.equal(save(['--script', script, '--fix', 'supplier', '--reason', 'dodávateľ zmenil formát; operator 2026-12-13: áno, prispôsob']).status, 0);
+    assert.match(save(['--script', script, '--fix', 'feature', '--reason', 'nová možnosť pre operátora']).out, /--fix feature: bug .* \| supplier/);
+    r = fx.run('save.mjs', ['skill', 'sa-new', '--origin', 'error', '--fix', 'bug', '--reason', 'nový skill nie je oprava chyby', ...fresh]);
+    assert.match(r.out, /a new skill is no fix/);
   } finally { fx.cleanup?.(); }
 });
 

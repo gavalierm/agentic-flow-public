@@ -964,6 +964,7 @@ function removeSkill(ctx, name) {
 function editBasis(name) {
   const o = args.origin;
   if (o === undefined && typeof args.approved === 'string' && args.approved.trim().length >= 2) return `operator: ${args.approved.trim().slice(0, 120)}`;
+  if (o === undefined && args.fix !== undefined) return `fix ${args.fix}`; // checked by skillFix
   if (!['error', 'routine', 'operator'].includes(o)) fail(`skill ${name} exists: an edit names its basis with --origin error (a mistake of this session, P-003) | routine (repeated procedure, consolidate, P-005) | operator with --reason "operator <YYYY-MM-DD>: <their words>"; a lesson from a test or your own idea is no basis: propose the change to the operator (P-002)`);
   if (o !== 'operator') return o;
   if (!OPERATOR_REASON_RE.test(String(args.reason || ''))) fail('--origin operator needs --reason "operator <YYYY-MM-DD>: <their words>" (the order the edit carries out, P-002)');
@@ -996,6 +997,31 @@ function approvedSave(ctx, what) {
 }
 const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim();
 /**
+ * --fix bug|supplier (operator 2026-12-13, decision of a project brain: "vyslovene chyby (teda bugy a nie feature alebo
+ * modifikacie alebo vynimky) tie netreba schvalovat a mozu sa hned adaptovat. Bugy okamzite, ostatne akekolvek zmeny na
+ * schvalenie"; the rule he confirmed in a dialog): an edit of an existing skill is saved without the approver and
+ * announced to the operator when it fixes a bug (the skill did something it should not) or adapts the skill to a change
+ * of a supplier (web, code, format, a changed address) that the operator confirmed. A change of behaviour and a new
+ * request of the operator go for approval; in doubt, for approval. Returns { kind, reason } or null; a wrong one fails.
+ */
+const FIX_RULE = 'operator 2026-12-13: a bug and a supplier change the operator confirmed are saved at once and announced; a change of behaviour, a new request and every doubt go for approval';
+function skillFix(ctx, name, isNew) {
+  if (args.fix === undefined) return null;
+  const kind = String(args.fix);
+  const reason = String(args.reason || '').trim();
+  if (!['bug', 'supplier'].includes(kind)) fail(`--fix ${kind}: bug (the skill did something it should not) | supplier (a change of a supplier the operator confirmed) (${FIX_RULE})`);
+  if (isNew) fail(`--fix: skill ${name} does not exist; a new skill is no fix (${FIX_RULE})`);
+  if (kind === 'bug' && reason.length < 15) fail('--fix bug needs --reason "<what the skill did that it should not>"; nothing saved');
+  if (kind === 'supplier') {
+    if (!/\boperator \d{4}-\d{2}-\d{2}:\s*\S/i.test(reason)) fail('--fix supplier needs --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words confirming it>"; nothing saved');
+    if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('--fix supplier: the confirmation of the operator cannot come in a turn started by a message (P-047)');
+  }
+  return { kind, reason };
+}
+const fixNote = (fix) => (fix ? `; fix ${fix.kind} without approval (${fix.reason.slice(0, 160)})` : '');
+/** The line the agent passes to the operator after a fix saved without approval. */
+const fixLine = (name) => (args.fix !== undefined ? `tell the operator in your reply: skill ${name} saved without approval as a fix (${args.fix}): ${String(args.reason).trim()} (${FIX_RULE})` : '');
+/**
  * Brain policy skills.approver (mail 20261130T220530669Z: the operator of a project named one person who creates and
  * approves skills, and P-003 and P-005 made the agent create them alone): a new skill and a change of a skill's meaning
  * are saved only with --approved; a cosmetic edit passes. `before` is the saved text, null for a new skill. A script
@@ -1004,10 +1030,11 @@ const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim()
  * approval. An empty policy value keeps P-005 (no approval).
  */
 function requireSkillApproval(ctx, name, before, next, scripts = []) {
+  const fix = skillFix(ctx, name, before === null);
   const who = skillApprover(ctx);
-  if (!who) return '';
+  if (!who) return fixNote(fix);
   const diff = before === null ? null : meaningDiff(before, next);
-  if (diff && !diff.length && !scripts.length) return '';
+  if ((diff && !diff.length && !scripts.length) || fix) return fixNote(fix);
   const why = diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; ');
   if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
   return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
@@ -1132,7 +1159,7 @@ function saveSkill(ctx) {
     if (hit.owner === 'operator') {
       const diff = meaningDiff(wholeBefore, wholeNext);
       const approved = approvedSave(ctx, 'an operator skill cannot change meaning');
-      if (diff.length && !approved) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
+      if (diff.length && !approved && args.fix === undefined) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
     }
     // The approver of the brain also covers a skill of the operator: its text passed P-032 above, its scripts are checked here.
     approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, changedScripts(files, removeList, absDir));
@@ -1180,6 +1207,7 @@ function saveSkill(ctx) {
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'refactored'} existing skill ${hit.skillName}` : `new skill ${name} (origin: ${origin})`);
+  if (hit && res.committed && fixLine(hit.skillName)) out(fixLine(hit.skillName));
   // A new script against the scripts of the other skills, by words (scripts/skill-scripts.mjs); a hint, never a gate.
   if (res.committed) for (const sc of newScripts) { try { const line = similarScriptsLine(ctx.brainDir, sc, hit ? hit.skillName : name); if (line) out(line); } catch { /* a hint never fails the save */ } }
   // A new skill is compared with the existing ones by function, not only by name (scripts/skill-overlap.mjs); a hint, never a gate.
@@ -1277,6 +1305,7 @@ function saveRepoSkill(ctx, repo, name) {
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
+  if (hit && fixLine(name)) out(fixLine(name));
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (repo and deployed copy)`);
   if (rotation.line) out(rotation.line);
   out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);
