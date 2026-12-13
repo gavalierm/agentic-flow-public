@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
 import { topicRel } from '../scripts/topic.mjs';
-import { handoverQuestions, handoverNextStep } from '../scripts/brain-checks.mjs';
+import { handoverQuestions, handoverNextStep, renderHandover } from '../scripts/brain-checks.mjs';
 import { parseReply } from '../scripts/protocol.mjs';
 import { replyHandovers } from '../hooks/stop.mjs';
 
@@ -27,6 +27,11 @@ test('the Stop hook writes the hidden handover block and the reply items, refuse
     const before = handover();
     const bad = stop('Ďalej.\n\n<!-- handover alpha\nnxt: krok 2\n-->\n**Stav:** čakám (na pokračovanie)');
     assert.match(bad.reason, /handover of the reply was not written: alpha: unknown key "nxt"/);
+    assert.equal(handover(), before);
+
+    // A wait is no step (operator 2026-12-13): the continuation would wake the thread with nothing to do.
+    const wait = stop('Ďalej.\n\n<!-- handover alpha\nnext: (čaká na komentár operátora k živej stránke)\n-->\n**Stav:** čakám (na komentár)');
+    assert.match(wait.reason, /is a wait, no step/);
     assert.equal(handover(), before);
 
     // A question in the reply that the handover lacks is written to it (no COUNT refusal); the state check sees it.
@@ -61,3 +66,11 @@ test('a block without a name takes the topic the first line of the reply names, 
 });
 
 function prompt(fx, text) { return fx.hook('user-prompt-submit.mjs', { prompt: text }).context; }
+
+test('a placeholder is no next step: no continuation wakes a thread that has nothing to do (operator 2026-12-13)', () => {
+  // A project brain 2026-12-13 16:46: next "(žiadny; čaká na voľbu C/A)" gave two steps and two wakes; 17:54 "(prázdne)".
+  for (const next of ['(žiadny; čaká na voľbu C/A)', '(prázdne)', 'žiadny – čaká na operátora', 'Žiadny ďalší krok.', '-'])
+    assert.deepEqual(handoverNextStep(renderHandover({ task: 't', next })), [], next);
+  for (const next of ['Žiadne zmeny v X, iba overiť Y', 'nasadiť (žiadny refaktor)'])
+    assert.equal(handoverNextStep(renderHandover({ task: 't', next })).length, 1, next);
+});

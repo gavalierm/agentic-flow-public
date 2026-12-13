@@ -5,6 +5,7 @@
 // before the state line is still parsed, so it is no part of the answer. Code reads only this skeleton and checks the
 // declared state against facts (handover, alarms; spec 10.3); the text of the result is never read (spec 10.4: a sentence
 // is no step, the step is only the handover's Ďalší krok).
+import { isNoItem } from './brain-checks.mjs';
 
 export const STATES = ['hotovo', 'otázka', 'čakám'];
 
@@ -29,7 +30,6 @@ const TASKS_BLOCK = /(^|\n)[ \t]*[*_]*(?:Úlohy|Ulohy|Úloha|Uloha)[ \t]+pre[ \t
 const LEGACY_BLOCK = /(^|\n)[ \t]*[*_]*(?:Operátor|Operator|Pre teba)[*_]*[ \t]*:[*_]*[ \t]*/iu;
 const ITEM = /^[ \t]*(?:[-*+][ \t]+(?:\[[ xX]?\][ \t]*)?|\d+[.)][ \t]+|\[[ xX]?\][ \t]*)(.*)$/;
 const NUMBERED = /^[ \t]*\d+[.)][ \t]+/;
-const NOTHING = /^(nič|nic|žiadn\p{L}*|nothing|none|-|–|—)?[.\s]*$/iu;
 
 /** The items of a heading block: inline text after the marker and the list lines under it, up to an empty line.
  * `flags.unnumbered`: an item is not a numbered line (`- [ ] …`, `- …` or text after the heading; D-0040). */
@@ -41,7 +41,7 @@ function blockItems(body, re, flags = {}) {
   let unnumbered = false;
   const first = rest[0].replace(/[*_]+$/, '').trim();
   if (first) {
-    if (!NUMBERED.test(first) && !NOTHING.test(first)) unnumbered = true;
+    if (!NUMBERED.test(first) && !isNoItem(first)) unnumbered = true;
     items.push(first.replace(ITEM, '$1').trim());
   }
   for (const line of rest.slice(1)) {
@@ -51,7 +51,7 @@ function blockItems(body, re, flags = {}) {
     if (!NUMBERED.test(line)) unnumbered = true;
     if (it[1].trim()) items.push(it[1].trim());
   }
-  const out = items.filter((i) => !NOTHING.test(i));
+  const out = items.filter((i) => !isNoItem(i));
   if (unnumbered && out.length) flags.unnumbered = true;
   return out;
 }

@@ -34,7 +34,19 @@ export function freeHandover() {
 }
 
 /** The items of a list field of the handover ("a; b", lines or an array). */
-export const handoverItems = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/\s*;\s*|\n/)).map((s) => String(s).trim()).filter((s) => s && !/^-+$/.test(s));
+/**
+ * "No item" written as a word is not an item (pilot 2026-11-02: `--next "žiadny"` blocked the Stop, P-026), also in brackets
+ * or with the reason after it: "(prázdne)", "žiadny – čaká na voľbu C/A" (operator 2026-12-13: "Viac krat napisal agent
+ * 'nemam co robit'": such a Ďalší krok was read as a step, the continuation woke the thread and it had nothing to do).
+ * A word that goes on as text ("Žiadne zmeny v X, iba overiť Y") is an item. One rule for the handover and the reply blocks.
+ */
+const NO_ITEM_RE = /^[\s([{„"'“]*(?:(?:-+|—|–)?\s*[)\]}“"'.!…]*\s*$|(?:(?:žiadn|ziadn|prázdn|prazdn)\p{L}*(?:\s+(?:ďalší\s+|dalsi\s+)?krok)?|nič|nic|none|n\/a|nothing|empty)\s*(?:[)\]}“"'.!…]*\s*$|[)\]}“"']*\s*[–—:;,(]|[)\]}“"']*\s+-\s))/iu;
+export const isNoItem = (s) => NO_ITEM_RE.test(String(s ?? ''));
+export const handoverItems = (v) => {
+  // The whole value first: "(žiadny; čaká na voľbu C/A)" split on ';' left "čaká na voľbu C/A)" as a step.
+  if (!Array.isArray(v) && isNoItem(String(v ?? '').trim())) return [];
+  return (Array.isArray(v) ? v : String(v ?? '').split(/\s*;\s*|\n/)).map((s) => String(s).trim()).filter((s) => s && !isNoItem(s));
+};
 /**
  * The line save prints when a list the state is computed from (questions, tasks) got several items: one question with a
  * ';' in its text was saved as two, and the agent learned it from the Stop block of its reply (operator 2026-12-06).
@@ -166,8 +178,6 @@ export function checkHandover(text) {
   return errors;
 }
 
-// "No item" written as a word is not an item (pilot 2026-11-02: `--next "žiadny"` blocked the Stop, P-026).
-const NO_ITEM_RE = /^(-+|—|–|žiadn[yeaýé]|nič|nic|ziadny|ziadne|none|n\/a|nothing)?[.!]?$/i;
 const ITEM_MARK = /^(?:[-*•]|\d+[.)])(?:\s+|$)/;
 
 /**
@@ -189,7 +199,7 @@ export function sectionItems(text, heading) {
     else items[items.length - 1] = `${items[items.length - 1]} ${line}`;
     open = true;
   }
-  return items.filter((s) => !NO_ITEM_RE.test(s));
+  return items.filter((s) => !isNoItem(s));
 }
 
 /** Items of Ďalší krok (spec 9 P-011: one or more), [] without a step; null for a handover without the section. */

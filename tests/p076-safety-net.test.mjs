@@ -80,7 +80,7 @@ test('point 5: a bell turn runs done --topic its own handover orders; a handover
   const fx2 = setup();
   try {
     assert.equal(fx2.run('topic.mjs', ['create', 'e', '--subject', 'E', '--class', 'ops']).status, 0);
-    assert.equal(fx2.run('save.mjs', ['handover', 'e', '--task', 'T', '--done', 'x', '--next', 'čakať na odpoveď']).status, 0);
+    assert.equal(fx2.run('save.mjs', ['handover', 'e', '--task', 'T', '--done', 'x', '--next', 'spracovať odpoveď']).status, 0);
     fx2.hook('user-prompt-submit.mjs', { prompt: 'you have mail in topic e' });
     assert.equal(stateOf(fx2.brain).turn_source, 'wake');
     const r = fx2.run('done.mjs', ['--topic', '--knowledge', 'nic nové', '--verified', 'tests pass']);
