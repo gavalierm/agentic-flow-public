@@ -12,7 +12,7 @@ import { realSessionDirs } from '../scripts/t3-clear.mjs';
 import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
 import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch, takeSyncTasks } from '../scripts/brain.mjs';
 import { startResultsRefresh } from '../scripts/target.mjs';
-import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote } from '../scripts/update.mjs';
+import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote, FETCH_FRESH_MS } from '../scripts/update.mjs';
 import { PLUGIN_ROOT, git } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
 import { catalogBoot } from '../scripts/catalog/hooks.mjs';
@@ -135,10 +135,11 @@ export function pinWorkflow(ctx, root = PLUGIN_ROOT, env = process.env) {
   const conflict = pinConflict(ctx, String(want), env, src, root);
   if (conflict) return conflict;
   let r;
-  try { r = pinClone(root, want); } catch (err) { r = { status: 'failed', reason: err.message }; }
+  // One fetch of origin per machine and window (FETCH_FRESH_MS): the pin and the newer releases read the same tags.
+  try { r = pinClone(root, want, { fresh: FETCH_FRESH_MS }); } catch (err) { r = { status: 'failed', reason: err.message }; }
   if (r.status === 'updated' || r.status === 'current') recordPin(ctx, String(want), env, true);
   let held = null;
-  if (r.status === 'updated' || r.status === 'current') { try { held = newerReleases(root, r.to); } catch { /* offline or no clone */ } }
+  if (r.status === 'updated' || r.status === 'current') { try { held = newerReleases(root, r.to, { fresh: FETCH_FRESH_MS }); } catch { /* offline or no clone */ } }
   const heldNote = [
     held?.update && `workflow pinned to ${r.to} by brain policy workflow_version, newest release ${held.update}: the pin holds this machine back (update within the major version; tell the operator once; every release of this major version: brain.mjs pin latest) (P-040)`,
     held?.upgrade && upgradeNote(r.to, held.upgrade),

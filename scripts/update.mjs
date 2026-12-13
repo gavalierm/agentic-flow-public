@@ -115,11 +115,11 @@ export function knownBrains(env = process.env) {
 }
 
 /** Brain policy `workflow_version` (P-040): every machine of the brain runs that release, newer or older (from PIN_MIN). */
-export function pinClone(root, version, { min = PIN_MIN } = {}) {
+export function pinClone(root, version, { min = PIN_MIN, fresh = 0 } = {}) {
   // "latest": every session start moves the machine to the newest release of origin within its major version (another
   // operator's machine follows each release without editing its pin, operator 2026-11-07; a new major version is an
   // upgrade, never automatic, D-0050 / P-066; a development branch never reaches it).
-  if (String(version) === 'latest') return updateClone(root);
+  if (String(version) === 'latest') return updateClone(root, { fresh });
   const { want, error } = pinValue(version, { min });
   if (error) return { status: 'failed', to: want, reason: error };
   if (majorPin(want) !== null) return updateClone(root, { major: Number(want) });
@@ -149,14 +149,27 @@ function fetchTags(root) {
 }
 
 /**
+ * Session starts come in waves: T3 starts the CLI again after a pause (resume), 134 starts on one machine on 2026-12-08,
+ * and every start fetched origin twice, ~2 s each, before the boot (operator 2026-12-13: "Zda sa mi to strasne vela").
+ * With `fresh` (ms) a clone that fetched within that window keeps its tags: FETCH_HEAD is written by every fetch, also a
+ * no-op one, `check` and the stable switch of release.sh. A new release reaches a machine at most this late; `check` and
+ * a fixed pin whose tag is missing fetch always, a major pin too (an upgrade must see the new major version).
+ */
+export const FETCH_FRESH_MS = 10 * 60 * 1000;
+function fetchTagsFresh(root, fresh) {
+  try { if (fresh && Date.now() - fs.statSync(path.join(root, '.git', 'FETCH_HEAD')).mtimeMs < fresh) return { ok: true, stderr: '' }; } catch { /* never fetched */ }
+  return fetchTags(root);
+}
+
+/**
  * Releases newer than the installed tag, else null: `update` (newest of the same major version; only a fixed pin holds it
  * back) and `upgrade` (newest of a higher major version: announced, never done automatically, D-0050 / P-066). Without
  * this the agent read "pinned and installed" as "up to date" while newer releases existed (operator 2026-11-08).
  */
-export function newerReleases(root, tag) {
+export function newerReleases(root, tag, { fresh = 0 } = {}) {
   const at = /^v/.test(String(tag)) ? String(tag) : `v${tag}`;
   if (!semver(at).length) return null;
-  fetchTags(root); // offline: the tags known locally
+  fetchTagsFresh(root, fresh); // offline: the tags known locally
   const tags = releaseTags(root);
   const update = newest(tags, at, major(at));
   const upgrade = newest(tags.filter((t) => major(t) > major(at)), null);
@@ -173,11 +186,11 @@ export function upgradeNote(at, upgrade) {
  * -> { status: 'updated'|'current'|'skipped'|'failed', from, to, reason }. Newest release within the installed major
  * version, or within `major` (major pin: the deliberate upgrade); never across to another major version on its own.
  */
-export function updateClone(root, { major: maj = null } = {}) {
+export function updateClone(root, { major: maj = null, fresh = 0 } = {}) {
   const inst = releaseInstall(root);
   if (!inst.tag) { const { dev, ...r } = inst; return r; }
   const cur = { stdout: inst.tag };
-  const fetch = fetchTags(root);
+  const fetch = fetchTagsFresh(root, maj === null ? fresh : 0);
   if (!fetch.ok) return { status: 'failed', from: cur.stdout, reason: `git fetch: ${fetch.stderr.split('\n')[0]}` };
   const tags = releaseTags(root);
   const best = maj === null ? newest(tags, cur.stdout, major(cur.stdout)) : newest(tags, major(cur.stdout) === maj ? cur.stdout : null, maj);

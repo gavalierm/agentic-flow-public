@@ -24,6 +24,13 @@ test('updateClone: a release install moves to the newest release tag; a branch o
     g(clone, 'checkout', '-q', 'v0.2.0');
     assert.deepEqual(updateClone(clone), { status: 'updated', from: 'v0.2.0', to: 'v0.10.0' }, 'semver, not text order');
     assert.equal(updateClone(clone).status, 'current');
+    // A session start within the window of the last fetch keeps the known tags (report-3bc8433f); after it, it fetches.
+    const { FETCH_FRESH_MS } = await import('../scripts/update.mjs');
+    g(origin, 'commit', '-q', '--allow-empty', '-m', 'v0.11.0'); g(origin, 'tag', 'v0.11.0');
+    assert.equal(updateClone(clone, { fresh: FETCH_FRESH_MS }).status, 'current', 'fetched within the window: no fetch');
+    const old = new Date(Date.now() - FETCH_FRESH_MS - 1000);
+    fs.utimesSync(path.join(clone, '.git', 'FETCH_HEAD'), old, old);
+    assert.deepEqual(updateClone(clone, { fresh: FETCH_FRESH_MS }), { status: 'updated', from: 'v0.10.0', to: 'v0.11.0' }, 'window over: fetch');
     g(clone, 'checkout', '-q', 'v0.2.0');
     fs.writeFileSync(path.join(clone, 'x'), 'local');
     assert.equal(updateClone(clone).status, 'skipped', 'local changes');

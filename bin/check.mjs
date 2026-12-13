@@ -8,7 +8,7 @@
 import { parseArgs, fail, shortSha, git, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
-import { updateClone, pinClone, newerReleases, upgradeNote } from '../scripts/update.mjs';
+import { updateClone, pinClone, newerReleases, upgradeNote, FETCH_FRESH_MS } from '../scripts/update.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 // The version this session loaded comes from the thread state of its start (SessionStart, boot_plugin_sha), not from the
@@ -30,7 +30,7 @@ else if (up.status === 'current') out(pin && pin !== 'latest' && !/^v?\d+$/.test
 else out(`not updated: ${up.reason}${up.status === 'failed' ? ' (report it with the output)' : ''}`);
 // A fixed pin behind the newest release is no "up to date": the problem may be fixed in a release the pin holds back.
 // A new major version is an upgrade: announced, never done here (D-0050, P-066).
-const newer = up.status === 'updated' || up.status === 'current' ? newerReleases(PLUGIN_ROOT, up.to) : null;
+const newer = up.status === 'updated' || up.status === 'current' ? newerReleases(PLUGIN_ROOT, up.to, { fresh: FETCH_FRESH_MS }) : null; // the update above fetched (or a start within the window)
 const held = newer?.update || null;
 if (held) out(`held back: the brain policy pins ${up.to}, the newest release of this major version is ${held}; tell the operator that the pin holds this machine back (every release of this major version from now on: brain.mjs pin latest; one release: brain.mjs pin ${held}) before reporting the problem`);
 if (newer?.upgrade) out(`upgrade available: ${upgradeNote(up.to, newer.upgrade)}`);
