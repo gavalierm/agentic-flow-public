@@ -25,6 +25,7 @@ import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResult
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
 import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
+import { readImages, recordShown } from '../scripts/shown-images.mjs';
 
 export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
 
@@ -166,6 +167,8 @@ export async function run(input, now = Date.now()) {
   // The work files are in the topic home (a brain in layout 2, D-0056), isSessionWorkPath.
   recordScratch(ctx, changedFiles(input), (abs) => (ctx.projectDir && isSessionWorkPath(ctx.brainDir, ctx.projectDir, abs)) || inWorkScratch(abs));
   if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') settleShell(ctx, input.tool_use_id);
+  // Operator 2026-12-13: an image the thread read in T3 stays where it is; the shell PreToolUse keeps it (scripts/shown-images.mjs).
+  if (process.env.T3CODE_THREAD_ID && ctx.thread && input.hook_event_name !== 'PostToolUseFailure') recordShown(ctx.brainDir, ctx.thread, readImages(input));
   const entry = toEntry(input);
   // Only a failure is logged; a command that passed marks progress and leaves no line (its sequences rang for no skill).
   if (entry?.kind === 'fail') bufferAppend(ctx.brainDir, input.session_id, entry);

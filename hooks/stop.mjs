@@ -26,6 +26,7 @@
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
+import { textImages, recordShown } from '../scripts/shown-images.mjs';
 import { removeSecretFiles } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
@@ -176,6 +177,8 @@ export async function run(input) {
   const ctx = loadContext({ requireBrain: false });
   const reply = parseReply(input.last_assistant_message);
   const msg = input.last_assistant_message;
+  // Operator 2026-12-13: an image the final text embeds stays where it is (scripts/shown-images.mjs).
+  if (process.env.T3CODE_THREAD_ID && ctx.brainDir && ctx.thread) recordShown(ctx.brainDir, ctx.thread, textImages(msg));
   let held = [];
   if (ctx.thread && ctx.brainDir) { try { held = heldTopics(ctx.brainDir, ctx.thread); } catch { held = []; } }
   let work = held.filter((t) => !isMainTopic(t));

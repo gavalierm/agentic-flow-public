@@ -7,6 +7,7 @@ import path from 'node:path';
 import { missingTaskPaths } from '../scripts/waker.mjs';
 import { readHookInput, emit, permissionOutput, contextOutput, isMain } from '../scripts/hooks-io.mjs';
 import { dialogAnsweredInTurn, loadContext, loadPolicy, allowOutside, machineRoot, mainCheckout, markerAbove, DOMAIN_MARKER, WORKTREES_DIR, servicesDir, readThreadState, updateThreadState, patchThreadState, personaWritable, brainWritable, personaWritableDirs, brainEntries, SCRATCH_DIR, resolveBrain, threadStateFile } from '../scripts/config.mjs';
+import { shownTargets, shownDeny, SHOWN_FIELD } from '../scripts/shown-images.mjs';
 import { git, isInside, toPosix, PLUGIN_ROOT, machineConfigDir, realPathLoose, escapeRe } from '../scripts/util.mjs';
 import { readDrift } from '../scripts/drift.mjs';
 import { parse, programIndex } from '../scripts/shell-parse.mjs';
@@ -2281,6 +2282,10 @@ function pathChecks(input, ctx, cwd) {
     // Appending (`>>`) loses nothing, rmdir removes only an empty directory (skarper 2026-11-10: `rm docs/firma/x.md && rmdir docs/firma docs` asked)
     // and the same file named twice is one file: none of them asks as an overwrite of many files.
     const overwritten = [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))];
+    // Operator 2026-12-13: T3 draws an image this thread showed from its file; removing or overwriting it leaves "Image
+    // unavailable" or a newer image under the older message (scripts/shown-images.mjs). The state is read only for a target.
+    const shownHit = overwritten.length && ctx.thread ? shownTargets(readThreadState(ctx.brainDir, ctx.thread)[SHOWN_FIELD], overwritten) : [];
+    if (shownHit.length) return permissionOutput('deny', shownDeny(shownHit, cwd));
     const dangerous = overwritten.filter((t) => !isCreated(t) && fs.existsSync(t) && !ownWork(ctx, t) && !testLeftover(t) && classifyTarget(t).dangerous);
     // report-143e7cdb: a scratch/ file is disposable only for the thread that wrote it; removing a directory that holds files
     // another thread recorded there lost that thread's drafts (rm -rf of a shared scratch dir instead of its own files).
