@@ -46,6 +46,11 @@ test('a page is measured as the browser shows it: text, drawing text on its shap
   // a hairline (the grid above) is decoration; what is hidden is not measured; a colour form that is not known is not judged
   assert.match(checkPage('<style>@media (prefers-color-scheme:dark){h1{color:#e9ede6}}</style><h1>Nadpis</h1>').problems[0].line, /^dark: text "Nadpis" #e9ede6 on #ffffff is 1\.1 : 1, needs 3 : 1/);
   assert.deepEqual(lines(`${GOOD[0]}`, GOOD[1], `${BODY}<p hidden style="color:#eee">skryté</p><p style="color:color-mix(in srgb, red, blue)">x</p>`), []);
+  // a result report lists what needs the operator, not a log of done work (report-d0f275e8, 2026-12-14; came back from
+  // 2026-11-17): a Stav column with 3 done rows is refused; a fix that waits for data is not done
+  const table = (states) => `<table><tr><th>Krok</th><th>Stav</th></tr>${states.map((t, i) => `<tr><td>${i}</td><td><b>${t}</b></td></tr>`).join('')}</table>`;
+  assert.match(lines(GOOD[0], GOOD[1], `${BODY}${table(['zapísané, overené exportom', 'hotové', '✓ overené', 'na vedomie'])}`).join('\n'), /^table "Krok \| Stav": 3 of 4 rows are done/);
+  assert.deepEqual(lines(GOOD[0], GOOD[1], `${BODY}${table(['opravené 12. 12., čakáme na dáta', 'zapísané, čaká na Google', 'hotové', 'na vedomie'])}`), []);
 });
 
 test('a page with a problem is not shown: the refusal names the colours; a readable page passes', () => {

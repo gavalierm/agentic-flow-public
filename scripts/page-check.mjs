@@ -456,9 +456,40 @@ function checkTheme(root, rules, theme, dark, metaScheme, problems, counts) {
   visit(root, null);
 }
 
+// A result report lists what needs the operator, not what is done (skill proposal, Report výsledku 2 and 4). Cause
+// (report-d0f275e8, operator 2026-12-14: "mňa už nezaujíma to čo je hotové a musím sa tým znova prehrabávať"): further
+// work went into the report as a table Krok | Čo sa zmenilo | Stav, each row "zapísané, overené ..."; the same fault as
+// 2026-11-17 ("chcem len zoznam toho, čo treba skontrolovať"). A table with a Stav column and 3 or more done rows is that
+// log (that table had 10 done rows and one "na vedomie"). A state that still waits ("opravené, čakáme na dáta", Report
+// výsledku 6) is not done.
+const DONE_CELL = /^(hotov|zapísan|overen|vykonan|vyriešen|done\b|ok\b|✓|✅|✔)/i;
+const STATE_HEAD = /^(stav|status)$/i;
+
+function doneTables(root) {
+  const found = [];
+  const rowsOf = (el, rows = []) => { for (const c of el.children) if (typeof c !== 'string' && c.tag !== 'table') { if (c.tag === 'tr') rows.push(c); else rowsOf(c, rows); } return rows; };
+  const visit = (el) => {
+    if (typeof el === 'string') return;
+    if (el.tag === 'table') {
+      const rows = rowsOf(el).map((tr) => tr.children.filter((c) => typeof c !== 'string' && (c.tag === 'th' || c.tag === 'td')));
+      const head = rows.findIndex((cells) => cells.some((c) => c.tag === 'th'));
+      const col = head < 0 ? -1 : rows[head].findIndex((c) => STATE_HEAD.test(textOf(c)));
+      const states = col < 0 ? [] : rows.slice(head + 1).map((cells) => cells[col]).filter(Boolean).map(textOf);
+      const done = states.filter((t) => DONE_CELL.test(t.replace(/^[^\p{L}✓✅✔]+/u, '')) && !/čak/i.test(t));
+      if (done.length >= 3) {
+        found.push({ theme: 'any', kind: 'done', count: 1, line: `table "${rows[head].map(textOf).join(' | ').slice(0, 80)}": ${done.length} of ${states.length} rows are done ("${done[0].slice(0, 40)}"); a result report lists only what needs the operator: drop the done rows, the summary on top counts them, git and the handover keep the history (skill proposal, Report výsledku)` });
+      }
+    }
+    for (const c of el.children) visit(c);
+  };
+  visit(root);
+  return found;
+}
+
 /**
- * The readability problems of a page: { problems: [{ theme, kind: 'contrast' | 'size', line, count }], judged, skipped }.
- * Light always; dark when the page has a dark form (a prefers-color-scheme rule or a data-theme="dark" selector).
+ * The problems of a page: { problems: [{ theme, kind: 'done' | 'contrast' | 'size', line, count }], judged, skipped }.
+ * Readability (P-077) in the light form always, in the dark form when the page has one (a prefers-color-scheme rule or
+ * a data-theme="dark" selector); a table of done work (doneTables) first.
  */
 export function checkPage(html) {
   const { root, styles } = parseHtml(String(html || ''));
@@ -477,16 +508,7 @@ export function checkPage(html) {
   }
   // A size problem is the same in both forms: once.
   const list = [...problems.values()].filter((p, i, all) => p.kind !== 'size' || all.findIndex((q) => q.kind === 'size' && q.line === p.line) === i);
-  return { problems: list, ...counts };
-}
-
-/** The problems as lines for a refusal or a report (at most `max`, then the count of the rest); '' when the page is readable. */
-export function pageProblemLines(html, max = 10) {
-  const { problems } = checkPage(html);
-  if (!problems.length) return '';
-  const lines = problems.slice(0, max).map((p) => `- ${p.line}${p.count > 1 ? ` (${p.count}×)` : ''}`);
-  if (problems.length > max) lines.push(`- and ${problems.length - max} more`);
-  return lines.join('\n');
+  return { problems: [...doneTables(root), ...list], ...counts };
 }
 
 // A page over this size is not measured in a hook (the cascade is elements times rules).
@@ -502,8 +524,11 @@ export function unreadablePage(input, file, read, command) {
     if (!inline && !(file && /\.html?$/i.test(file))) return null;
     const html = inline ?? read(file);
     if (typeof html !== 'string' || html.length > MAX_BYTES) return null;
-    const lines = pageProblemLines(html);
-    if (!lines) return null;
-    return `the page ${inline ? '' : `${file} `}is not readable for the operator (P-077: WCAG AA contrast and text size, measured in the light and the dark form):\n${lines}\nChange the colours and sizes the lines name (a darker text or line colour, a lighter one in the dark form; a narrower viewBox or larger text in a drawing), then show the page again.${inline ? '' : ` Check before: ${command} ${file}`}`;
+    const { problems } = checkPage(html);
+    if (!problems.length) return null;
+    const lines = problems.slice(0, 10).map((p) => `- ${p.line}${p.count > 1 ? ` (${p.count}×)` : ''}`);
+    if (problems.length > 10) lines.push(`- and ${problems.length - 10} more`);
+    const legible = problems.some((p) => p.kind !== 'done');
+    return `the page ${inline ? '' : `${file} `}is not ${legible ? 'readable' : 'ready'} for the operator${legible ? ' (P-077: WCAG AA contrast and text size, measured in the light and the dark form)' : ''}:\n${lines.join('\n')}\n${legible ? 'Change the colours and sizes the lines name (a darker text or line colour, a lighter one in the dark form; a narrower viewBox or larger text in a drawing), then show the page again.' : 'Change the page as the lines say, then show it again.'}${inline ? '' : ` Check before: ${command} ${file}`}`;
   } catch { return null; }
 }
