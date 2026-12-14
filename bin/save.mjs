@@ -311,6 +311,20 @@ function otherHome(ctx, matches, repo) {
   return matches.find((m) => (repo ? m.repo !== repo || (m.topic && m.topic !== held) : !!m.repo));
 }
 
+/**
+ * --content through an alias of another record: the alias has no file of its own (consolidate keeps the keys of merged
+ * records as aliases and sections), so the agent built the body from nothing and the write replaced the whole merged
+ * record; 7 sections were gone without a word (report-1e9cea1e, 2026-12-14). The whole body is written by the record's own
+ * key; an empty record and a links-only edit through the alias pass.
+ */
+function aliasGuard(key, hit, existing) {
+  if (hit.key === key || !existing.body.trim()) return;
+  const sections = [...existing.body.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => m[1]);
+  const at = hit.key.indexOf('-');
+  const part = sections.includes(key) ? `, its section ## ${key}` : '';
+  fail(`${key} is an alias of ${hit.key} (${hit.path}${sections.length ? `, ${sections.length} section(s)${part}` : ''}); --content replaces the whole body of ${hit.key}, nothing saved. Read ${hit.path}, change it there and save the whole body by the record's own key: save.mjs memory ${hit.key.slice(0, at)} ${hit.key.slice(at + 1)} --content "<the whole body>"`);
+}
+
 function saveMemory(ctx) {
   const [type, ...nameParts] = rest;
   const name = nameParts.join(' ');
@@ -352,6 +366,7 @@ function saveMemory(ctx) {
   if (byAlias.length) {
     rel = repo ? knowledgeRel(ctx, byAlias[0].path) : byAlias[0].path;
     existing = parseFrontmatter(readText(path.resolve(ctx.brainDir, byAlias[0].path), ''));
+    if (!linksOnly) aliasGuard(key, byAlias[0], existing);
     // Author = who added the file (scripts/authors.mjs): a shared record is overwritten and the output names its author.
     // (Operator and person records are no memory type any more, spec 4.3: refused above.)
     by = repo ? null : foreignAuthor(recordAuthors(ctx.brainDir, { paths: [rel] }), rel);

@@ -25,8 +25,15 @@ test('memory: fixed format with key/origin; same subject overwrites; similar key
     assert.equal(rec.body.trim(), 'name: Beta');
     assert.deepEqual(rec.data.aliases, ['ed'], 'aliases kept');
     assert.equal(fs.readdirSync(path.join(fx.brain, 'memory')).filter((f) => f.endsWith('.md')).length, 1, 'one record per subject');
-    // alias hit -> overwrite the same file
-    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'ed', '--content', 'name: Gamma']).status, 0);
+    // alias hit: no second file; the whole body is written by the record's own key (report-1e9cea1e: --content through
+    // the alias of a merged record replaced all its sections)
+    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'name: Beta\n\n## tool-ed\nold part']).status, 0);
+    const before = fx.read('memory/tool-editor.md');
+    r = fx.run('save.mjs', ['memory', 'tool', 'ed', '--content', 'name: Gamma']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stderr, /tool-ed is an alias of tool-editor \(memory\/tool-editor\.md, 1 section\(s\), its section ## tool-ed\); --content replaces the whole body of tool-editor, nothing saved.*save\.mjs memory tool editor --content/);
+    assert.equal(fx.read('memory/tool-editor.md'), before);
+    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'name: Gamma']).status, 0);
     // spec 4.3, 11.4: a person or the operator goes to osoby/ of the operator repo; save refuses and names the command.
     for (const [type, name] of [['person', 'Alice'], ['operator', 'operator']]) {
       r = fx.run('save.mjs', ['memory', type, name, '--content', 'likes tea']);
