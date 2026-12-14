@@ -1,6 +1,6 @@
 # skills/
 
-Základné skilly workflow (P-029), formát `SKILL.md` podľa štandardu Agent Skills. Skill s postupom má skript v Node (P-034); znalostné skilly (`shell`, `verify`, `secrets`: poučenia z chýb spoločné pre všetkých agentov, P-003) skript nemajú.
+Základné skilly workflow (P-029), formát `SKILL.md` podľa štandardu Agent Skills. Skill s postupom má skript v Node (P-034); znalostné skilly (`shell`, `verify`, `secrets`, `login`: poučenia z chýb spoločné pre všetkých agentov, P-003) skript nemajú.
 Popis skillu je trigger (najviac 300 znakov, P-022). Skilly projektu patria do brain (P-024, P-032), nie sem.
 
 | Skill | Princíp |
@@ -21,6 +21,7 @@ Popis skillu je trigger (najviac 300 znakov, P-022). Skilly projektu patria do b
 | `verify` | P-019, P-003 |
 | `browser` | P-019, P-079 |
 | `secrets` | P-018, P-003 |
+| `login` | P-018, P-003 |
 | `skill-check` | P-003, P-032, P-052 |
 | `catalog` | P-031, P-001 |
 | `proposal` | P-077, P-059 |

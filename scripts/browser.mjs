@@ -9,7 +9,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { machineCacheDir, sleepSync } from './util.mjs';
+import { machineCacheDir, readJson, sleepSync } from './util.mjs';
+import { ensureSecretsDir } from './secrets.mjs';
 
 /** Pinned: a later version is taken by changing this line, never by a floating range (a driver update is a code change). */
 export const DRIVER = { name: 'puppeteer-core', version: '25.19.0' };
@@ -24,6 +25,38 @@ export function pageFileName(url, i, ext) {
   return `${String(i + 1).padStart(3, '0')}-${short}.${ext}`;
 }
 export const browserDir = (env = process.env, platform = process.platform) => path.join(machineCacheDir(env, platform), 'browser');
+
+/**
+ * Profile of one service (operator 2026-12-14: agents with a name and a password logged in again on every run, without
+ * cookies; each login sent the owner a notice of a login from an unknown place, Incapsula blocked a run without cookies):
+ * Chrome keeps cookies and storage in `<project>/local/tajomstva/prehliadac/<service>/`, so the login is done once. The
+ * folder is a secret (its cookies sign in as the password does); projectDir is the main checkout, a worktree has no local/.
+ */
+export function profileDir(projectDir, name) {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(String(name || ''))) throw new Error(`--profile needs the name of a service (letters, digits, . _ -), not "${name || ''}"`);
+  const dir = path.join(ensureSecretsDir(projectDir), 'prehliadac', name);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+// Chrome drops a session cookie (no expiry) when it closes, and most logins are one (PHPSESSID): the cookies of a profile
+// are also kept in its own file and set again at the next start.
+const cookieFile = (dir) => path.join(dir, 'cookies.json');
+const COOKIE_FIELDS = ['name', 'value', 'domain', 'path', 'httpOnly', 'secure', 'sameSite'];
+
+/** Saved cookies of a profile that have not expired, in the shape Browser.setCookie takes. */
+export function savedCookies(dir, now = Date.now()) {
+  const list = readJson(cookieFile(dir), []);
+  return (Array.isArray(list) ? list : []).filter((c) => c && c.name && !(c.expires > 0 && c.expires * 1000 < now))
+    .map((c) => Object.assign(Object.fromEntries(COOKIE_FIELDS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])), c.expires > 0 ? { expires: c.expires } : {}));
+}
+
+/** Writes the cookies of a profile (mode 600). */
+export function saveCookies(dir, cookies) {
+  const file = cookieFile(dir);
+  fs.writeFileSync(file, JSON.stringify(cookies), { mode: 0o600 });
+  try { fs.chmodSync(file, 0o600); } catch { /* windows */ }
+}
 
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const subdirs = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };

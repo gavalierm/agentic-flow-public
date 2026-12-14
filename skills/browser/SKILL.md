@@ -21,7 +21,7 @@ Stroj prehliadač má (chrome-headless-shell harnessu, inak Chrome, Chromium ale
    Skript dostane `{ browser, page, puppeteer, args }` (API Puppeteer). Viac kariet naraz: `browser.newPage()` a `Promise.all` nad nezávislými stránkami.
 3. Snímka stránky: `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs shot <url alebo súbor.html> <súbor.png> [--full] [--width <px>] [--height <px>]`; snímku si pozri nástrojom Read.
 4. Nástroje `preview_*` harnessu použi, keď má stránku vidieť alebo ovládať operátor (náhľad, prihlásenie v jeho profile). Na dávku nie: každá navigácia je ťah modelu.
-5. Prehliadač z `browser.mjs` má vlastný prázdny profil: nie je prihlásený nikde. Prihlásenie urob v skripte (údaje podľa `workflow:secrets`) alebo cez `preview_*` v profile operátora.
+5. Bez `--profile` má prehliadač z `browser.mjs` prázdny profil: nie je prihlásený nikde a po behu nič nepamätá. Stránka za prihlásením: `--profile <služba>` (`text`, `shot`, `run --profile <služba> <skript>`) drží cookies medzi behmi, postup je `workflow:login`. Prihlásenie s captchou alebo kódom urobí operátor cez `preview_*` v svojom profile.
 6. Vlastný nástroj mimo `run`: `puppeteer-core` (prehliadač nesťahuje) a `executablePath` z `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs path`.
 7. Stroj bez prehliadača (`browser.mjs` to povie): `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs install-browser` stiahne chrome-headless-shell (asi 280 MB), alebo `WORKFLOW_BROWSER=<cesta>`.
 8. Stránka, ktorá sa nenačítala (`FAILED`), je neprečítaný zdroj, nie zdroj bez obsahu: uveď ju vo Failures (P-019).
