@@ -20,11 +20,18 @@
 //                                                         commits of the code repos (the newest --limit per repo,
 //                                                         default 30). For a thread that writes about the work of other
 //                                                         domains. Read only, on request.
+//   overview.mjs missed [--since <date|Nd>] [--all] [--root <projects root>]
+//                                                         what the operator missed (skill workflow:missed): the work of
+//                                                         the other operators since the last list, topic by topic, with
+//                                                         its verification, documents and artifacts. Moves the marks of
+//                                                         the list (scripts/missed.mjs); --since lists a window again
+//                                                         and moves none, --all keeps the work of this machine.
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { runClient, commsSettings, supervisorOf, parseAddress, addressArgs } from '../scripts/comms.mjs';
 import { overview, overviewLines, findingLine, findingKey, newFindings, readOverviewState, writeOverviewState, machineWork, workLines, sinceTime } from '../scripts/overview.mjs';
 import { preRelease, preReleaseLines } from '../scripts/pre-release.mjs';
+import { missed, missedLines, moveMarks } from '../scripts/missed.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0] || 'show';
@@ -55,6 +62,15 @@ try {
     const res = machineWork({ root, ctx, since, limit });
     if (!res.root) fail('overview work: no projects root of this machine (project.mjs root <dir>) and no domain above this folder; give --root <dir>');
     for (const l of workLines(res)) out(l);
+  } else if (cmd === 'missed') {
+    let ctx = null;
+    try { ctx = loadContext({ project: args.project, requireBrain: false }); } catch { ctx = null; }
+    const since = typeof args.since === 'string' ? sinceTime(args.since, now) : null;
+    if (args.since !== undefined && since === null) fail('overview missed: --since takes a date (2026-11-01) or a number of days (7d)');
+    const res = missed({ root, ctx, since, all: !!args.all, now });
+    if (!res.root) fail('overview missed: no projects root of this machine (project.mjs root <dir>) and no domain above this folder; give --root <dir>');
+    for (const l of missedLines(res, { since })) out(l);
+    if (since === null) moveMarks(res, { now });
   } else if (cmd === 'wake') {
     // Code without a thread id: the mail goes out as the project, never as an inherited thread.
     delete process.env.WORKFLOW_THREAD_ID;
@@ -83,7 +99,7 @@ try {
       out(`overview: ${fresh.length} new finding(s) mailed to ${dest}${sent.data?.id ? ` (${sent.data.id})` : ''}`);
     }
   } else {
-    fail('usage: overview.mjs [--root <dir>] | work [--since <date|Nd>] [--limit <n>] [--root <dir>] | wake [--project <dir>]');
+    fail('usage: overview.mjs [--root <dir>] | work [--since <date|Nd>] [--limit <n>] [--root <dir>] | missed [--since <date|Nd>] [--all] [--root <dir>] | wake [--project <dir>]');
   }
 } catch (err) {
   fail(`overview: ${err.message}`);

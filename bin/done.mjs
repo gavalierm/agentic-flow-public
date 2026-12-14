@@ -51,6 +51,12 @@ import { forkOf, forkOwner, followUpstream } from '../scripts/fork.mjs';
 import { mergeRefusal } from '../scripts/topic-branches.mjs';
 import { pushBranch } from '../scripts/push-hook.mjs';
 
+/**
+ * The verification in a commit of done: cut in the subject (a log line), whole in the body, where the list of the work
+ * of the others reads it (scripts/missed.mjs; the cut one ended mid-sentence, "čísla zapísané ako ").
+ */
+const verifiedPart = (v) => ` (verified: ${String(v).slice(0, 60)})${String(v).length > 60 ? `\n\nverified: ${String(v).replace(/\s+/g, ' ').trim()}` : ''}`;
+
 const args = parseArgs(process.argv.slice(2));
 const out = (s) => process.stdout.write(s + '\n');
 
@@ -130,7 +136,7 @@ function doneUnit(ctx, id) {
   }
   if (!id) {
     // No topic: nothing to hand over; the logs still count procedures and derivations (P-005, P-006).
-    const res = brainWrite(ctx, { ops, message: `done: unit of work done without a topic (verified: ${String(args.verified).slice(0, 60)})` });
+    const res = brainWrite(ctx, { ops, message: `done: unit of work done without a topic${verifiedPart(args.verified)}` });
     out(formatWriteResult(res, []));
     out('unit closed: this thread held no topic, so there is no handover. The next unit of work starts in a new session with its own topic (skill workflow:topic, P-026).');
     if (process.env.T3CODE_THREAD_ID) out(SETTLE_THREAD);
@@ -148,7 +154,7 @@ function doneUnit(ctx, id) {
   // Layout 3 (spec 4.1): into the target branch of every target repo through the own clone; the copies stay.
   const merge = !hasCodeCopy(topic) ? null : hasTypeTriage(ctx.brainDir) ? unitMerge3(ctx, id, topic) : mergeCode(ctx, id, topic, { keepCopy: true, label: `done ${id}` });
   if (topic) ops.push(topicOp(ctx.brainDir, id, { ...topic, last_done: nowIso() }));
-  const res = brainWrite(ctx, { ops, message: `done ${id}: unit of work done (verified: ${String(args.verified).slice(0, 60)})` });
+  const res = brainWrite(ctx, { ops, message: `done ${id}: unit of work done${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [topicRel(ctx.brainDir, id, 'handover'), topicRel(ctx.brainDir, id, 'topicFile')]));
   if (merge) out(merge.note);
   if (main) out(`topic main stays held by ${ctx.thread} (persona main thread, never free, P-045); handover reset.`);
@@ -457,7 +463,7 @@ function doneTopic(ctx, id) {
       { path: `${archived}/${L.topicFile}`, content: JSON.stringify(closed, null, 2) + '\n' },
       { path: `${archived}/${L.holderFile}`, content: '{}\n' },
     ];
-  const res = brainWrite(ctx, { ops, internal: true, message: `done --topic ${id}: ${inPlace ? 'closed' : 'archived'} (verified: ${String(args.verified).slice(0, 60)})` });
+  const res = brainWrite(ctx, { ops, internal: true, message: `done --topic ${id}: ${inPlace ? 'closed' : 'archived'}${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [inPlace ? topicRel(ctx.brainDir, id, 'topicFile') : `${archived}/`]));
   out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
@@ -753,7 +759,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
   }
   // 3. Closed: topics/<id>/ ends (removed in git, no archive, spec 5), the worktrees go, the branch stays on origin.
   for (const line of args['keep-copy'] ? [] : removeCopies(ctx, id, topic, targets.list)) out(line);
-  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic ${id}: closed, topic removed (verified: ${String(args.verified).slice(0, 60)})` });
+  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic ${id}: closed, topic removed${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [`${base}/`]));
   for (const line of triageDone) out(line);
   out(`knowledge: ${knowledge}`);

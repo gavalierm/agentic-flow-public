@@ -68,7 +68,8 @@ export function feedEvent(subject) {
   if ((m = /^handover (\S+)/.exec(s))) return { k: 'handover', topic: m[1], text: '' };
   if ((m = /^turn (\S+) ([^\s;]+)/.exec(s))) return { k: 'turn', topic: m[1], text: m[2] === 'state' ? '' : m[2] };
   if ((m = /^topic create (\S+)/.exec(s))) return { k: 'create', topic: m[1], text: '' };
-  if ((m = /^done --topic ([^\s:]+)/.exec(s))) return { k: 'done', topic: m[1], text: oneLine(s.slice(m[0].length).replace(/^:\s*/, ''), 160) };
+  // `done --topic --cancel <id>`: the flag is no topic (the feed named the topic "--cancel").
+  if ((m = /^done --topic (?:--cancel )?([^\s:]+)/.exec(s))) return { k: 'done', topic: m[1], text: oneLine(s.slice(m[0].length).replace(/^:\s*/, ''), 160) };
   if ((m = /^results (\S+?):\s*(.*)/.exec(s))) return { k: 'result', topic: m[1], text: oneLine(m[2], 120) };
   if ((m = /^save (decision|memory|skill|note|result|source|rule|person)\b\s*(.*)/.exec(s))) return { k: m[1], text: oneLine(m[2], 160) };
   return { k: 'other', text: oneLine(s, 160) };

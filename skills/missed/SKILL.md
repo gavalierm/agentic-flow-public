@@ -1,0 +1,14 @@
+---
+name: missed
+description: Použi, keď sa operátor pýta, čo zameškal, čo je nové, čo sa robilo, kým nebol pri počítači, alebo kde nájde dokument či artefakt z práce iného operátora alebo vlákna.
+---
+
+# missed – čo som zameškal (operátor 2026-12-14, P-078)
+
+Brain zdieľajú dvaja operátori. Jeden nevidí prácu vlákien druhého a nevie, kde sú jej dokumenty a artefakty. Tento skill dá zoznam tej práce od posledného výpisu.
+
+1. `node ${CLAUDE_PLUGIN_ROOT}/bin/overview.mjs missed` vypíše prácu ostatných operátorov od posledného výpisu na tomto stroji. Ide po brainoch a témach: kto, čo, veta overenia, dokumenty (súbor vo `vystupy/` projektu) a artefakty. Prvý výpis stroja ukáže posledných 7 dní.
+2. Výstup daj operátorovi do odpovede celý a bez zmeny. Je to zoznam v chate: nie artefakt, nie `html_preview`, nie súhrn. Odkazy nechaj tak: súbor otvorí T3, artefakt claude.ai.
+3. Výpis posunie značku. Ďalší výpis ukáže iba novšiu prácu: videné = vypísané.
+4. Znova ukázať: `missed --since 7d` alebo dátum (`--since 2026-12-10`). Značku nepohne. Aj práca tohto stroja: `--all`.
+5. Dokument uzavretej témy je v gite projektu, vo `vystupy/<typ>/`; ten súbor otvorí každý operátor. Artefakt iného účtu otvoríš, iba keď ho autor zdieľal.
