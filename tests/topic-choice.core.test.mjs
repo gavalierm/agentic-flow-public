@@ -46,6 +46,8 @@ test('a thread without a topic: the first step of work needs a topic the thread 
     assert.match(pre(fx, 'Artifact', { file_path: path.join(fx.project, 'page.html') }).permissionDecisionReason || '', /this step shows a page to the operator/);
     assert.match(pre(fx, 'mcp__t3-code__html_preview', { path: path.join(fx.project, 'page.html') }).permissionDecisionReason || '', /this step shows a page to the operator/);
     assert.match(pre(fx, 'Agent', { description: 'x', prompt: `work files only in ${path.join(fx.project, 'scratch')}/` }).permissionDecisionReason || '', /this step starts a worker/);
+    // report-44fea906: a read-only agent (web-fetch reads a page, nothing else) writes nothing: no topic, no work-file path.
+    assert.notEqual(pre(fx, 'Agent', { description: 'x', subagent_type: 'web-fetch', prompt: 'Read https://example.com/a and answer: price?' }).permissionDecision, 'deny');
     // A free open topic the task may continue is offered for a claim; the next operator task is gated again.
     assert.equal(fx.run('topic.mjs', ['create', 'volna', '--subject', 'Voľná téma', '--class', 'ops'], { env: { WORKFLOW_THREAD_ID: 'third' } }).status, 0);
     assert.equal(fx.run('topic.mjs', ['release', 'volna'], { env: { WORKFLOW_THREAD_ID: 'third' } }).status, 0);

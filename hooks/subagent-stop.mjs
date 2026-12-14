@@ -4,7 +4,7 @@
 // the main agent reads the mechanical lines `<id> <category>` itself (P-044).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHookInput, emit, isMain } from '../scripts/hooks-io.mjs';
+import { readHookInput, emit, isMain, readOnlyAgent } from '../scripts/hooks-io.mjs';
 import { loadPolicy, loadContext } from '../scripts/config.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { appendOp } from '../scripts/logs.mjs';
@@ -116,8 +116,7 @@ export function recordWorkerResult(input, ctx, now = nowIso()) {
 
 export function run(input, policy = loadPolicy(null)) {
   if (input.stop_hook_active) return {};
-  const exempt = policy.harness?.subagent_stop_exempt_agent_types || [];
-  if (exempt.includes(input.agent_type)) return {};
+  if (readOnlyAgent(policy, input.agent_type)) return {};
   // Only the workflow worker gets the result rules (delegate.mjs prepare); a built-in or plugin agent never saw them,
   // and a block there only cost a turn (operator 2026-11-08, hooks review).
   if (!/(^|:)worker$/.test(String(input.agent_type || ''))) return {};

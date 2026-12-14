@@ -131,7 +131,8 @@
     ],
     "subagent_stop_exempt_agent_types": [
       "Explore",
-      "Plan"
+      "Plan",
+      "web-fetch"
     ]
   },
   "skills": {

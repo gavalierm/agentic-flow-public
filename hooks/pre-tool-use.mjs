@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { missingTaskPaths } from '../scripts/waker.mjs';
-import { readHookInput, emit, permissionOutput, contextOutput, isMain } from '../scripts/hooks-io.mjs';
+import { readHookInput, emit, permissionOutput, contextOutput, isMain, readOnlyAgent } from '../scripts/hooks-io.mjs';
 import { dialogAnsweredInTurn, loadContext, loadPolicy, allowOutside, machineRoot, mainCheckout, markerAbove, DOMAIN_MARKER, WORKTREES_DIR, servicesDir, readThreadState, updateThreadState, patchThreadState, personaWritable, brainWritable, personaWritableDirs, brainEntries, SCRATCH_DIR, resolveBrain, threadStateFile } from '../scripts/config.mjs';
 import { shownTargets, shownDeny, SHOWN_FIELD } from '../scripts/shown-images.mjs';
 import { git, isInside, toPosix, PLUGIN_ROOT, machineConfigDir, realPathLoose, escapeRe } from '../scripts/util.mjs';
@@ -1237,8 +1237,8 @@ export const DRIFT_REPLACE_REASON = (v) => `the task does not fit the subject of
 // scripts are not.
 const WORKFLOW_RUN = /(?:skills[\\/]workflow[\\/]bin[\\/]|(?:^|[\s/])(?:topic|save|comms|error|work-dir)\.mjs\b)/;
 const SKILL_RUN = /\b(?:node|python3?|bash|sh|pwsh|powershell)(?:\.exe)?\s+(?:"[^"]*|'[^']*|\S*)(?:\.claude[\\/]skills|skills[\\/]agentic)[\\/]/i;
-export function noTopicWork(tool, toolInput = {}, cwd = process.cwd()) {
-  if (tool === 'Agent' || tool === 'Task') return 'starts a worker';
+export function noTopicWork(tool, toolInput = {}, cwd = process.cwd(), policy = null) {
+  if (tool === 'Agent' || tool === 'Task') return readOnlyAgent(policy, toolInput.subagent_type) ? null : 'starts a worker';
   if (tool === 'Artifact' || /(^|__)html_preview$/.test(String(tool))) return 'shows a page to the operator';
   if (FILE_TOOLS.includes(tool)) { const t = targetOf(tool, toolInput); return t ? `${tool} ${toPosix(path.resolve(cwd, gitBashPath(t)))}` : null; }
   if (tool !== 'Bash' && tool !== 'PowerShell') return null;
@@ -1501,9 +1501,7 @@ export function mentionsPath(text, dir) {
  */
 export function implementCheck(ctx, toolInput = {}) {
   if (!ctx.brainDir || !ctx.thread) return null;
-  const type = String(toolInput.subagent_type || '');
-  const exempt = ctx.policy?.harness?.subagent_stop_exempt_agent_types || [];
-  if (type && exempt.some((t) => type === t || type.endsWith(`:${t}`))) return null;
+  if (readOnlyAgent(ctx.policy, toolInput.subagent_type)) return null;
   const prompt = String(toolInput.prompt || '');
   if (!prompt) return null;
   for (const topic of heldTopics(ctx.brainDir, ctx.thread)) {
@@ -1757,7 +1755,7 @@ function topicChoice(ctx, input, tool, toolInput, cwd) {
   if (!turnKey) return null;
   const answered = dialogAnsweredInTurn(ctx.brainDir, ctx.thread);
   if (st.topic_gate === turnKey) {
-    const what = noTopicWork(tool, toolInput, cwd);
+    const what = noTopicWork(tool, toolInput, cwd, ctx.policy);
     let held = [];
     try { held = heldTopics(ctx.brainDir, ctx.thread); } catch { held = []; }
     // Work needs a topic: refused until this thread holds one.
@@ -1950,8 +1948,7 @@ export function run(input) {
   // plugin agents with a hand-made brief tried to write and cd there); read-only types
   // (harness.subagent_stop_exempt_agent_types) pass.
   const agentType = String(toolInput.subagent_type || '');
-  const readOnly = (ctx.policy?.harness?.subagent_stop_exempt_agent_types || []).some((t) => agentType === t || agentType.endsWith(`:${t}`));
-  if ((tool === 'Agent' || tool === 'Task') && !readOnly) {
+  if ((tool === 'Agent' || tool === 'Task') && !readOnlyAgent(ctx.policy, agentType)) {
     const scratch = workDirText(ctx);
     // agent-alice/D-0094: a thread with several topics names the work folder of the topic the work is for, any held one.
     const dirs = heldWorkDirs(ctx).map(toPosix);

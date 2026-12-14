@@ -50,6 +50,16 @@ export function contextOutput(event, text, extra = {}) {
   return out;
 }
 
+/**
+ * A read-only agent type (policy harness.subagent_stop_exempt_agent_types, also as <plugin>:<type>): it writes nothing, so
+ * it needs no work-file path, no topic and no worker result (report-44fea906: web-fetch was refused in a thread without a
+ * topic, the only way to read a page; P-012 asks for a topic before the first write).
+ */
+export function readOnlyAgent(policy, type) {
+  const t = String(type || '');
+  return Boolean(t) && (policy?.harness?.subagent_stop_exempt_agent_types || []).some((x) => t === x || t.endsWith(`:${x}`));
+}
+
 export function permissionOutput(decision, reason, additionalContext = null) {
   const hookSpecificOutput = { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason };
   if (additionalContext) hookSpecificOutput.additionalContext = additionalContext;
