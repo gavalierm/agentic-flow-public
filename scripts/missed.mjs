@@ -2,6 +2,10 @@
 // artifacts of the other operator's threads are and wants to note them somewhere; "odpoveď na otázku Čo som zameškal:
 // zoznam (nie artefakt), ktorý ho prevedie prácou, ktorá bola vykonaná"). The list goes topic by topic: who did it, what
 // it was, the line of its verification and the links to its documents (vystupy/ of the project) and its artifacts.
+// Triage (operator 2026-12-14, the first list had 61 topics on 204 lines: "nereálne, aby to človek prečítal a spracoval,
+// musí to mať formu triáže"): the class of a topic says nothing (68 of 96 closed topics were web/code), what the reader
+// does with it does. To read: a closed topic with a document a person reads (READABLE; scripts, backups and data are not
+// read). In progress: the live topics of the other operator, a line each. Done: the rest as one line of titles.
 //   - what was seen is one mark a repo, not a flag an item: every piece of work of the flow is a commit (brain: done,
 //     results, decisions, skills; project: the outputs a closed topic left in vystupy/). The list reads `<mark>..<tip>` of
 //     every brain and project of the machine and moves each mark to the tip it read: seen = listed. A mark is a commit,
@@ -29,11 +33,9 @@ import { feedEvent, brainRepos } from './board/state.mjs';
 import { pullBrains } from './board/pull.mjs';
 
 export const FIRST_DAYS = 7;
-/** Topics of one brain in the list; the rest is a count. */
-const MAX_TOPICS = 40;
 const SHOWN_KNOWLEDGE = 5;
-/** Documents of one topic in the list (a topic of drafts published 18 pages). */
-const SHOWN_DOCS = 6;
+/** Documents of one topic in the list (a topic of drafts published 18 pages; the first of a line is what a reader opens). */
+const SHOWN_DOCS = 3;
 const more = (list, shown) => (list.length > shown ? ` · … a ${list.length - shown} ďalších` : '');
 
 /** The marks of this machine: { marks: { <repo dir>: { sha, at } } }. WORKFLOW_MISSED_STATE replaces the file (tests). */
@@ -105,10 +107,11 @@ function recordBefore(brainDir, sha, id) {
 }
 
 /**
- * The documents of a topic, newest first: [{ name, file, where, url }]. The outputs a closed topic left in vystupy/, then
- * the pages it showed the operator (results with an artifact url, results.mjs): of a live topic with the file in the
- * project repo of the topic (repoStore), of a closed one the artifact only (its file ended with the topic). The artifact
- * of another account opens only when its author shared it; the file in git opens for every operator of the brain.
+ * The documents of a topic: [{ name, file, where, url }]. A closed topic: the outputs its done triage kept in vystupy/,
+ * with the artifact of the same name (a page the triage let end was a step of the work, not a document). A live topic:
+ * the pages it showed the operator (results with an artifact url, results.mjs), newest first, with the file in the
+ * project repo of the topic (repoStore). The artifact of another account opens only when its author shared it; the file
+ * in git opens for every operator of the brain.
  */
 function documents(t, repos) {
   const rec = t.rec || {};
@@ -117,7 +120,7 @@ function documents(t, repos) {
   const docs = t.outputs.map((d) => ({ name: path.basename(d.rel), file: fs.existsSync(d.abs) ? d.abs : null, where: `${d.repo}/${d.rel}`, url: urls.get(path.basename(d.rel)) || null }));
   const named = new Set(docs.map((d) => d.name));
   const project = t.done ? null : repos.find((r) => r.name === (rec.repos?.main || rec.project));
-  for (const [name, r] of shown) {
+  for (const [name, r] of t.done ? [] : shown) {
     if (named.has(name)) continue;
     let file = null;
     try { file = project ? path.join(project.dir, dataRel(project.dir, 'topics'), t.id, name) : null; } catch { file = null; }
@@ -133,7 +136,7 @@ const sharedBrain = (b, here) => { try { return subdirs(dataPath(b.dir, 'logs'))
 
 /**
  * The work of the others since the marks: { root, since, first, brains: [{ name, domain, topics, cancelled, decisions,
- * skills, more }], tips: { dir: sha }, pulled }. `since` (ms) reads a window and leaves the marks; `all` keeps the work of
+ * skills }], tips: { dir: sha }, pulled }. `since` (ms) reads a window and leaves the marks; `all` keeps the work of
  * this machine's own identity; `pull: false` reads the brains as they are (tests).
  */
 export function missed({ root = null, ctx = null, since = null, all = false, pull = true, now = Date.now(), env = process.env } = {}) {
@@ -218,7 +221,9 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
     const cancelled = shown.filter((t) => t.done?.cancel);
     const kept = shown.filter((t) => !t.done?.cancel);
     if (!kept.length && !cancelled.length && !decisions.length && !skills.size) continue;
-    out.push({ name: b.name, domain, topics: kept.slice(0, MAX_TOPICS), more: Math.max(0, kept.length - MAX_TOPICS), cancelled, decisions, skills: [...skills] });
+    // Every topic is listed: the marks move past all of them, and a topic cut from the list would count as seen unread
+    // (the first list of 2026-12-14 cut 21 of 61 topics).
+    out.push({ name: b.name, domain, topics: kept, cancelled, decisions, skills: [...skills] });
   }
   return { root: base, since: oldest, first, brains: out, tips, pulled };
 }
@@ -238,28 +243,43 @@ const STATE_TEXT = { [QUESTION]: 'čaká na odpoveď', [WAITING]: 'čaká', [DON
 /** One link of a document: the file in the clone, and its artifact when the topic published it. */
 const docLink = (d) => (d.file ? `[${d.name}](${d.file})${d.url ? ` ([artefakt](${d.url}))` : ''}` : d.url ? `[${d.name}](${d.url}) (artefakt)` : `${d.name} (${d.where}, v klone ešte nie je: git pull)`);
 
-/** The list as Markdown lines for the operator (Slovak: the reader is the operator, the agent passes it on as it is). */
+/** A document a person reads (not a script, a backup or data). */
+export const READABLE = /\.(md|html?|docx?|pdf|xlsx?|pptx?|odt)$/i;
+const readable = (t) => (t.docs || []).filter((d) => READABLE.test(d.name));
+const titleOf = (t, n = 80) => oneLine(t.rec?.title || t.rec?.subject || t.id, n);
+const docsLine = (docs, n) => `${docs.slice(0, n).map(docLink).join(' · ')}${more(docs, n)}`;
+
+/** The list as Markdown lines for the operator, in triage (Slovak: the agent passes it on as it is). */
 export function missedLines(res, { since = null } = {}) {
   const from = res.since ? localTime(res.since) : null;
   const head = since !== null ? `Práca od ${from}` : res.first ? `Práca za posledných ${FIRST_DAYS} dní (prvý výpis na tomto stroji)` : `Čo si zameškal od ${from}`;
   if (!res.brains.length) return [`${head}: nič nové.`];
   const lines = [`**${head}**`];
   for (const b of res.brains) {
-    lines.push('', `### ${b.domain}`);
-    for (const t of b.topics) {
-      const rec = t.rec || {};
-      const title = oneLine(rec.title || rec.subject || t.id, 90);
-      const state = t.done ? `hotová ${dayOf(t.done.t)}` : t.created && !t.steps && !t.results ? `nová ${dayOf(t.t)}` : `${STATE_TEXT[rec.turn?.state] || 'beží'} (${dayOf(t.t)})`;
-      lines.push(`- **${title}** · ${state} · ${[...t.who].join(', ') || '?'}`);
-      if (rec.title && rec.subject && rec.subject !== rec.title) lines.push(`  ${oneLine(rec.subject, 200)}`);
-      if (t.done?.verified) lines.push(`  Overenie: ${oneLine(t.done.verified, 300)}`);
-      const docs = t.docs || [];
-      if (docs.length) lines.push(`  Dokumenty: ${docs.slice(0, SHOWN_DOCS).map(docLink).join(' · ')}${more(docs, SHOWN_DOCS)}`);
+    const live = b.topics.filter((t) => !t.done);
+    const closed = b.topics.filter((t) => t.done);
+    const toRead = closed.filter((t) => readable(t).length);
+    const rest = closed.filter((t) => !readable(t).length);
+    const who = [...new Set(b.topics.flatMap((t) => [...t.who]))].join(', ');
+    lines.push('', `### ${b.domain}: ${b.topics.length} tém${who ? ` (${who})` : ''}`);
+    if (toRead.length) {
+      lines.push('', `**Na prečítanie (${toRead.length})**: hotové témy s dokumentom`);
+      for (const t of toRead) lines.push(`- **${titleOf(t)}** · ${dayOf(t.done.t)}: ${docsLine(readable(t), SHOWN_DOCS)}`);
     }
-    if (b.more) lines.push(`- … a ${b.more} ďalších tém`);
-    if (b.cancelled.length) lines.push(`- Zrušené: ${b.cancelled.map((t) => oneLine(t.rec?.title || t.id, 60)).join(', ')}`);
-    if (b.decisions.length) lines.push(`- Nové rozhodnutia (${b.decisions.length}): ${b.decisions.slice(0, SHOWN_KNOWLEDGE).join('; ')}${more(b.decisions, SHOWN_KNOWLEDGE)}`);
-    if (b.skills.length) lines.push(`- Zmenené skilly (${b.skills.length}): ${b.skills.slice(0, SHOWN_KNOWLEDGE).join(', ')}${more(b.skills, SHOWN_KNOWLEDGE)}`);
+    if (live.length) {
+      lines.push('', `**Rozpracované (${live.length})**`);
+      for (const t of live) {
+        const docs = readable(t);
+        lines.push(`- **${titleOf(t)}** · ${STATE_TEXT[t.rec?.turn?.state] || 'beží'}${docs.length ? `: ${docsLine(docs, 2)}` : ''}`);
+      }
+    }
+    if (rest.length) lines.push('', `**Hotové bez dokumentu (${rest.length})**: ${rest.map((t) => titleOf(t, 60)).join(' · ')}`);
+    const know = [
+      b.decisions.length ? `${b.decisions.length} nových rozhodnutí` : '',
+      b.skills.length ? `zmenené skilly ${b.skills.slice(0, SHOWN_KNOWLEDGE).join(', ')}${more(b.skills, SHOWN_KNOWLEDGE)}` : '',
+      b.cancelled.length ? `zrušené ${b.cancelled.map((t) => titleOf(t, 60)).join(', ')}` : '',
+    ].filter(Boolean);
+    if (know.length) lines.push('', `**Ďalej**: ${know.join('; ')}`);
   }
   return lines;
 }

@@ -7,7 +7,7 @@ description: Použi, keď sa operátor pýta, čo zameškal, čo je nové, čo s
 
 Brain zdieľajú dvaja operátori. Jeden nevidí prácu vlákien druhého a nevie, kde sú jej dokumenty a artefakty. Tento skill dá zoznam tej práce od posledného výpisu.
 
-1. `node ${CLAUDE_PLUGIN_ROOT}/bin/overview.mjs missed` vypíše prácu ostatných operátorov od posledného výpisu na tomto stroji. Ide po brainoch a témach: kto, čo, veta overenia, dokumenty (súbor vo `vystupy/` projektu) a artefakty. Prvý výpis stroja ukáže posledných 7 dní.
+1. `node ${CLAUDE_PLUGIN_ROOT}/bin/overview.mjs missed` vypíše prácu ostatných operátorov od posledného výpisu na tomto stroji, po brainoch a v triáži: **Na prečítanie** (hotové témy s dokumentom: súbor vo `vystupy/` projektu, artefakt), **Rozpracované** (témy, ktoré bežia), **Hotové bez dokumentu** (jeden riadok názvov) a **Ďalej** (rozhodnutia, skilly, zrušené témy). Prvý výpis stroja ukáže posledných 7 dní.
 2. Výstup daj operátorovi do odpovede celý a bez zmeny. Je to zoznam v chate: nie artefakt, nie `html_preview`, nie súhrn. Odkazy nechaj tak: súbor otvorí T3, artefakt claude.ai.
 3. Výpis posunie značku. Ďalší výpis ukáže iba novšiu prácu: videné = vypísané.
 4. Znova ukázať: `missed --since 7d` alebo dátum (`--since 2026-12-10`). Značku nepohne. Aj práca tohto stroja: `--all`.
