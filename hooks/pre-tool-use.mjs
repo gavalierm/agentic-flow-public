@@ -29,6 +29,7 @@ function inWorkFiles(ctx, abs) {
 }
 const workDirText = (ctx) => toPosix(workDir(ctx));
 import { inWorkScratch, ownedEdit, claimForCall, createdByThread, inPlaceEdits, snapshotShell, foreignScratch } from '../scripts/own-files.mjs';
+import { orphanEdit } from '../scripts/foreign-edits.mjs';
 import { catalogPreTool } from '../scripts/catalog/pretool.mjs';
 import { bigWriteDeny } from '../scripts/materialy.mjs';
 import { isDataIndexPath, INDEX_FILE } from '../scripts/data-index.mjs';
@@ -1030,7 +1031,8 @@ export function bashEdits(command, cwd = process.cwd()) {
 
 /**
  * `git restore <paths>` / `git checkout [<rev>] -- <paths>` that only drops the thread's own edits (P-018, operator
- * 2026-11-03: cleaning up after yourself never asks). Every uncommitted file under the paths must be an own edit;
+ * 2026-11-03: cleaning up after yourself never asks) or the edits another thread left in a topic that ended (operator
+ * 2026-12-14). Every uncommitted file under the paths must be one of them;
  * any other git history operation in the command, or no explicit path, keeps the confirmation.
  */
 export function restoresOnlyOwn(ctx, command, cwd) {
@@ -1062,7 +1064,8 @@ export function restoresOnlyOwn(ctx, command, cwd) {
       const top = git(['rev-parse', '--show-toplevel'], { cwd: dir });
       if (!top.ok) return false;
       const diff = git(['diff', '--name-only', 'HEAD', '--', abs], { cwd: top.stdout });
-      if (!diff.ok || !diff.stdout.split('\n').filter(Boolean).every((rel) => ownedEdit(ctx, path.resolve(top.stdout, rel)))) return false;
+      // An uncommitted edit another thread left in a topic that ended is no live work either (scripts/foreign-edits.mjs).
+      if (!diff.ok || !diff.stdout.split('\n').filter(Boolean).every((rel) => { const f = path.resolve(top.stdout, rel); return ownedEdit(ctx, f) || orphanEdit(ctx, f); })) return false;
     }
     found = true;
   }

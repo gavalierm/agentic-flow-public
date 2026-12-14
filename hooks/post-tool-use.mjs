@@ -17,7 +17,8 @@ import path from 'node:path';
 import { heldTopics, topicCopyPath, taskCopyPaths } from '../scripts/topic.mjs';
 import { pushFailureLines, clearPushFailures } from '../scripts/push-hook.mjs';
 import { settleCall, settleShell, recordScratch, inWorkScratch } from '../scripts/own-files.mjs';
-import { bashTargets, bashEdits } from './pre-tool-use.mjs';
+import { bashTargets, bashEdits, shellDirs } from './pre-tool-use.mjs';
+import { blockedLines } from '../scripts/foreign-edits.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { recordPublish, loadsProposal } from '../scripts/artifacts.mjs';
@@ -177,8 +178,20 @@ export async function run(input, now = Date.now()) {
   if (!input.agent_id && ctx.brainDir && ctx.thread && input.session_id && input.hook_event_name !== 'PostToolUseFailure' && loadsProposal(input)) patchThreadState(ctx.brainDir, ctx.thread, { proposal_loaded: input.session_id });
   // P-061: a waker armed by this call (background task or agent, scheduler, mail) lets the turn end waiting.
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));
-  const lines = [shown, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
+  // Operator 2026-12-14: git refused a pull, merge or checkout over local changes: whose they are (scripts/foreign-edits.mjs).
+  const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
+  const lines = [shown, ...blocked, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
+}
+
+/** The lines of scripts/foreign-edits.mjs for a shell call whose output holds git's refusal over local changes, or []. */
+function blockedOutput(ctx, input) {
+  if (input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') return [];
+  const r = input.tool_response || {};
+  const text = [input.error, r.error, r.stderr, r.stdout, typeof r === 'string' ? r : ''].filter((x) => typeof x === 'string').join('\n');
+  if (!text.includes('would be overwritten by')) return [];
+  const cwd = input.cwd || process.cwd();
+  try { return blockedLines(ctx, text, [...shellDirs(String(input.tool_input?.command || ''), cwd), ctx.projectDir]); } catch { return []; }
 }
 
 /**

@@ -80,10 +80,14 @@ function withOwnEdits(state, changes) {
  * that still waits (its call did not run, or failed before it wrote) keeps a file that was own while it is unchanged.
  */
 export function ownedEdit(ctx, abs) {
-  const h = ownEdits(ctx)?.[abs];
-  if (!h) return false;
-  const left = isPending(h) ? h.split(':')[2] : h;
+  const left = editHash(ownEdits(ctx)?.[abs]);
   return Boolean(left && left === fileHash(abs));
+}
+
+/** The hash a thread left in a file by an own-edit entry (a waiting claim: the hash before its call), or ''. */
+export function editHash(h) {
+  if (typeof h !== 'string') return '';
+  return (isPending(h) ? h.split(':')[2] : h) || '';
 }
 
 /** Files this thread created (P-018): rewriting or deleting them is recoverable from the agent's own work. */
