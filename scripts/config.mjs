@@ -584,7 +584,9 @@ export function servicesDir(env = process.env) {
  * `{ field: false }` skips the field (a hook keeps the domain above the project and reports the error instead).
  */
 export function resolveDomain(projectDir, home = os.homedir(), { field = true } = {}) {
-  const up = domainAbove(projectDir, home);
+  // A worktree outside the domain folder (a T3 worktree under ~/.t3/worktrees, a scheduled task) belongs to the domain of
+  // its main checkout: every script failed there with "no .agentic-domain lies above the project" (report-1e145d5c).
+  const up = domainAbove(projectDir, home) || worktreeDomain(projectDir, home);
   const rel = field ? readWorkflowConfig(projectDir).domain : undefined;
   if (typeof rel !== 'string' || !rel.trim()) return up;
   const cfgFile = path.join(projectDir, WORKFLOW_CONFIG);
@@ -606,6 +608,11 @@ export function markerAbove(dir) {
     }
     if (p === path.dirname(p)) return null;
   }
+}
+
+function worktreeDomain(projectDir, home) {
+  const main = mainCheckout(projectDir);
+  return samePath(main, projectDir) ? null : domainAbove(main, home);
 }
 
 function domainAbove(projectDir, home) {

@@ -58,5 +58,25 @@ test('code topic in a domain: git worktree <domain>/.worktrees/<repo>/<id> on to
   } finally { fx.cleanup(); }
 });
 
+// report-1e145d5c (2026-12-14): a T3 scheduled task works in a worktree under ~/.t3/worktrees, outside the domain folder;
+// every script failed with "no .agentic-domain lies above the project". The domain of its main checkout holds; the write
+// boundary keeps the worktree inside and the rest outside.
+test('a worktree of a domain repo outside the domain folder: the domain of its main checkout; a write in it passes, outside is denied', () => {
+  const { fx, outside, cleanup } = domainFx();
+  try {
+    const wt = path.join(outside, 'wt');
+    fx.git(fx.project, 'worktree', 'add', '-q', '--detach', wt);
+    const cfg = JSON.parse(fs.readFileSync(path.join(fx.project, '.workflow.json'), 'utf8'));
+    fs.writeFileSync(path.join(wt, '.workflow.json'), JSON.stringify({ ...cfg, domain: '..' }));
+    assert.equal(fs.realpathSync(resolveDomain(wt).root), fs.realpathSync(fx.root));
+    const write = (file) => fx.hook('pre-tool-use.mjs', { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }, { cwd: wt });
+    let r = write(path.join(wt, 'a.txt'));
+    assert.equal(decision(r), null, reason(r));
+    r = write(path.join(outside, 'b.txt'));
+    assert.equal(decision(r), 'deny');
+    assert.match(reason(r), /outside the domain/);
+  } finally { cleanup(); }
+});
+
 // carol 2026-11-09
 // hooks review C3: one tokenizer for all write checks.

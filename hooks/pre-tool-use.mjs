@@ -868,7 +868,8 @@ function insideProject(ctx, abs) {
 function insideBoundary(ctx, abs) {
   // D-0056: the work of a topic and its work files live in a brain of layout 2, also when the brain lies beside the project.
   if (inWorkFiles(ctx, abs)) return true;
-  if (ctx.domain) return isInside(ctx.domain.root, abs) || ctx.domain.allowOutside.some((d) => isInside(d, abs));
+  // The project itself is inside: a worktree of a domain repo may lie outside the domain folder (T3 worktree, report-1e145d5c).
+  if (ctx.domain) return isInside(ctx.domain.root, abs) || Boolean(ctx.projectDir && isInside(ctx.projectDir, abs)) || ctx.domain.allowOutside.some((d) => isInside(d, abs));
   return isInside(ctx.projectDir, abs) || isInside(topicsDir(ctx.projectDir), abs) || Boolean(ctx.persona && managedProjectOf(ctx.projectDir, abs))
     || allowOutside(ctx.policy).paths.some((d) => isInside(d, abs));
 }
@@ -903,7 +904,7 @@ function rightsPathWrite(ctx, targets) {
   const own = ctx.domain?.root || ctx.projectDir;
   // The path a link reaches counts too: a link in the domain to another brain opens nothing.
   targets = targets.flatMap((t) => { const real = realPathLoose(t); return real === path.resolve(t) ? [t] : [t, real]; });
-  const out = targets.filter((t) => !(own && isInside(own, t)) && !(ctx.brainDir && isInside(ctx.brainDir, t)));
+  const out = targets.filter((t) => !(own && isInside(own, t)) && !(ctx.projectDir && isInside(ctx.projectDir, t)) && !(ctx.brainDir && isInside(ctx.brainDir, t)));
   if (!out.length) return null;
   const config = machineConfigDir();
   let brains = null;
