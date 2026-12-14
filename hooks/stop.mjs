@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
-import { textImages, recordShown } from '../scripts/shown-images.mjs';
+import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
 import { removeSecretFiles } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
@@ -385,15 +385,18 @@ export function tidyWork(ctx, work, { waiting = false, now = Date.now(), signals
   if (!home || hasScratch(home)) return;
   const st = readThreadState(ctx.brainDir, ctx.thread);
   const check = !(st.tmp_checked_at && now - Date.parse(st.tmp_checked_at) < SIZE_CHECK_MS);
+  const shown = st[SHOWN_FIELD] || [];
   for (const t of work) {
     const tmp = topicWorkDir(ctx.brainDir, ctx.projectDir, t.id);
     if (!tmp || !fs.existsSync(tmp)) continue;
     try {
-      if (!waiting) clearHelpers(tmp);
-      pruneBackups(backupFolders(tmp));
+      // An image this thread showed in T3 stays where it is (scripts/shown-images.mjs).
+      const kept = shownTargets(shown, [tmp]);
+      if (!waiting) clearHelpers(tmp, kept);
+      pruneBackups(backupFolders(tmp).filter((d) => !shownTargets(kept, [d]).length));
       // With the size check, once an hour: work copies of skills that hold only versions the git of the brain has.
       // Before the size line, so it counts what stays. Not while the turn waits for a job (it may run from a copy).
-      const copies = check && !waiting ? skillCopiesLine(t.id, clearSkillCopies(ctx.brainDir, tmp, { now })) : null;
+      const copies = check && !waiting ? skillCopiesLine(t.id, clearSkillCopies(ctx.brainDir, tmp, { now, keep: kept })) : null;
       if (copies) signals.push(copies);
       const line = check ? sizeLine(t.id, tmp, TMP_WARN_BYTES) : null;
       if (line) signals.push(line);

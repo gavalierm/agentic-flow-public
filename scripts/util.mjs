@@ -114,7 +114,8 @@ export function relPosix(from, to) {
   return toPosix(path.relative(from, to));
 }
 
-function lexicallyInside(parent, child) {
+/** `child` is `parent` or lies under it, by the path alone (no realpath: cheap for many pairs). */
+export function lexicallyInside(parent, child) {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
@@ -230,6 +231,16 @@ export function removeTree(abs) {
   for (const e of names) left += removeTree(path.join(abs, e));
   if (!left) { try { fs.rmdirSync(abs); } catch { /* held open: an empty folder stays */ } }
   return left;
+}
+
+/** removeTree that leaves the files of `keep` (absolute paths) and the folders that hold them. Returns the files held open. */
+export function removeTreeExcept(abs, keep = []) {
+  const inside = keep.filter((f) => lexicallyInside(abs, f));
+  if (!inside.length) return removeTree(abs);
+  if (inside.includes(abs)) return 0;
+  let names = [];
+  try { names = fs.readdirSync(abs); } catch { return 0; }
+  return names.reduce((left, e) => left + removeTreeExcept(path.join(abs, e), inside), 0);
 }
 
 /** The file `rel` of `dir` holds only the start of the blob `ref`: git was writing it when it died. */

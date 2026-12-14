@@ -1,7 +1,7 @@
 // Single writer for the brain repository (P-040, P-037, P-025, P-013).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
+import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, readThreadState } from './config.mjs';
 import { rightsChanges, rightsRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
@@ -110,10 +110,13 @@ function backToHead(brainDir, rels, mtimes = {}) {
   return held;
 }
 
-/** Paths removed in git whose files a program held: tried again at every lock, dropped once gone (or committed anew). */
-function later(brainDir, rels) {
+/**
+ * Paths removed in git whose files a program held: tried again at every lock, dropped once gone (or committed anew).
+ * `spare`: files outside git that stay (op.spare of the write); a retry at a later lock no longer knows them.
+ */
+function later(brainDir, rels, spare = []) {
   const file = cleanupPath(brainDir);
-  const all = [...new Set([...(readJson(file, []) || []), ...rels])].filter((rel) => !git(['cat-file', '-e', `HEAD:${rel}`], { cwd: brainDir }).ok && removeTree(path.join(brainDir, rel)));
+  const all = [...new Set([...(readJson(file, []) || []), ...rels])].filter((rel) => !git(['cat-file', '-e', `HEAD:${rel}`], { cwd: brainDir }).ok && removeTreeExcept(path.join(brainDir, rel), spare));
   if (all.length) fs.writeFileSync(file, JSON.stringify(all)); else fs.rmSync(file, { force: true });
   return all;
 }
@@ -934,7 +937,7 @@ function applyWrite(ctx, { ops, message, sync, extraEnv, touched, undo, note, ke
     deployIgnores = refreshDeployIgnores(brainDir, env);
     if (deployIgnores.length) { touched.push(...deployIgnores.map((x) => x.file)); note(touched); }
   } catch (err) { undo(); throw err; }
-  return commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, keep, journal, mtimes });
+  return commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, spare: ops.flatMap((op) => (op.remove && op.spare) || []), keep, journal, mtimes });
 }
 
 function applyOps(brainDir, ops, touched, deferred) {
@@ -951,6 +954,8 @@ function applyOps(brainDir, ops, touched, deferred) {
       const abs = path.join(brainDir, op.path);
       // Windows refuses to remove a file or a folder a program holds (the shell stands in it, a viewer shows it): a moment
       // later it often goes. A folder that stays without a file is no change for git: the removal is complete.
+      // `spare`: files outside git that stay (images a thread showed in T3, scripts/shown-images.mjs).
+      if (op.spare?.length) { if (removeTreeExcept(abs, op.spare)) throw new Error(`${op.path}: could not be removed (a program holds a file of it open); nothing changed, close it and run the step again`); continue; }
       try { fs.rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
       catch (err) { if (removeTree(abs)) throw new Error(`${op.path}: could not be removed (${err.code || err.message}: a program holds a file of it open); nothing changed, close it and run the step again`); }
     } else if (op.append !== undefined) {
@@ -968,7 +973,7 @@ function applyOps(brainDir, ops, touched, deferred) {
   }
 }
 
-function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, keep, journal, mtimes }) {
+function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, spare, keep, journal, mtimes }) {
   const { brainDir } = ctx;
   const staged = git(['diff', '--cached', '--quiet'], { cwd: brainDir });
   const result = { committed: false, sha: null, sync: null, unpushed: unpushedCount(brainDir), warnings: [], deployIgnores };
@@ -986,7 +991,7 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
     result.sha = git(['rev-parse', '--short', 'HEAD'], { cwd: brainDir }).stdout;
   }
   // The removal is in git (or the path never was): its files leave the disk now. What a program holds goes later.
-  const held = deferred.length ? later(brainDir, deferred) : [];
+  const held = deferred.length ? later(brainDir, deferred, spare) : [];
   // The write is through before the network: a slow push must not look like an interrupted write to a later lock holder.
   fs.rmSync(journal, { force: true });
   if (held.length) result.warnings.push(`removed in git, but a program holds file(s) of ${held.join(', ')} open on this machine: they go at a later brain write, nothing to do`);

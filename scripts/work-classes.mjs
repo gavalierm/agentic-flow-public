@@ -19,7 +19,7 @@ import { sizeOf, human, tmpFiles, workFinding } from './leftovers.mjs';
 import { MAIN, hasScratch, topicHome } from './layout.mjs';
 import { workDir, HELPER_DIR, BACKUP_DIR } from './topic-files.mjs';
 export { HELPER_DIR, BACKUP_DIR };
-import { git } from './util.mjs';
+import { git, removeTreeExcept, lexicallyInside } from './util.mjs';
 
 export const BACKUP_DIRS = Object.freeze(new Set([BACKUP_DIR, 'zaloha', 'zalohy']));
 export const BACKUP_KEEP = 3;
@@ -40,14 +40,15 @@ export function helperDir(ctx, dir = workDir(ctx)) {
   return path.basename(path.dirname(dir)) === MAIN ? null : path.join(dir, HELPER_DIR);
 }
 
-/** Remove the content of tmp/_pomocne/ (the folder stays): { files, bytes } removed. */
-export function clearHelpers(tmp) {
+/** Remove the content of tmp/_pomocne/ (the folder stays) except the files of `keep` (images shown in T3): { files, bytes } removed. */
+export function clearHelpers(tmp, keep = []) {
   const dir = path.join(tmp, HELPER_DIR);
   let entries = [];
   try { entries = fs.readdirSync(dir); } catch { return { files: 0, bytes: 0 }; }
   const out = { files: 0, bytes: 0 };
   for (const name of entries) {
     const p = path.join(dir, name);
+    if (keep.some((f) => lexicallyInside(p, f))) { removeTreeExcept(p, keep); continue; }
     const w = sizeOf(p);
     try { fs.rmSync(p, { recursive: true, force: true }); out.files += w.files; out.bytes += w.bytes; } catch { /* in use */ }
   }
@@ -142,9 +143,10 @@ function plainFiles(dir) {
  * file stays whole (its tests need the files beside it). Folders the removal left empty go too.
  * Cost (P-079): one walk of the folder names; git runs only when an old copy exists. Returns [{ dir, files, bytes }].
  */
-export function clearSkillCopies(brainDir, tmp, { now = Date.now(), keepMs = SKILL_COPY_KEEP_MS } = {}) {
+export function clearSkillCopies(brainDir, tmp, { now = Date.now(), keepMs = SKILL_COPY_KEEP_MS, keep = [] } = {}) {
   const old = [];
   for (const dir of skillCopies(tmp)) {
+    if (keep.some((f) => lexicallyInside(dir, f))) continue;
     const files = plainFiles(dir);
     if (files?.length && files.every((f) => now - f.time >= keepMs)) old.push({ dir, files });
   }

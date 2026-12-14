@@ -6,7 +6,8 @@
 // migration of an older repo (scripts/migrate.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { removeTree } from './util.mjs';
+import { removeTreeExcept } from './util.mjs';
+import { shownImages, shownTargets, sweepShown, SHOWN_KEEP_DAYS } from './shown-images.mjs';
 import { isWakeTurn, supervisorTurn, dialogAnsweredInTurn } from './config.mjs';
 import { bellContinuation } from './waker.mjs';
 import { brainWrite, readHolder, isHolderOf } from './brain.mjs';
@@ -130,7 +131,8 @@ export function handoverTask(text) {
 
 /**
  * Remove tmp/ of the closing topic (outside git): temy/<id>/tmp/ of the brain and of a project in layout 2, and the
- * given folders (tmp/ of a topic moved to the hidden archive); nothing else. Returns the removed folders (absolute).
+ * given folders (tmp/ of a topic moved to the hidden archive); nothing else. An image a thread showed in T3 stays
+ * SHOWN_KEEP_DAYS (scripts/shown-images.mjs); kept images of older topics past that go. Returns the removed folders.
  */
 export function removeTopicTmp(brainDir, projectDir, id, extra = []) {
   const dirs = new Set(extra.map((d) => path.resolve(d)));
@@ -138,14 +140,18 @@ export function removeTopicTmp(brainDir, projectDir, id, extra = []) {
     if (!root || hasScratch(root)) continue;
     dirs.add(path.resolve(workDirFor(root, id)));
   }
+  const shown = shownImages(brainDir);
   const removed = [];
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     // After the topic is closed in git: a file a program holds must not fail the close (the mail close and the thread
     // settle come after this). What stays is outside git.
-    const left = removeTree(dir);
-    removed.push(left ? `${dir} (${left} file(s) stay: a program holds them open)` : dir);
+    const kept = shownTargets(shown, [dir]);
+    const left = removeTreeExcept(dir, kept);
+    const notes = [left && `${left} file(s) stay: a program holds them open`, kept.length && `${kept.length} image(s) shown in T3 stay ${SHOWN_KEEP_DAYS} days`].filter(Boolean);
+    removed.push(notes.length ? `${dir} (${notes.join('; ')})` : dir);
   }
+  sweepShown(brainDir, projectDir);
   return removed;
 }
 

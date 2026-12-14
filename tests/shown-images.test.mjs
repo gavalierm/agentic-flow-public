@@ -36,3 +36,45 @@ test('an image the thread showed in T3 stays: rm -rf of its folder and an overwr
 test('images in a message: absolute paths only, angle brackets and escapes', () => {
   assert.deepEqual(textImages('![a](/x/a.png) ![b](</x/b c.jpg>) ![c](rel/c.png) ![d](/x/d%20e.webp) [f](/x/f.png) ![g](/x/g.txt)'), ['/x/a.png', '/x/b c.jpg', '/x/d e.webp']);
 });
+
+// operator 2026-12-14 ("na chvíľu tam boli a nestihol som si ich ani pozrieť"): done --topic removed tmp/ of the topic a
+// minute after the thread showed its screenshots; the end of a turn empties tmp/_pomocne/. Both keep a shown image.
+test('done --topic (layout 3) keeps the images a thread showed and removes the rest; kept images of a gone topic go after 30 days', async () => {
+  const { domain3 } = await import('./layout-2-helpers.mjs');
+  const fx = domain3({ defaultRepo: 'project', web: false });
+  try {
+    const tmp = (...p) => path.join(fx.brain, 'topics', ...p);
+    const put = (f) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); return f; };
+    assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Snímky', '--class', 'ops']).status, 0);
+    const shot = put(tmp('t1', 'tmp', 'v1', 'a.png'));
+    const helper = put(tmp('t1', 'tmp', '_pomocne', 'c.png'));
+    put(tmp('t1', 'tmp', 'v1', 'b.log'));
+    const old = put(tmp('gone', 'tmp', 'x.png'));
+    const fresh = put(tmp('gone', 'tmp', 'y.png'));
+    const day = 86400;
+    fs.utimesSync(old, Date.now() / 1000 - 31 * day, Date.now() / 1000 - 31 * day);
+    fx.thread({ shown_images: [shot, helper] });
+    const r = fx.run('done.mjs', ['--topic', '--verified', 'observed', '--knowledge', 'nic nové']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /2 image\(s\) shown in T3 stay 30 days/);
+    assert.ok(fs.existsSync(shot) && fs.existsSync(helper), 'the shown images stay');
+    assert.ok(!fs.existsSync(tmp('t1', 'tmp', 'v1', 'b.log')) && !fs.existsSync(tmp('t1', '.tema.json')), 'the rest of the topic ends');
+    assert.ok(!fs.existsSync(old) && fs.existsSync(fresh), 'a kept image of a gone topic goes after 30 days');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('the end of a turn empties tmp/_pomocne/ except a shown image', async () => {
+  const { clearHelpers } = await import('../scripts/work-classes.mjs');
+  const fx = setup();
+  try {
+    const tmp = path.join(fx.project, 'w');
+    const keep = path.join(tmp, '_pomocne', 'v1', 'a.png');
+    for (const f of [keep, path.join(tmp, '_pomocne', 'v1', 'b.png'), path.join(tmp, '_pomocne', 'log.txt')]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); }
+    clearHelpers(tmp, [keep]);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, '_pomocne'), { recursive: true }).sort(), ['v1', path.join('v1', 'a.png')]);
+  } finally {
+    fx.cleanup();
+  }
+});

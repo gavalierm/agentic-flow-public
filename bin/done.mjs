@@ -43,6 +43,7 @@ import { PROJECT_KNOWLEDGE, REPO_HANDOVER } from '../scripts/repo-knowledge.mjs'
 import { scratchReminder, citedScratch, topicResultsLabel } from '../scripts/materialy.mjs';
 import { resultsActive, syncResults, citedWork, tmpOwner, savedLine, countFiles, hasWrites, writeRepoResults, resultsHome } from '../scripts/results.mjs';
 import { readTopics } from '../scripts/records.mjs';
+import { shownImages, shownTargets } from '../scripts/shown-images.mjs';
 import { handoverTask, confirmRefusal, bellRefusal, ownStepRequested, removeTopicTmp, parseTypeTriage, typeTriageListing, UNCLEAR, NEW_TYPE } from '../scripts/triage.mjs';
 import { hasTypeTriage, targetRepos, targetRepoDir, targetBranch, targetProtected, topicBranch, contentBranch, contentWrite, contentWhere, outputTypes, withTopicHeader, onOrigin, mergedInto, mergeRequest } from '../scripts/target.mjs';
 import { cloneMerge, fastForwardCheckout } from '../scripts/own-clone.mjs';
@@ -704,6 +705,11 @@ function writeOutputs(ctx, id, main, moves, leave = []) {
   return res;
 }
 
+/** The removal of topics/<id>/ (layout 3): images a thread showed in T3 stay in its tmp/ (scripts/shown-images.mjs). */
+function topicRemoval(ctx, base) {
+  return { path: base, remove: true, spare: shownTargets(shownImages(ctx.brainDir), [path.join(ctx.brainDir, base)]) };
+}
+
 function doneTopic3(ctx, id, topic, knowledge) {
   const holder = readHolder(ctx.brainDir, id);
   const targets = targetRepos(ctx, topic);
@@ -747,7 +753,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
   }
   // 3. Closed: topics/<id>/ ends (removed in git, no archive, spec 5), the worktrees go, the branch stays on origin.
   for (const line of args['keep-copy'] ? [] : removeCopies(ctx, id, topic, targets.list)) out(line);
-  const res = brainWrite(ctx, { ops: [{ path: base, remove: true }], internal: true, message: `done --topic ${id}: closed, topic removed (verified: ${String(args.verified).slice(0, 60)})` });
+  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic ${id}: closed, topic removed (verified: ${String(args.verified).slice(0, 60)})` });
   out(formatWriteResult(res, [`${base}/`]));
   for (const line of triageDone) out(line);
   out(`knowledge: ${knowledge}`);
@@ -798,7 +804,7 @@ function cancelTopic3(ctx, id, topic) {
     try { out(`cancel: ${there.length} result(s) of the topic removed from ${home.label()} [${contentWhere(contentWrite(ctx, home.repo.dir, id, { ops: [{ path: home.rel('').replace(/\/$/, ''), remove: true }], message: `done --topic --cancel ${id}: results of the topic end` }))}]`); }
     catch (err) { fail(`done --topic --cancel ${id}: the results of the topic in ${home.label()} were not removed, nothing removed in brain: ${err.message}`); }
   }
-  const res = brainWrite(ctx, { ops: [{ path: base, remove: true }], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` });
+  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` });
   out(formatWriteResult(res, [`${base}/`]));
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed`);
   out(`topic ${id} cancelled (spec 5.4): no triage, no merge; ${base}/ removed in git, ${topicBranch(id)} stays on origin${local.size ? ` (${[...local].join(', ')} has no origin: the branch stays in that repo)` : ''}; saved sources and facts stay.`);

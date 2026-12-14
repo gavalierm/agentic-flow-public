@@ -5,7 +5,8 @@
 //   L live      what an open topic works with: its handover and results, its work files changed in the last COLD_DAYS,
 //               its worktree;
 //   S sort      what waits for a decision: work files of an open topic nobody changed for COLD_DAYS, the saved results of a
-//               topic hotovo (the triage of done --topic), the worktree of a topic hotovo, a topic folder without a record;
+//               topic hotovo (the triage of done --topic), the worktree of a topic hotovo, a topic folder without a record
+//               (images a thread showed in T3 stay there after the topic ends: L, they go after SHOWN_KEEP_DAYS);
 //   B ballast   the work files of a topic hotovo (they end with the topic, P-062), a worktree without a topic;
 //   O operation the git history, logs, notes, the state of the machine.
 // The code of the repos is not measured. Read only. It walks every file, so it runs as its own process at low priority
@@ -23,6 +24,7 @@ import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { diskBytes } from '../leftovers.mjs';
 import { BACKUP_DIRS, BACKUP_KEEP } from '../work-classes.mjs';
 import { DONE, QUESTION, WAITING } from '../topic-state.mjs';
+import { IMAGE_RE, SHOWN_KEEP_DAYS } from '../shown-images.mjs';
 
 /** Work files of an open topic nobody changed for this long are to sort (the board's own threshold, no rule of the flow). */
 export const COLD_DAYS = 7;
@@ -92,11 +94,14 @@ export function scanDomain(b, { now = Date.now() } = {}) {
   for (const id of topicNames) {
     const state = states.get(id);
     const isDone = state === DONE, live = state === MAIN || LIVE.has(state);
-    const warm = bucket(), old = bucket(), kept = bucket();
+    const warm = bucket(), old = bucket(), kept = bucket(), shown = bucket();
     const dir = path.join(topicsDir, id), work = tmpName ? path.join(dir, tmpName) : dir;
+    // Images a thread showed in T3 stay after the topic ends (scripts/shown-images.mjs): no folder to look into.
+    const ended = !states.has(id) && id !== MAIN;
     walk(dir, (p, st, segs) => {
       const bytes = diskBytes(st, seen);
-      if (tmpName && segs[0] === tmpName) {
+      if (ended && tmpName && segs[0] === tmpName && IMAGE_RE.test(p)) { shown.bytes += bytes; shown.files += 1; }
+      else if (tmpName && segs[0] === tmpName) {
         const [label, isExport, isBackup] = material(segs.slice(1), st);
         (mat[label] ||= { b: 0, n: 0 }).b += bytes; mat[label].n += 1;
         if (isExport) { exports += 1; if (isBackup) backupDirs.add(path.dirname(p)); else if (st.mtimeMs < cold) oldExports += 1; }
@@ -118,6 +123,7 @@ export function scanDomain(b, { now = Date.now() } = {}) {
       // `main` without a record is the work folder of the threads that hold no topic (layout.mjs MAIN): nobody closes it.
       if (id === MAIN) add('S', id, 'pracovné súbory vlákien bez témy', all, { dir, why: 'vlákna bez témy tu nechali pracovné súbory, žiadna téma ich nezavrie', act: 'uložiť potrebné, zvyšok zmazať' });
       else add('S', id, 'priečinok bez záznamu témy', all, { dir, why: 'priečinok tém bez záznamu témy', act: 'zistiť pôvod' });
+      add('L', id, 'obrázky ukázané v T3', shown, { dir: work, why: `téma skončila, vlákno ich ukázalo a T3 ich kreslí zo súboru; zaniknú ${SHOWN_KEEP_DAYS} dní po zmene` });
     }
   }
   const ops = { bytes: 0, files: 0 };
