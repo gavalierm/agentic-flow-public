@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { clearHelpers, backupFolders, pruneBackups, sizeLine, repoWorkFinding, clearSkillCopies, SKILL_COPY_KEEP_MS } from '../scripts/work-classes.mjs';
+import { clearHelpers, backupFolders, pruneBackups, pruneSeries, SERIES_MIN_BYTES, sizeLine, repoWorkFinding, clearSkillCopies, SKILL_COPY_KEEP_MS } from '../scripts/work-classes.mjs';
 import { layoutFor } from '../scripts/layout.mjs';
 
 test('helpers go, backups keep the first and the last 3, the rest of tmp/ stays', () => {
@@ -103,4 +103,36 @@ test('a work copy of a skill goes only when git holds every file and nobody chan
     for (const d of ['edit', 'fresh', 'more']) assert.ok(fs.existsSync(path.join(tmp, d, 'alpha', 'run-alpha.mjs')), `${d} stays`);
     assert.ok(fs.existsSync(path.join(tmp, 'more', 'alpha', 'SKILL.md')), 'a copy with one new file stays whole');
   } finally { fs.rmSync(brain, { recursive: true, force: true }); }
+});
+
+// Operator 2026-12-15 ("how can the skill still make tens of GB"): a skill saved the whole shop export (75 MB) at each read;
+// the work folders of one brain held 41 of them. The newest snapshot of a series stays in its folder, an older large one
+// goes; a backup, a small series (a history) and a file the thread showed stay. A helper folder deeper in tmp/ is emptied too.
+test('the older large snapshots of a series go, backups, small series and shown files stay; nested helpers are emptied', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-series-'));
+  try {
+    const big = 'x'.repeat(SERIES_MIN_BYTES);
+    const put = (rel, body = big) => { fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.writeFileSync(path.join(tmp, rel), body); };
+    put('export-20261201T100000Z.csv');
+    put('export-20261214T081822Z.csv');
+    put('kat/export-20261202T100000Z.csv');
+    put('kat/export-20261203T100000Z.csv');
+    put('kat/export-20261205T100000Z.csv');
+    put('kat/shown-20261201T100000Z.png');
+    put('kat/shown-20261202T100000Z.png');
+    put('kat/visibility-20261201T100000Z.csv', 'small');
+    put('kat/visibility-20261202T100000Z.csv', 'small');
+    put('_zalohy/export-20261201T100000Z.csv');
+    put('_zalohy/export-20261202T100000Z.csv');
+    put('kat/_pomocne/export-20261204T100000Z.csv', 'h');
+    put('export.csv');
+    const shown = [path.join(tmp, 'kat', 'shown-20261201T100000Z.png')];
+    const removed = pruneSeries(tmp, { keep: shown }).map((r) => path.relative(tmp, r.file)).sort();
+    assert.deepEqual(removed, ['export-20261201T100000Z.csv', path.join('kat', 'export-20261202T100000Z.csv'), path.join('kat', 'export-20261203T100000Z.csv')]);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, 'kat')).sort(), ['_pomocne', 'export-20261205T100000Z.csv', 'shown-20261201T100000Z.png', 'shown-20261202T100000Z.png', 'visibility-20261201T100000Z.csv', 'visibility-20261202T100000Z.csv']);
+    assert.equal(fs.readdirSync(path.join(tmp, '_zalohy')).length, 2);
+    assert.ok(fs.existsSync(path.join(tmp, 'export.csv')));
+    assert.deepEqual(clearHelpers(tmp), { files: 1, bytes: 1 });
+    assert.deepEqual(fs.readdirSync(path.join(tmp, 'kat', '_pomocne')), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

@@ -45,7 +45,7 @@ import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLoc
 import { laterPromise, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
-import { clearHelpers, backupFolders, pruneBackups, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
+import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
@@ -375,8 +375,9 @@ export async function writeReplyHandovers(ctx, writes, signals = []) {
 }
 
 /**
- * Work files of the held topics (operator 2026-11-19, 13 GB in one domain): tmp/_pomocne/ is emptied unless the turn waits
- * for a job, the backup folders of a topic keep together the first and the last three backups, a work folder over the limit gives a line at most
+ * Work files of the held topics (operator 2026-11-19, 13 GB in one domain): the helper folders are emptied and the older
+ * snapshots of a series go unless the turn waits for a job, the backup folders of a topic keep together the first and the
+ * last three backups, a work folder over the limit gives a line at most
  * once an hour; with that check go the work copies of skills that hold nothing new (scripts/work-classes.mjs). Layout 1 (scratch/) and topic main (shared by threads) are left alone.
  */
 export function tidyWork(ctx, work, { waiting = false, now = Date.now(), signals = [] } = {}) {
@@ -394,6 +395,8 @@ export function tidyWork(ctx, work, { waiting = false, now = Date.now(), signals
       const kept = shownTargets(shown, [tmp]);
       if (!waiting) clearHelpers(tmp, kept);
       pruneBackups(backupFolders(tmp).filter((d) => !shownTargets(kept, [d]).length));
+      // Not while the turn waits for a job: it may read an older snapshot of its own.
+      if (!waiting) pruneSeries(tmp, { keep: kept });
       // With the size check, once an hour: work copies of skills that hold only versions the git of the brain has.
       // Before the size line, so it counts what stays. Not while the turn waits for a job (it may run from a copy).
       const copies = check && !waiting ? skillCopiesLine(t.id, clearSkillCopies(ctx.brainDir, tmp, { now, keep: kept })) : null;

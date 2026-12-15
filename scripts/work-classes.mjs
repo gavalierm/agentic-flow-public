@@ -6,6 +6,9 @@
 //     (D-0021 of a domain); the first one of the topic and the last BACKUP_KEEP stay, the end of a turn removes the rest.
 //     The limit counts all backup folders of the topic together (operator 2026-12-07: a limit for each folder left 62
 //     full shop exports, 4.2 GB, in 24 backup folders of one brain);
+//   - a series of snapshots (a large file whose name has a UTC stamp, `export-20261214T081822Z.csv`, outside the backup and
+//     helper folders): a full download a tool takes again at each run; the newest of each series in a folder stays, the end
+//     of a turn removes the older ones (operator 2026-12-15: 41 full shop exports of 75 MB in the work files of one brain);
 //   - temporary (the rest of tmp/): the state of the work; it stays until done --topic (P-062).
 //   - a work copy of a skill (a folder with SKILL.md in tmp/) is temporary while it holds a change. One that holds only
 //     versions the git of the brain has, and that nobody changed for a day, goes at the end of a turn (operator
@@ -40,36 +43,92 @@ export function helperDir(ctx, dir = workDir(ctx)) {
   return path.basename(path.dirname(dir)) === MAIN ? null : path.join(dir, HELPER_DIR);
 }
 
-/** Remove the content of tmp/_pomocne/ (the folder stays) except the files of `keep` (images shown in T3): { files, bytes } removed. */
-export function clearHelpers(tmp, keep = []) {
-  const dir = path.join(tmp, HELPER_DIR);
-  let entries = [];
-  try { entries = fs.readdirSync(dir); } catch { return { files: 0, bytes: 0 }; }
-  const out = { files: 0, bytes: 0 };
-  for (const name of entries) {
-    const p = path.join(dir, name);
-    if (keep.some((f) => lexicallyInside(p, f))) { removeTreeExcept(p, keep); continue; }
-    const w = sizeOf(p);
-    try { fs.rmSync(p, { recursive: true, force: true }); out.files += w.files; out.bytes += w.bytes; } catch { /* in use */ }
-  }
-  return out;
-}
-
-/** Backup folders in tmp/ (to the depth 3, not in node_modules or a dot folder). */
-export function backupFolders(tmp, depth = 3) {
+/**
+ * Folders of tmp/ named one of `names` (to the depth 3, not in node_modules or a dot folder). A helper or backup folder is
+ * not searched inside: what is in it is of its class.
+ */
+function foldersNamed(tmp, names, depth = 3) {
   const found = [];
   const walk = (dir, d) => {
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name) || e.name === HELPER_DIR) continue;
+      if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name)) continue;
       const p = path.join(dir, e.name);
-      if (BACKUP_DIRS.has(e.name)) found.push(p);
-      else if (d > 1) walk(p, d - 1);
+      if (names.has(e.name)) found.push(p);
+      else if (d > 1 && e.name !== HELPER_DIR && !BACKUP_DIRS.has(e.name)) walk(p, d - 1);
     }
   };
   walk(tmp, depth);
   return found;
+}
+const HELPER_DIRS = new Set([HELPER_DIR]);
+
+/**
+ * Remove the content of the helper folders of tmp/ (the folders stay) except the files of `keep` (images shown in T3):
+ * { files, bytes } removed. Also a helper folder in a folder of the work (`work-dir.mjs --helper` of a skill given
+ * --work-dir <folder>): 13 of them in one brain, never emptied while only tmp/_pomocne was (2026-12-15).
+ */
+export function clearHelpers(tmp, keep = []) {
+  const out = { files: 0, bytes: 0 };
+  for (const dir of foldersNamed(tmp, HELPER_DIRS)) {
+    let entries = [];
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    for (const name of entries) {
+      const p = path.join(dir, name);
+      if (keep.some((f) => lexicallyInside(p, f))) { removeTreeExcept(p, keep); continue; }
+      const w = sizeOf(p);
+      try { fs.rmSync(p, { recursive: true, force: true }); out.files += w.files; out.bytes += w.bytes; } catch { /* in use */ }
+    }
+  }
+  return out;
+}
+
+/** Backup folders in tmp/ (to the depth 3, not in node_modules, a dot folder or a helper folder). */
+export const backupFolders = (tmp, depth = 3) => foldersNamed(tmp, BACKUP_DIRS, depth);
+
+/** The UTC stamp in the name of one snapshot of a series (`export-20261214T081822Z.csv`). */
+const STAMP = /\d{8}T\d{6}Z/;
+/** A snapshot this large is a full download (a shop export has 75 MB); a series of small files may be a history: it stays. */
+export const SERIES_MIN_BYTES = 10 * 1024 * 1024;
+/**
+ * The older snapshots of each series of tmp/ (operator 2026-12-15: "how can the skill still make tens of GB"): files of one
+ * folder whose names differ only by the stamp, a full download a tool takes again at each run (a skill of a shop saves the
+ * whole export of the shop at each read, 75 MB; one brain held 41 of them in work folders, 19 from one day). The newest of a
+ * series stays, the older ones of SERIES_MIN_BYTES or more go. Never in a backup folder (the copy before a write keeps its
+ * own rotation, pruneBackups) nor in a helper folder (emptied whole); a file of `keep` stays. [{ file, bytes }] removed.
+ */
+export function pruneSeries(tmp, { keep = [], depth = 3 } = {}) {
+  const removed = [];
+  const walk = (dir, d) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    const series = new Map();
+    for (const e of entries) {
+      if (e.isDirectory()) {
+        if (d > 1 && !e.name.startsWith('.') && !SKIP.has(e.name) && e.name !== HELPER_DIR && !BACKUP_DIRS.has(e.name)) walk(path.join(dir, e.name), d - 1);
+        continue;
+      }
+      const m = e.isFile() ? STAMP.exec(e.name) : null;
+      if (!m) continue;
+      const key = e.name.replace(STAMP, '\0');
+      if (!series.has(key)) series.set(key, []);
+      series.get(key).push({ name: e.name, stamp: m[0] });
+    }
+    for (const list of series.values()) {
+      list.sort((a, b) => a.stamp.localeCompare(b.stamp));
+      for (const f of list.slice(0, -1)) {
+        const file = path.join(dir, f.name);
+        if (keep.some((k) => lexicallyInside(file, k))) continue;
+        let st;
+        try { st = fs.statSync(file); } catch { continue; }
+        if (st.size < SERIES_MIN_BYTES) continue;
+        try { fs.unlinkSync(file); removed.push({ file, bytes: st.size }); } catch { /* in use */ }
+      }
+    }
+  };
+  walk(tmp, depth);
+  return removed;
 }
 
 /**
