@@ -202,8 +202,19 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 
 /* notes, knowledge */
 .split { display: grid; gap: 16px; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); align-items: start; }
-.nitem { display: block; width: 100%; text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--hair-2); }
-.nitem .pv { color: var(--text-2); margin-top: 3px; -webkit-line-clamp: 2; }
+/* The board of notes: a pile a topic, the piles of a channel in columns of their own height. */
+.npiles { columns: 340px; column-gap: 12px; padding: 12px; }
+.npile { break-inside: avoid; margin-bottom: 12px; border: 1px solid var(--hair); border-radius: var(--r-m); overflow: clip; }
+.npile-h { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--hair); }
+.npile-t { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+button.npile-t:hover { color: var(--accent); }
+.npile-h .n { margin-left: auto; font: 12px var(--mono); color: var(--text-3); }
+.nstats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+.nitem { display: block; width: 100%; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--hair-2); }
+.nitem:last-child { border-bottom: 0; }
+.nitem .pv { color: var(--text-2); margin-top: 3px; font-size: 13px; -webkit-line-clamp: 2; }
+.nitem .card-top { align-items: flex-start; }
+.nitem .card-top .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .field { width: 100%; padding: 9px 14px; font: 14px var(--sans); color: var(--text); background: var(--fill); border: 1px solid var(--line-2); border-radius: var(--r-m); outline: none; }
 .field:focus { border-color: var(--accent); }
 .matrix { width: 100%; border-collapse: collapse; }

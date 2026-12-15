@@ -451,27 +451,47 @@ function viewTopics() {
 }
 
 /* ---- Zápisky ---- */
+// A board of notes (operator 2026-12-15: "a long log of notes, no sorting"): a section a channel, the one with the most
+// notes first; in it a pile a topic, the largest pile first, the notes with no topic last. A channel is what a thread
+// processes on the operator's order (save.mjs note <kanál>), a topic is what its notes are about.
+function notePiles(list) {
+  const by = new Map();
+  for (const x of list) { const k = x.topic || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  return [...by].map(([topic, notes]) => ({ topic, notes: notes.sort((a, b) => b.at - a.at), at: Math.max(...notes.map((x) => x.at)) }))
+    .sort((a, b) => (!a.topic - !b.topic) || b.notes.length - a.notes.length || b.at - a.at);
+}
+const noteLine = (x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: x.ref })} data-nav>
+    <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}<span class="title">${esc(x.title)}</span><span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div>
+    <div class="pv">${esc(x.state === 'open' ? x.preview : x.reason || x.preview)}</div>
+    ${S.noteState === 'open' ? '' : `<div class="card-foot">${x.state === 'open' ? tag('otvorený') : tag(x.state === 'processed' ? 'spracovaný' : 'odmietnutý')}</div>`}</div>`;
+function notePile(brain, p) {
+  const t = p.topic ? M.byKey.get(`${brain}/${p.topic}`) : null;
+  const name = p.topic ? esc(t ? t.label : humanId(p.topic)) : 'Bez témy';
+  const head = t ? `<button class="npile-t" ${act('topic', { key: t.key })} title="${esc(p.topic)}">${laneIcon(laneOf(t), laneText(t))}${name}</button>` : `<span class="npile-t" title="${esc(p.topic)}">${icon('hash', 'dim')}${name}</span>`;
+  return `<div class="npile"><div class="npile-h">${head}<span class="n">${p.notes.length}</span></div>${p.notes.map(noteLine).join('')}</div>`;
+}
 function viewNotes() {
   const all = inDomain(M.notes, S.domain);
   const n = (s) => all.filter((x) => x.state === s).length;
-  const list = all.filter((x) => S.noteState === 'all' || x.state === S.noteState).sort((a, b) => b.at - a.at);
-  const weeks = lastWeeks(M.now, 8);
-  const channels = [...new Set(all.map((x) => `${x.domain}/${x.channel}`))].sort();
+  const list = all.filter((x) => S.noteState === 'all' || x.state === S.noteState);
   const open = all.filter((x) => x.state === 'open');
+  const states = [['open', 'Otvorené'], ['processed', 'Spracované'], ['rejected', 'Odmietnuté'], ['all', 'všetky']];
+  const channels = new Map();
+  for (const x of list) { const k = `${x.brain}\n${x.channel}`; if (!channels.has(k)) channels.set(k, []); channels.get(k).push(x); }
+  const sections = [...channels.values()].sort((a, b) => b.length - a.length).map((xs) => {
+    const { brain, domain, channel } = xs[0];
+    const oldest = Math.min(...xs.map((x) => x.at));
+    return panel(`<div class="npiles">${notePiles(xs).map((p) => notePile(brain, p)).join('')}</div>`, { title: `${projTag(domain)}${esc(channel)}`, n: xs.length, right: `najstarší ${ago(oldest, M.now)}` });
+  });
+  const weeks = lastWeeks(M.now, 8);
   const ages = [['do 1 dňa', (d) => d <= DAY], ['do 7 dní', (d) => d > DAY && d <= 7 * DAY], ['do 30 dní', (d) => d > 7 * DAY && d <= 30 * DAY], ['staršie', (d) => d > 30 * DAY]].map(([label, f]) => [label, open.filter((x) => f(M.now - x.at)).length]);
   const maxAge = Math.max(1, ...ages.map((a) => a[1]));
-  const states = [['open', 'Otvorené'], ['processed', 'Spracované'], ['rejected', 'Odmietnuté']];
-  return `${viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, [...states, ['all', 'všetky']].map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''))}
-    <div class="split">
-      <div class="col">
+  return `${viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, states.map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''))}
+    <div class="col">${sections.join('') || panel(empty('Žiadny zápisok v tomto výbere.'))}
+      <div class="nstats">
         ${panel(inset(weekBars({ weeks, series: [{ name: 'nové zápisky', color: 'var(--k-note)', values: weekCounts(all.map((x) => x.at), weeks) }, { name: 'uzavreté zápisky', color: 'var(--idle)', values: weekCounts(all.filter((x) => x.state !== 'open').map((x) => x.closedAt), weeks) }] }), 'chart') + legend([`${icon('note', 'k-note')}nové`, `${icon('check', 'b-idle')}uzavreté`]), { title: 'Príliv a odliv', right: '8 týždňov' })}
         ${panel(inset(ages.map(([label, c]) => meter(label, [{ w: (c / maxAge) * 100, color: c ? 'var(--k-note)' : 'transparent' }], c, { cls: 'slim in' })).join('')), { title: 'Vek otvorených', n: open.length })}
-        ${panel(inset(channels.length ? matrix(['kanál', 'otv.', 'sprac.', 'odm.'], channels.map((c) => { const mine = all.filter((x) => `${x.domain}/${x.channel}` === c); const k = (s) => mine.filter((x) => x.state === s).length; return [esc(c), k('open') ? `<span class="b-you">${k('open')}</span>` : 0, k('processed'), k('rejected')]; })) : empty('Žiadny kanál zápiskov.')), { title: 'Kanály' })}
       </div>
-      ${panel(list.slice(0, 200).map((x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: x.ref })} data-nav>
-          <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}${projTag(x.domain)}<span class="title">${esc(x.title)}</span><span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div>
-          <div class="pv">${esc(x.state === 'open' ? x.preview : x.reason || x.preview)}</div>
-          <div class="card-foot">${tag(x.channel)}${x.state === 'open' ? '' : tag(x.state === 'processed' ? 'spracované' : 'odmietnuté')}${x.topic ? `<span class="th">téma ${esc(x.topic)}</span>` : ''}</div></div>`).join('') || empty('Žiadny zápisok v tomto výbere.'), { title: S.noteState === 'all' ? 'Všetky' : states.find((s) => s[0] === S.noteState)[1], n: list.length })}
     </div>`;
 }
 
