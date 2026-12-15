@@ -24,6 +24,8 @@
 //                        without a continuation and the start after /clear loads the handover; the topic stays open
 //           list | status
 //           closed <id>   exit 0 once the topic is no longer open (a condition for timer.mjs --until)
+//           move <id> --to <project dir> [--from <brain dir>] [--repo <name>] --operator-approved   the open topic to the brain
+//                        of that project (a repo moved to another domain): record, holder, files, tmp/ and mail go along
 //           copy <id> [--operator-approved]   code copy (branch topic/<id>); a discussion topic gets one only after the
 //                        operator approved its implementation (D-0020), recorded in topics/<id>/topic.json; done merges it
 import { parseArgs, fail, localTime, gitToplevel, threadLink, passedLine } from '../scripts/util.mjs';
@@ -31,7 +33,7 @@ import { loadContext, foreignProjectCwd, resolveDomain } from '../scripts/config
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines } from '../scripts/topic.mjs';
+import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines, moveTopic } from '../scripts/topic.mjs';
 import { refreshResults } from '../scripts/target.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
@@ -190,8 +192,14 @@ try {
     out(`code copy: ${copy.path} (branch ${copy.branch})${copy.created ? '' : ' (existing)'}${copy.recorded ? `; recorded in ${topicRel(ctx.brainDir, id, 'topicFile')}` : ''}`);
     if (copy.write?.unpushed) out(`unpushed: ${copy.write.unpushed}`);
     if (readTopic(ctx.brainDir, id)?.kind !== 'code') out(`next: delegate.mjs prepare --implement${readTopic(ctx.brainDir, id)?.class === 'ops' ? '' : ' web|code|ops'} --task-file <file> (the worker changes the copy; commit, merge and release stay in this thread, D-0020)`);
+  } else if (cmd === 'move') {
+    if (!id || typeof args.to !== 'string') fail('usage: topic.mjs move <id> --to <project dir of the target brain> [--from <source brain dir>] [--repo <repo of the target domain>] --operator-approved');
+    const res = moveTopic(ctx, id, { to: args.to, from: str(args.from), repo: str(args.repo), operatorApproved: !!args['operator-approved'] });
+    out(`topic ${id} ${res.repeat ? 'already moved' : 'moved'} to ${res.brain}${res.write?.sync?.pushed ? ', pushed' : ''}; repo ${res.topic?.repo || '-'}${res.topic?.copy ? `, copy ${res.topic.copy}` : ''}`);
+    out(`mail: ${res.comms.ok ? `registered ${res.comms.project}/${id}` : res.comms.skipped ? res.comms.reason : `not registered (${res.comms.reason}), run the move again`}${res.closed.length ? `; old: ${res.closed.join(', ')}` : ''}`);
+    for (const n of res.notes) out(`note: ${n}`);
   } else {
-    fail('usage: topic.mjs create|claim|main|release|handoff|snapshot|pause|resume|mode|repos|list|status|closed|copy|task-copy|task-merge|thread');
+    fail('usage: topic.mjs create|claim|main|release|handoff|snapshot|pause|resume|mode|repos|list|status|closed|copy|move|task-copy|task-merge|thread');
   }
 } catch (err) {
   fail(err.message);

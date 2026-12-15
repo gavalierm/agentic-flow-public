@@ -5,10 +5,10 @@ import path from 'node:path';
 import { git, gitRemote, readText, readJson, nowIso, relPosix, toPosix, realPathLoose, cutShort } from './util.mjs';
 import { stamp, live } from './lock.mjs';
 import { installPushHook, pushBranch } from './push-hook.mjs';
-import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, readWorkflowConfig, PERSONA_BRAIN } from './config.mjs';
+import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, loadPolicy, threadStateFile, readWorkflowConfig, PERSONA_BRAIN } from './config.mjs';
 import { targetRepos } from './target.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
-import { bellContinuation, activeTimer } from './waker.mjs';
+import { bellContinuation, activeTimer, turnRunning } from './waker.mjs';
 import { brainWrite, brainSync, readHolder, currentBranch, withBrainLock, isHolderOf } from './brain.mjs';
 import { freeHandover, renderHandover, checkHandover, handoverNextStep, handoverQuestions, handoverTasks, sectionItems } from './brain-checks.mjs';
 import { turnFields } from './topic-state.mjs';
@@ -18,7 +18,8 @@ import { isValidId } from './keys.mjs';
 import { dataPath, dataRel, layoutOf, topicWorkDir } from './layout.mjs';
 import { ASSIGNED_OPERATOR, ASSIGNED_TECHNICAL, hasTriage } from './triage.mjs';
 import { topicOp, holderOp, fieldsOp, MODES, openTopicExists, closedTopicExists, closedTopicDir, readTopicRecord, holderFromText, workDir, workTopic } from './topic-files.mjs';
-import { registerTopic, releaseTopicInMail, mailCount, mailLines, isMainTopic, MAIN_TOPIC, runClient, commsConfigured, commsProjectName, supervisorOf } from './comms.mjs';
+import { registerTopic, releaseTopicInMail, mailCount, mailLines, isMainTopic, MAIN_TOPIC, runClient, commsConfigured, commsProjectName, commsSettings, readObligations, topicProject, supervisorOf } from './comms.mjs';
+import { brainIdOrNull } from './brain-id.mjs';
 import { checkOverlap, topicScopeText } from './overlap.mjs';
 import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
@@ -726,6 +727,137 @@ function releaseTopicUnlocked(ctx, id, { force = false, operatorApproved = false
   // The mail service stops carrying this thread as holder (wake events, P-043); messages for the topic keep waiting.
   const comms = releaseTopicInMail(ctx, id);
   return { ok: true, already: !holder.thread, write: res, comms, mail: freePointMail(ctx, id) };
+}
+
+/** A turn that started less than 3 h ago and has not ended (an older start is a thread that died in its turn). */
+const turnLive = (state) => turnRunning(state) && Date.now() - Date.parse(state.turn_started_at) < 3 * 36e5;
+
+/**
+ * Move an open topic to the brain of another project (alice report-e7fd5f9a: a repo moved to another domain and its open
+ * topics stayed in the old brain). Only on the operator's instruction (P-037) and never in a turn a message started
+ * (P-047). The topic keeps its holder; the record gets the new repo (`repo`), code copy path and mail project, and
+ * `moved_from`. Refused while its holder is on another machine or in a running turn, and while the mail has a message of
+ * the topic open: the mail moves a topic between machines of one brain, not between brains, so such a message would stay
+ * under the old brain. Order (a step that fails leaves the topic whole in the source, a repeat goes on): (1) the topic
+ * into the target brain, (2) the files outside git (tmp/) and the holder's thread state there, (3) the topic out of the
+ * source brain, (4) the mail: registered in the target, closed in the source. A repeat after (3) does only (4).
+ */
+export function moveTopic(ctx, id, { to, from = null, repo = null, operatorApproved = false } = {}) {
+  guardThread(ctx, 'move');
+  if (!operatorApproved) throw new Error(`topic move ${id} needs --operator-approved: a topic moves to another brain only on the operator's instruction (P-037)`);
+  if (!to) throw new Error('usage: topic.mjs move <id> --to <project dir of the target brain> [--from <source brain dir>] [--repo <repo of the target domain>] --operator-approved');
+  const srcDir = from ? path.resolve(from) : ctx.brainDir;
+  if (!srcDir || !fs.existsSync(srcDir)) throw new Error(`topic move ${id}: source brain ${from || '(session brain)'} not found`);
+  const dst = loadContext({ project: to });
+  if (realPathLoose(srcDir) === realPathLoose(dst.brainDir)) throw new Error(`topic move ${id}: ${to} uses the same brain ${srcDir}; nothing to move`);
+  const src = { brainDir: srcDir, thread: ctx.thread, policy: loadPolicy(srcDir) };
+  const into = { ...dst, thread: ctx.thread };
+  // Both brains under their lock in one order (by path), so two moves in opposite directions cannot wait on each other.
+  const [a, b] = [srcDir, dst.brainDir].sort();
+  return withBrainLock(a, () => withBrainLock(b, () => moveTopicUnlocked(ctx, id, { src, into, repo })));
+}
+
+function moveTopicUnlocked(ctx, id, { src, into, repo }) {
+  for (const dir of [src.brainDir, into.brainDir]) {
+    const s = brainSync(dir);
+    if (s.conflict) throw new Error(`brain ${dir} has a disagreement: ${s.conflict.join(', ')}; resolve it before the move (P-040)`);
+  }
+  const srcId = brainIdOrNull(src.brainDir) || toPosix(src.brainDir);
+  const record = readTopic(src.brainDir, id);
+  const there = readTopic(into.brainDir, id);
+  const repeat = !!there && there.moved_from?.brain === srcId;
+  if (there && !repeat) throw new Error(`topic ${id} already exists in ${into.brainDir}; nothing moved`);
+  if (!record && !repeat) throw new Error(`topic ${id} is not open in ${src.brainDir}`);
+  if (record && isMainTopic(record)) throw new Error('topic main is the persona main thread: it stays in its brain (P-045)');
+  const base = record || there;
+  const oldProjects = [...new Set([base.moved_from?.project, base.project, base.repo, ...(base.repos?.list || [])].filter(Boolean))];
+  const srcMail = { brainDir: src.brainDir, projectDir: into.projectDir, policy: src.policy, thread: ctx.thread, config: { comms: commsConfigured(into) ? { client: commsSettings(into).client } : false } };
+  const notes = [];
+  let write = null;
+  if (record) {
+    const holder = readHolder(src.brainDir, id);
+    if (holder.thread && holder.machine && !sameMachine(holder.machine)) throw new Error(`topic ${id} ${heldBy(holder)}: move it on that machine, or hand it over here first (topic.mjs handoff, P-040)`);
+    if (holder.thread && holder.thread !== ctx.thread && turnLive(readThreadState(src.brainDir, holder.thread))) throw new Error(`topic ${id}: its holder ${holder.thread} is in a turn (since ${readThreadState(src.brainDir, holder.thread).turn_started_at}); move it after the turn ends`);
+    const open = commsConfigured(srcMail) ? openTopicMail(srcMail, id, oldProjects) : [];
+    if (open.length) throw new Error(`topic ${id} has open mail in ${src.brainDir}: ${open.join('; ')}; the mail keeps it under the old brain: answer, settle or withdraw it first; nothing moved`);
+    // (1) The topic into the target brain: its record with the new repo, copy and mail project, the holder, its files in git.
+    const known = into.domain ? domainRepos(into.domain, into.brainDir).map((r) => r.name) : [path.basename(mainCheckout(into.projectDir))];
+    const rename = (n) => (n === record.repo && repo ? repo : n);
+    const repos = [...new Set((record.repos?.list || (record.repo ? [record.repo] : [])).map(rename))];
+    const unknown = repos.filter((n) => !known.includes(n));
+    if (unknown.length) throw new Error(`topic ${id}: repo ${unknown.join(', ')} is no repo of ${into.domain ? `domain ${path.basename(into.domain.root)}` : into.projectDir} (repos: ${known.join(', ') || 'none'}); name the repo it moved to: --repo <name>; nothing moved`);
+    const moved = { ...record, project: commsProjectName(into), moved_from: { brain: srcId, dir: toPosix(src.brainDir), project: topicProject(commsSettings(srcMail), record), at: nowIso() } };
+    if (record.repo) moved.repo = rename(record.repo);
+    if (record.repos) moved.repos = { main: rename(record.repos.main), list: repos };
+    if (record.copy) {
+      const copy = codeCopyPath(into, id, moved.repo);
+      moved.copy = relPosix(into.projectDir, copy);
+      if (!fs.existsSync(copy)) notes.push(`code copy ${toPosix(copy)} does not exist: the holder makes it with topic.mjs copy ${id}`);
+    }
+    const srcRel = topicRel(src.brainDir, id);
+    const skip = new Set([topicRel(src.brainDir, id, 'topicFile'), topicRel(src.brainDir, id, 'holderFile')]);
+    const files = git(['ls-files', '-z', '--', srcRel], { cwd: src.brainDir }).stdout.split('\0').filter((f) => f && !skip.has(f));
+    const handover = topicRel(src.brainDir, id, 'handover');
+    const ops = [topicOp(into.brainDir, id, moved), holderOp(into.brainDir, id, holder), ...files.map((f) => {
+      const rel = `${topicRel(into.brainDir, id)}${f.slice(srcRel.length)}`;
+      const content = fs.readFileSync(path.join(src.brainDir, f));
+      // Paths of the old brain in the handover point to the new one (the next turn reads them).
+      return { path: rel, content: f === handover ? content.toString('utf8').split(toPosix(src.brainDir)).join(toPosix(into.brainDir)) : content };
+    })];
+    write = brainWrite(into, { internal: true, ops, message: `topic move ${id} from ${path.basename(src.brainDir)} by ${ctx.thread}` });
+    // (2) Files outside git (tmp/, shown images) and the holder's thread state go along; the source keeps nothing of them.
+    const from = topicDir(src.brainDir, id);
+    const target = topicDir(into.brainDir, id);
+    const records = new Set([...skip].map((f) => path.posix.basename(f)));
+    for (const name of fs.readdirSync(from)) {
+      if (records.has(name) || fs.existsSync(path.join(target, name))) continue;
+      moveEntry(path.join(from, name), path.join(target, name));
+    }
+    if (holder.thread) {
+      const state = threadStateFile(src.brainDir, holder.thread);
+      const dest = threadStateFile(into.brainDir, holder.thread);
+      if (fs.existsSync(state) && !fs.existsSync(dest)) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(state, dest); }
+    }
+    // (3) The topic out of the source brain.
+    brainWrite(src, { internal: true, ops: [{ path: srcRel, remove: true }], message: `topic move ${id} to ${path.basename(into.brainDir)} by ${ctx.thread}` });
+  }
+  // (4) The mail: the topic under the target brain and its mail project, the old registrations closed (nothing waits there).
+  const comms = registerTopic(into, id, { takeover: true });
+  const closed = [];
+  let reg = [];
+  try { reg = commsConfigured(srcMail) ? registeredTopics(srcMail, id, oldProjects) : []; } catch (err) { closed.push(`${err.message.replace(/; nothing moved.*$/, '')}: the old registration stays open, run the move again`); }
+  for (const project of reg) {
+    const r = registerTopic(srcMail, id, { close: true, project, subject: base.subject });
+    closed.push(r.ok ? `${project}/${id}` : `${project}/${id} not closed (${r.reason}), run the move again`);
+  }
+  return { ok: true, repeat, topic: readTopic(into.brainDir, id), brain: into.brainDir, write, comms, closed, notes };
+}
+
+/** Rename a file or folder; across file systems a copy and a removal. */
+function moveEntry(from, to) {
+  try { fs.renameSync(from, to); } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+    fs.cpSync(from, to, { recursive: true, preserveTimestamps: true });
+    fs.rmSync(from, { recursive: true, force: true });
+  }
+}
+
+/** The mail's answer about a topic under its old projects; throws when the mail does not answer (nothing is decided on a backup). */
+function topicMail(ctx, id, projects) {
+  const res = readObligations(ctx, { topics: projects.map((p) => `${p}/${id}`), thread: null });
+  if (!res.ok || res.data?.offline) throw new Error(`topic move ${id}: the mail does not answer (${res.error || 'offline backup only'}); nothing moved, run it again when the mail answers`);
+  return res.data;
+}
+
+/** Open messages of the topic in the old brain (inbox, owed, awaiting), as `id level` texts. */
+function openTopicMail(ctx, id, projects) {
+  const d = topicMail(ctx, id, projects);
+  return [...(d.inbox?.ids || []).map((m) => `${m.id} ${m.level} waiting`), ...(d.owed || []).map((m) => `${m.id} ${m.level} owed`), ...(d.awaiting || []).map((m) => `${m.id} ${m.level} awaiting an answer`)];
+}
+
+/** Projects under which the old brain has the topic open in the mail. */
+function registeredTopics(ctx, id, projects) {
+  return (topicMail(ctx, id, projects).topics || []).filter((t) => t.registered && t.state !== 'closed').map((t) => t.project);
 }
 
 /**
