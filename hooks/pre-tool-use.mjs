@@ -17,6 +17,7 @@ import { knowledgeDirOf, knowledgeLabel } from '../scripts/repo-knowledge.mjs';
 import { findSecret, secretsDir, ownSecretFile, isT3SecretFile } from '../scripts/secrets.mjs';
 import { LAYOUT, dataPath, isWorkPath, workLabel, topicHome, topicWorkLabel, isSessionWorkPath, hasScratch } from '../scripts/layout.mjs';
 import { workDir, heldWorkDirs, printedWorkDir } from '../scripts/topic-files.mjs';
+import { webStop } from '../scripts/site-session.mjs';
 
 /**
  * Work files of this session (P-052) in the topic home (D-0056): a brain in layout 2 temy/<any topic>/ but .tema.json and
@@ -212,6 +213,24 @@ export function browserInstall(command, cwd = '') {
   if ((dirs.length > 1 ? dirs.slice(1) : dirs).some(projectListsDriver)) return null;
   const b = `node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'browser.mjs'))}`;
   return `this machine has a browser and the workflow drives it, a second one is not downloaded: ${b} text <url> [<url> ...] [--out <dir>] (text of pages after their JavaScript), ${b} run <script.mjs> (export default async ({ browser, page, args }) => ...; clicks, forms, a loop over pages), ${b} shot <url> <file.png>. For a tool of your own: puppeteer-core (it downloads no browser) with executablePath from ${b} path. A project whose package.json, requirements or lock file names the driver installs it as before (the command runs in that project)`;
+}
+
+/**
+ * A command that names an address of a stopped or blocked site (report-d319d39a, 2026-12-15: after Shoptet blocked the IP
+ * address an agent sent about 15 own requests with curl, fetch and a check script to the blocked domains and could make
+ * the block longer). The stops are those of the pace and the login guard of the flow (scripts/site-session.mjs) in the
+ * main copy of the project. Read only for a command with an address. The reason, or null.
+ */
+export function webStopped(command, ctx) {
+  const text = String(command || '');
+  if (!text.includes('://') || !ctx?.projectDir) return null;
+  let root;
+  try { root = mainCheckout(ctx.projectDir); } catch { return null; }
+  for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
+    const why = webStop(root, m[1]);
+    if (why) return `${why}: no request goes there now, also not curl, wget, fetch, a browser, another tool or another address of the domain (it makes the block longer); the stop ends by itself, a block of the site the operator settles; report it (state: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'site.mjs'))} status)`;
+  }
+  return null;
 }
 
 /**
@@ -2269,7 +2288,7 @@ function pathChecks(input, ctx, cwd) {
     // flow-public#66: a reminder next to the listing came too late (the listing was already in context); the first
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
-    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd);
+    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd) || webStopped(cmd, ctx);
     if (forbidden) return permissionOutput('deny', forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);

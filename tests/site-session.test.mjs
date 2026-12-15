@@ -126,3 +126,17 @@ test('save skill: a new script that sends a password needs the flow session, an 
   });
   assert.deepEqual(found.map(([level, m]) => `${level} ${m.split(':').slice(0, 2).join(':')}`), ['warn old.mjs:1', 'error new.mjs:2']);
 });
+
+test('hook: a Bash command with an address of a stopped or blocked domain is refused, another domain passes', async () => {
+  const { webStopped } = await import('../hooks/pre-tool-use.mjs');
+  const dir = root();
+  const until = Date.now() + 3600 * 1000;
+  fs.mkdirSync(path.join(dir, 'local', 'web-tempo'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'local', 'web-tempo', 'maker.example.json'), JSON.stringify({ blockedUntil: until, reason: 'a page with a captcha' }));
+  createLoginGuard({ root: dir, block: { name: 'shoptet', domains: ['shop.example', 'b2b.example'] } }).recordBlock({ domain: 'b2b.example', reason: 'redirect to the block page' });
+  const ctx = { projectDir: dir };
+  assert.match(webStopped('curl -sI https://www.b2b.example/', ctx), /blocked the IP address .*no request goes there/);
+  assert.match(webStopped("node -e \"fetch('https://maker.example/x')\"", ctx), /maker\.example is stopped/);
+  assert.equal(webStopped('curl -s https://example.org/', ctx), null);
+  assert.equal(webStopped('ls -la', ctx), null);
+});

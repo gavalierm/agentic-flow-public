@@ -130,6 +130,36 @@ export function defaultGuard(opts = {}) {
   return guards.get(key);
 }
 
+// Stops of a site (report-d319d39a, 2026-12-15): after Shoptet blocked the IP address an agent sent about 15 own requests
+// (curl, fetch, a check script) to the blocked domains. The hook refuses a command with an address of a stopped domain;
+// these read the stops. A stop is a record local/web-tempo/<domain>.json with blockedUntil and reason (written by the pace
+// of a domain skill at 429, 503 or a captcha) or a block of the login guard (local/prihlasenie/<name>-blok.json).
+export const tempoFile = (root, domain) => path.join(root, 'local', 'web-tempo', `${bareDomain(domain)}.json`);
+const blockFiles = (root) => { try { return fs.readdirSync(loginDir(root)).filter((f) => f.endsWith('-blok.json')).map((f) => path.join(loginDir(root), f)); } catch { return []; } };
+
+/** The stops of the sites of a project: [{ domain, until, reason, kind: 'stop' | 'block' }] (bin/site.mjs status). */
+export function webStops(root, now = Date.now()) {
+  const out = [];
+  const dir = path.dirname(tempoFile(root, 'x'));
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { /* no stop yet */ }
+  for (const f of files) { const st = read(path.join(dir, f)); if ((st?.blockedUntil ?? 0) > now) out.push({ domain: f.slice(0, -5), until: st.blockedUntil, reason: st.reason, kind: 'stop' }); }
+  for (const f of blockFiles(root)) { const b = read(f); if (b && b.until > now) for (const d of b.domains ?? []) out.push({ domain: d, until: b.until, reason: `${path.basename(f, '-blok.json')}: ${b.reason}`, kind: 'block' }); }
+  return out;
+}
+
+/** Why no request may go to the domain now (a stop or a block of the site), or null. */
+export function webStop(root, domain, now = Date.now()) {
+  const d = bareDomain(domain);
+  const st = read(tempoFile(root, d));
+  if ((st?.blockedUntil ?? 0) > now) return `${d} is stopped until ${when(st.blockedUntil)} (${st.reason})`;
+  for (const f of blockFiles(root)) {
+    const b = read(f);
+    if (b && b.until > now && b.domains?.includes(d)) return `the site blocked the IP address of this machine for ${b.domains.join(', ')} (${b.reason}, ${when(b.at)}) until ${when(b.until)}`;
+  }
+  return null;
+}
+
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
 /**
