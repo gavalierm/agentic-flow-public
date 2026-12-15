@@ -171,6 +171,50 @@ function dirtyTracked(top) {
   return r.ok ? r.stdout.split('\n').filter(Boolean).map((rel) => path.resolve(top, rel)) : null;
 }
 
+// Operator 2026-12-15 (a project): a thread edited two tracked results in the main checkout of the project repo by hand,
+// ended its turns with a question and left them uncommitted for hours; the pull of another thread failed on them and that
+// thread had to write to it. A main checkout is shared by every thread of the machine; a linked worktree (`.git` a file)
+// is the topic's own. So no dialog opens and no turn ends while the thread's own edits lie uncommitted there.
+/** The checkout abs lies in: { top, shared } (shared: a main checkout), or null outside git. `seen` caches per folder. */
+function checkoutOf(abs, seen) {
+  const walked = [];
+  let found = null;
+  for (let p = path.dirname(abs); ; p = path.dirname(p)) {
+    if (seen.has(p)) { found = seen.get(p); break; }
+    walked.push(p);
+    let st = null;
+    try { st = fs.statSync(path.join(p, '.git')); } catch { st = null; }
+    if (st) { found = { top: p, shared: st.isDirectory() }; break; }
+    if (p === path.dirname(p)) break;
+  }
+  for (const p of walked) seen.set(p, found);
+  return found;
+}
+
+/**
+ * Own edits (`edits`: own_edits of the thread state) that lie uncommitted in a shared checkout with the content the thread
+ * left: [{ top, rel }]. One `git diff` per repo, a hash only for a file that git names.
+ */
+export function uncommittedShared(edits) {
+  const seen = new Map();
+  const byTop = new Map();
+  for (const [abs, h] of Object.entries(edits || {})) {
+    const left = editHash(h);
+    const co = left ? checkoutOf(abs, seen) : null;
+    if (!co?.shared) continue;
+    if (!byTop.has(co.top)) byTop.set(co.top, []);
+    byTop.get(co.top).push([abs, left]);
+  }
+  const out = [];
+  for (const [top, files] of byTop) {
+    const dirty = new Set(dirtyTracked(top) || []);
+    for (const [abs, left] of files) if (dirty.has(abs) && fileHash(abs) === left) out.push({ top, rel: path.relative(top, abs).split(path.sep).join('/') });
+  }
+  return out;
+}
+
+export const UNCOMMITTED_REASON = (list) => `your edits lie uncommitted in the shared checkout of the repo: ${list.slice(0, 5).map((f) => `${f.top.split(path.sep).join('/')}/${f.rel}`).join(', ')}${list.length > 5 ? `, … (+${list.length - 5})` : ''}. Other threads pull there, and git refuses their pull while you wait for the operator. Settle them before a dialog or the end of the turn: commit what is finished; a result of a topic belongs in its work files (the end of the turn saves it into the repo, P-078) and code in the worktree of the topic (rule 04-work), so copy the change there and restore the file; drop the rest with git checkout -- <file> (your own edit, no consent needed). Then ask or end again (operator 2026-12-15)`;
+
 /**
  * Untracked and ignored entries of a repo (a wholly new directory collapsed to one entry). An entry that appears during
  * a shell command was made by it, also as a program's side effect (`wrangler deploy` makes `.wrangler/`), so removing

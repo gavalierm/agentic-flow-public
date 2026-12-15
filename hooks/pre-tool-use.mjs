@@ -29,7 +29,7 @@ function inWorkFiles(ctx, abs) {
   return isSessionWorkPath(ctx.brainDir, ctx.projectDir, abs);
 }
 const workDirText = (ctx) => toPosix(workDir(ctx));
-import { inWorkScratch, ownedEdit, claimForCall, createdByThread, inPlaceEdits, snapshotShell, foreignScratch } from '../scripts/own-files.mjs';
+import { inWorkScratch, ownedEdit, claimForCall, createdByThread, inPlaceEdits, snapshotShell, foreignScratch, uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
 import { orphanEdit } from '../scripts/foreign-edits.mjs';
 import { catalogPreTool } from '../scripts/catalog/pretool.mjs';
 import { bigWriteDeny } from '../scripts/materialy.mjs';
@@ -1888,6 +1888,9 @@ export function run(input) {
   if (tool === 'AskUserQuestion' && !input.agent_id && ctx.brainDir && ctx.thread) {
     const before = readThreadState(ctx.brainDir, ctx.thread);
     if (before.turn_auto_close) return permissionOutput('deny', CLOSE_NO_ASK);
+    // Operator 2026-12-15: a dialog holds the thread; its uncommitted edits in a shared checkout would block other threads.
+    const left = uncommittedShared(before.own_edits);
+    if (left.length) return permissionOutput('deny', UNCOMMITTED_REASON(left));
     const turnKey = before.turn_started_at || 'turn';
     // P-061 (flow-public#32): an open dialog covers the text of the turn, so a dialog about a long plan written as text was
     // answered blind ("I have not seen it yet"): a dialog that shows little of it is refused once per turn; a repeat passes.

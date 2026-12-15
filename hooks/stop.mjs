@@ -9,6 +9,7 @@
 // 3. the dialog: in a turn the operator did not start (bell, mail, continuation) with the state otázka, the first question
 //    of a topic outside mode discussion is asked with AskUserQuestion (10.3 item 3, 10.6);
 // 4. a forged harness notification (a <task-notification> block in the reply).
+// 5. the thread's own edits left uncommitted in a shared checkout (scripts/own-files.mjs uncommittedShared, operator 2026-12-15).
 // A last message that is only the skeleton (no result before the state line) is a skeleton error (the answer stayed folded
 // away, flow-public#37; plan O3), except in a turn the prompt hook told to end with only the state line (turn_protocol_only).
 // At most one block per turn (10.3): the second attempt passes (stop_hook_active), whatever it holds.
@@ -49,6 +50,7 @@ import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clear
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
+import { uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
@@ -270,7 +272,13 @@ export async function run(input) {
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
   const qKey = questionsKey(facts);
   const seen = !!qKey && before.questions_seen === qKey;
-  const violation = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  // Operator 2026-12-15: no turn ends while the thread's own edits lie uncommitted in a shared checkout (scripts/own-files.mjs):
+  // the thread then waits, and the pull of another thread fails on them. First in the block, beside any other violation;
+  // the second attempt passes (10.3) and the next turn gets the line.
+  const left = typeof msg === 'string' ? uncommittedShared(before.own_edits) : [];
+  if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
+  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  const violation = left.length && !input.stop_hook_active ? [UNCOMMITTED_REASON(left), other].filter(Boolean).join('. Also: ') : other;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
