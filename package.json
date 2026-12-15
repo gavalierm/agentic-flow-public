@@ -1,6 +1,6 @@
 {
   "name": "agentic-flow",
-  "version": "2.0.237",
+  "version": "2.0.238",
   "private": true,
   "commsModel": 3,
   "type": "module",

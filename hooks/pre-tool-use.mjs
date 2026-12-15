@@ -214,6 +214,59 @@ export function browserInstall(command, cwd = '') {
   return `this machine has a browser and the workflow drives it, a second one is not downloaded: ${b} text <url> [<url> ...] [--out <dir>] (text of pages after their JavaScript), ${b} run <script.mjs> (export default async ({ browser, page, args }) => ...; clicks, forms, a loop over pages), ${b} shot <url> <file.png>. For a tool of your own: puppeteer-core (it downloads no browser) with executablePath from ${b} path. A project whose package.json, requirements or lock file names the driver installs it as before (the command runs in that project)`;
 }
 
+/**
+ * P-079: a recursive grep over the whole machine (its root or above) or over a domain reads every file there, also the work
+ * data git ignores (topics/<id>/tmp, .worktrees: 11 GB in one domain). 2026-12-15: two such greps of a persona thread
+ * read 13 GB in 35 s and T3 reported the machine overloaded for every thread. The Grep tool (ripgrep) skips what git
+ * ignores; `--include=<glob>` reads only the named files (the same search with --include=*.md took 3 s). The way, or null.
+ */
+const GREP_PROGS = new Set(['grep', 'egrep', 'fgrep']);
+const GREP_VALUED = new Set(['-e', '-f', '-m', '-A', '-B', '-C', '-d', '-D', '--regexp', '--file', '--max-count', '--after-context', '--before-context', '--context', '--directories', '--devices', '--label', '--exclude', '--exclude-dir', '--exclude-from']);
+export function wideGrep(command, cwd = process.cwd(), env = process.env) {
+  if (!/grep/.test(String(command || ''))) return null;
+  const root = machineRoot(env);
+  if (!root) return null;
+  const home = env.HOME || os.homedir();
+  let base = cwd;
+  const abs = (t) => path.resolve(base, t.replace(/^~(?=$|\/)/, home));
+  const wide = (d) => d === root || root.startsWith(d.endsWith(path.sep) ? d : d + path.sep) || (path.dirname(d) === root && fs.existsSync(path.join(d, DOMAIN_MARKER)));
+  for (const seg of parse(String(command))) {
+    const words = seg.words;
+    const i = skipWrappers(words, programIndex(words));
+    const prog = String(words[i]?.text || '').split('/').pop();
+    if (prog === 'cd') { const t = words[i + 1]; if (t && !t.dynamic) base = abs(t.text); continue; }
+    if (!GREP_PROGS.has(prog)) continue;
+    let recursive = false, include = false, pattern = false;
+    const operands = [];
+    for (let k = i + 1; k < words.length; k++) {
+      const t = words[k].text;
+      if (t === '--') { operands.push(...words.slice(k + 1)); break; }
+      if (/^--(dereference-)?recursive$|^--directories=recurse$/.test(t)) recursive = true;
+      else if (/^--include(=|$)/.test(t)) include = true;
+      else if (/^--(regexp|file)(=|$)/.test(t)) pattern = true;
+      if (t.startsWith('--')) { if (GREP_VALUED.has(t)) { if (t === '--directories' && words[k + 1]?.text === 'recurse') recursive = true; k++; } continue; }
+      if (/^-[^-]/.test(t)) {
+        const flags = t.slice(1);
+        if (/[rR]/.test(flags.split(/[efmABCdD]/)[0])) recursive = true;
+        const valued = flags.search(/[efmABCdD]/);
+        if (valued >= 0) {
+          if (/[ef]/.test(flags[valued])) pattern = true;
+          const value = flags.slice(valued + 1) || words[++k]?.text;
+          if (flags[valued] === 'd' && value === 'recurse') recursive = true;
+        }
+        continue;
+      }
+      operands.push(words[k]);
+    }
+    if (!recursive || include) continue;
+    const files = pattern ? operands : operands.slice(1);
+    const dirs = files.length ? files.filter((w) => !w.dynamic).map((w) => abs(w.text)) : [base];
+    const hit = dirs.find(wide);
+    if (hit) return `grep -r over ${toPosix(hit)} reads every file under it, also the work data git ignores (topics/<id>/tmp, .worktrees: gigabytes; 2026-12-15 such a grep read 13 GB and T3 reported the machine overloaded for every thread, P-079): use the Grep tool (it skips what git ignores), or narrow grep with --include=<glob>`;
+  }
+  return null;
+}
+
 /** History operation that needs confirmation: a listed command as a whole word sequence, minus listed safe forms (P-018). */
 export function historyOperation(normalized, asks, except = []) {
   // The options of git itself stand before the subcommand: `git -C <dir> reset --hard` is `git reset --hard` (it passed
@@ -2214,7 +2267,7 @@ function pathChecks(input, ctx, cwd) {
     // flow-public#66: a reminder next to the listing came too late (the listing was already in context); the first
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
-    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd);
+    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd);
     if (forbidden) return permissionOutput('deny', forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);
