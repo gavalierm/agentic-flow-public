@@ -4,6 +4,7 @@
 //     model: 3 (default; null: a mail without `model` in /health, e.g. 0.4.x; another number: another model),
 //     owed: [{ id, level, status: picked|waiting, ... }], awaiting: [{ id, to, level, status, wait_due_at, ... }],
 //     recent: [{ seq, kind, id, line }] (rows after --since), topics: { '<p>/<t>': { state, registered } } (obligations.topics),
+//     held: [{ project, topic }] (topics of the calling thread, added to obligations.topics when a thread is known),
 //     backup: { ... } (obligations while down: the client's backup, offline), by_topic: true (the inbox lists only the
 //     messages of the --topics given), wake: { running, ... },
 //     turn: 'ok'|'unknown'|'old' (old: no opened_at, --opened-at is an unknown option), opened_at: '<iso>' (answer of open),
@@ -79,7 +80,9 @@ switch (cmd) {
       inbox: { n: listed.length, ids: listed.map((m) => ({ id: m.id, level: m.level, reply_to: m.reply_to || null, reply_state: m.reply_state || null, code_answer: m.code_answer || null, expired_at: m.expired_at || null })) },
       owed: state.owed || [], awaiting: state.awaiting || [], recent,
       cursor: Math.max(since, ...recent.map((r) => r.seq), 0),
-      topics: topics.map((t) => { const [p, id] = t.split('/'); const rec = (state.topics || {})[t]; return { project: p, topic: id, registered: !!rec, state: rec ? rec.state || 'open' : null }; }),
+      // As the real client and service: without --thread the thread of COMMS_THREAD_ID or T3CODE_THREAD_ID, whose held topics (`held`) join the boxes.
+      topics: [...topics.map((t) => { const [p, id] = t.split('/'); const rec = (state.topics || {})[t]; return { project: p, topic: id, registered: !!rec, state: rec ? rec.state || 'open' : null }; }),
+        ...(opt('thread') || process.env.COMMS_THREAD_ID || process.env.T3CODE_THREAD_ID ? (state.held || []).map((h) => ({ ...h, registered: true, state: 'open' })) : [])],
       server: { version: '0.6.0', model: 3, instance_id: 'stub' },
       ...(state.wake ? { wake: state.wake } : {}),
     });

@@ -60,7 +60,9 @@ test('topic move: data, tmp/ and holder go to the other brain; open mail refuses
     assert.match(repo.out, /--repo <name>/);
     untouched();
 
-    const ok = move(['--repo', 'project2', '--operator-approved']);
+    // report-dd239288: a session thread (T3CODE_THREAD_ID) holding another topic adds nothing to close.
+    setState({ registers: [], topics: { 'project/t1': { state: 'open' } }, held: [{ project: 'alice', topic: 'main' }] });
+    const ok = fx.run('topic.mjs', ['move', 't1', '--to', project2, '--repo', 'project2', '--operator-approved'], { env: { ...env, T3CODE_THREAD_ID: 'a1' } });
     assert.equal(ok.status, 0, ok.out);
     const rec = JSON.parse(fs.readFileSync(path.join(brain2, 'topics', 't1', '.tema.json'), 'utf8'));
     assert.equal(rec.holder.thread, 'a1');
@@ -76,7 +78,8 @@ test('topic move: data, tmp/ and holder go to the other brain; open mail refuses
     assert.equal(gitq(fx.brain, 'ls-files', 'topics/t1'), '');
     const regs = readState().registers;
     assert.ok(regs.some((r) => r.who.brain === dstId && r.argv.includes('--takeover') && r.argv[r.argv.indexOf('--project') + 1] === 'project2' && r.argv.includes('a1')), JSON.stringify(regs));
-    assert.ok(regs.some((r) => r.who.brain === srcId && r.argv.includes('--close') && r.argv[r.argv.indexOf('--project') + 1] === 'project'), JSON.stringify(regs));
+    assert.deepEqual(regs.filter((r) => r.argv.includes('--close')).map((r) => [r.who.brain, r.argv[r.argv.indexOf('--project') + 1]]), [[srcId, 'project']]);
+    assert.doesNotMatch(ok.out, /not closed/);
 
     // A repeat (a mail step that failed) does only the mail part.
     const again = move(['--repo', 'project2', '--operator-approved']);

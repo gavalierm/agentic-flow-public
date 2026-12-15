@@ -855,9 +855,9 @@ function openTopicMail(ctx, id, projects) {
   return [...(d.inbox?.ids || []).map((m) => `${m.id} ${m.level} waiting`), ...(d.owed || []).map((m) => `${m.id} ${m.level} owed`), ...(d.awaiting || []).map((m) => `${m.id} ${m.level} awaiting an answer`)];
 }
 
-/** Projects under which the old brain has the topic open in the mail. */
+/** Projects under which the old brain has the topic open in the mail (only the boxes asked for, report-dd239288). */
 function registeredTopics(ctx, id, projects) {
-  return (topicMail(ctx, id, projects).topics || []).filter((t) => t.registered && t.state !== 'closed').map((t) => t.project);
+  return (topicMail(ctx, id, projects).topics || []).filter((t) => t.topic === id && projects.includes(t.project) && t.registered && t.state !== 'closed').map((t) => t.project);
 }
 
 /**

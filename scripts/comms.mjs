@@ -278,8 +278,10 @@ function clientCall(ctx, s, args, { timeoutMs, thread, noStart = false } = {}) {
   if (s.outbox) common.push('--outbox', s.outbox, '--client-dir', s.clientDir);
   if (th) common.push('--thread', th);
   if (noStart) common.push('--no-start');
-  // The mail service records the workflow version per persona and machine (`comms clients`).
-  return { argv: [...args, ...common], wait, env: { ...who.env, COMMS_THREAD_ID: th || '', COMMS_WORKFLOW_VERSION: workflowVersion() || '' } };
+  // The mail service records the workflow version per persona and machine (`comms clients`). A call without a thread
+  // (`thread: null`, the view of a topic) stays without one: the client fell back to T3CODE_THREAD_ID of the session and
+  // added the mail and the topics of that thread (report-dd239288: topic move closed `alice/<id>` of the persona thread).
+  return { argv: [...args, ...common], wait, env: { ...who.env, COMMS_THREAD_ID: th || '', ...(th ? {} : { T3CODE_THREAD_ID: '' }), COMMS_WORKFLOW_VERSION: workflowVersion() || '' } };
 }
 
 /**
