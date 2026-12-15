@@ -964,7 +964,7 @@ function rightsPathWrite(ctx, targets) {
   let brains = null;
   for (const t of out) {
     let what = isInside(config, t) ? 'holds the machine files of the workflow' : null;
-    if (!what && path.basename(t) === DOMAIN_MARKER) what = 'defines the boundary of a domain';
+    if (!what && path.basename(t) === DOMAIN_MARKER) what = `defines the boundary of a domain${MARKER_BRAIN}`;
     if (!what) { const d = markerAbove(path.dirname(t)); if (d?.brain && isInside(d.brain, t)) what = `is in the brain of the domain ${toPosix(d.root)}`; }
     if (!what) { brains ??= knownBrains(); const b = brains.find((x) => isInside(x, t)); if (b) what = `is in the brain ${toPosix(b)}`; }
     if (what) return `${toPosix(t)} ${what}: it sets what an agent may do, so no agent writes there and domain.allow_outside does not open it (P-052, operator 2026-11-22); give the change to the operator as an item under **Úlohy pre operátora:** and go on with the task`;
@@ -1052,10 +1052,12 @@ export function principlesBulkRead(tool, toolInput = {}, cwd = process.cwd()) {
   }));
   return real || viaDocs ? 'docs/principles/ is read one principle at a time: the rule in rules/ is the working text, and only when you are unsure why a rule exists you open docs/principles/P-NNN.md for that one rule (P-001); if this call searches or lists the whole directory, use its output only for the rule you asked about' : null;
 }
+/** The one supported change of a marker (alice report-df0677df): the name of its brain after a rename, scripts/project.mjs setDomainBrain. */
+const MARKER_BRAIN = ' (a renamed brain of the domain: project.mjs domain-brain <domain dir> --brain <new folder>)';
 /** The domain marker decides the boundary: no agent changes it (it would widen its own domain). */
 function domainMarkerWrite(ctx, absPaths) {
   return ctx.domain && absPaths.some((p) => path.resolve(p) === ctx.domain.marker)
-    ? `${toPosix(ctx.domain.marker)} defines the domain boundary; agents do not change it (operator only, D-0002): give the change to the operator as an item under **Úlohy pre operátora:** and go on inside the domain` : null;
+    ? `${toPosix(ctx.domain.marker)} defines the domain boundary; agents do not change it (operator only, D-0002)${MARKER_BRAIN}: give the change to the operator as an item under **Úlohy pre operátora:** and go on inside the domain` : null;
 }
 /** sudo acts outside every domain: only with "sudo" in domain.allow_outside (operator 2026-11-04). */
 function sudoDenied(ctx, command) {

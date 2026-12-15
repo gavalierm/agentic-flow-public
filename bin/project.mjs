@@ -13,6 +13,8 @@
 // Layout: ~/agentic/<Name>/<repo> (code repositories, each a T3 project) and ~/agentic/<Name>/<name>-brain;
 // the project folder (domain) is the folder name the operator chose (--domain, spaces allowed), by default the project
 // name with an upper case first letter; repositories stay lower case.
+//   project.mjs domain-brain <domain dir> --brain <folder>   the brain the domain marker names (a domain rename moved it):
+//     the same brain under a new name at once, another brain only after the operator's yes in a dialog of this turn
 //   project.mjs root [<dir>]                                         show the projects root of this machine, or save it
 //     (~/.config/agentic-flow/projects-root); the first explicit --root of restore, connect or create saves it too
 //   project.mjs mail-machine (--url <server url> | --instance <name>) --instance-id <id> --key-file <file> [--client <comms.mjs>]
@@ -38,7 +40,8 @@ import { setupT3, startWelcome, pendingT3Line } from '../scripts/t3-setup.mjs';
 import { brainWrite, formatWriteResult } from '../scripts/brain.mjs';
 import { commsSettings, servicesClient } from '../scripts/comms.mjs';
 import { setWizard } from '../scripts/wizard.mjs';
-import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile } from '../scripts/project.mjs';
+import { turnLifts } from '../scripts/bypass.mjs';
+import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain } from '../scripts/project.mjs';
 
 const args = parseArgs(process.argv.slice(2), { repeat: { root: true } });
 const [cmd, target] = args._;
@@ -181,6 +184,15 @@ try {
     guardWrite();
     const r = await create({ name: target, repo: args.repo || null, purpose: args.purpose, domain: typeof args.domain === 'string' ? args.domain : null, root, ...gh });
     out(`created ${r.projectDir} (brain ${r.brainDir})\n${list([...r.lines, ...mailStep(r), ...t3Step([r.projectDir], target), ...rememberRoot()])}`);
+  } else if (cmd === 'domain-brain') {
+    if (!target || typeof args.brain !== 'string') fail('usage: project.mjs domain-brain <domain dir> --brain <folder of the brain in it>');
+    guardWrite();
+    const ctx = loadContext({ requireBrain: false });
+    const lifts = ctx.thread && ctx.brainDir ? turnLifts(readThreadState(ctx.brainDir, ctx.thread)) : [];
+    // A person at a terminal is the operator: a tool call of an agent has no terminal on its input and output.
+    const r = setDomainBrain(target, args.brain, { lifts, operator: !!(process.stdin.isTTY && process.stdout.isTTY) });
+    out(r.written ? `${toPosix(r.marker)}: brain ${r.from || '(none)'} -> ${r.to}${r.same ? ' (the same brain under its new name)' : ''}` : `${toPosix(r.marker)} already names brain ${r.to}`);
+    for (const f of r.repos) out(`${toPosix(f)} names the brain as ${readJson(f, {}).brain}: set "brain": "../${r.to}" and commit it in that repo`);
   } else if (cmd === 'root') {
     if (!target) {
       const saved = machineRoot();

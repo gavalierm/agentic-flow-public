@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN_ROOT, git, gitRemote, exists, readJson, toPosix, escapeRe } from './util.mjs';
-import { WORKFLOW_CONFIG, BRAIN_COMMIT_TAG, brainScriptEnv, domainDir, domainDirName, checkDomainName, DOMAIN_MARKER, machineRoot, classifyNames } from './config.mjs';
+import { PLUGIN_ROOT, git, gitRemote, exists, readJson, toPosix, escapeRe, realPathLoose } from './util.mjs';
+import { WORKFLOW_CONFIG, BRAIN_COMMIT_TAG, brainScriptEnv, domainDir, domainDirName, checkDomainName, DOMAIN_MARKER, machineRoot, classifyNames, brainExists } from './config.mjs';
 import { LAYOUT, ALL_MAPS, dataPath, dataLayoutVersion, dataName, layoutFor, splitRoles, VERSION_FILES, ROLE_REPO } from './layout.mjs';
 // The projects root saved for this machine lives in config.mjs: the write hook reads it without this module's GitHub code.
 export { ROOT_FILE, rootFile, machineRoot, setMachineRoot } from './config.mjs';
@@ -195,6 +195,37 @@ export function ensureDomainMarker(base, brainName) {
   fs.mkdirSync(base, { recursive: true });
   fs.writeFileSync(marker, JSON.stringify({ brain: brainName }, null, 2) + '\n');
   return `domain marker written: ${path.basename(base)}/${DOMAIN_MARKER} (brain ${brainName})`;
+}
+
+/**
+ * The brain a domain marker names, changed (alice report-df0677df: a domain rename moved its brain folder, the marker kept
+ * the old name and no agent may write it, D-0002). `brain`: a folder of the domain root that holds a brain. The marker's
+ * brain under a new name (the old name a link to it, left by the rename) changes no right: written at once. Another
+ * brain brings its own policy (allow_outside, sudo): only after the operator's yes in a dialog of this turn that names
+ * the marker and the new brain (`lifts`, bypass.mjs turnLifts), or from the operator's terminal. Returns
+ * { marker, from, to, same, written, repos } (repos: .workflow.json files of the domain that still name the old brain).
+ */
+export function setDomainBrain(domain, brain, { lifts = [], operator = false } = {}) {
+  const root = path.resolve(domain);
+  const marker = path.join(root, DOMAIN_MARKER);
+  if (!exists(marker)) throw new Error(`${toPosix(root)} has no ${DOMAIN_MARKER}: it is no domain`);
+  if (!brain || /[\\/]/.test(brain) || brain === '.' || brain === '..') throw new Error(`--brain takes the name of a folder in ${toPosix(root)}, not a path`);
+  const dir = path.join(root, brain);
+  if (!brainExists(dir)) throw new Error(`${toPosix(dir)} is no brain (a git repository with topics/)`);
+  const cfg = readJson(marker, {}) || {};
+  const from = typeof cfg.brain === 'string' ? cfg.brain : null;
+  const old = from ? path.resolve(root, from) : null;
+  const same = !!old && realPathLoose(old) === realPathLoose(dir);
+  const asked = lifts.some((l) => String(l?.text || '').includes(DOMAIN_MARKER) && new RegExp(`(^|[^\\w.-])${escapeRe(brain)}($|[^\\w.-])`).test(String(l.text)));
+  if (!same && !operator && !asked) {
+    throw new Error(`${toPosix(marker)} names brain ${from || '(none)'}, and ${brain} is another brain: its policy sets what agents in the domain may do (D-0002, P-052). Nothing written. Only the operator decides: ask in one AskUserQuestion that names the marker and the brain, e.g. "Zmeniť brain domény v ${DOMAIN_MARKER} na ${brain}?", options "Zmeniť" and "Nie, nemeniť", and run the step again in the same turn after a yes; the operator's own way is the same command in a terminal`);
+  }
+  const written = from !== brain;
+  if (written) fs.writeFileSync(marker, JSON.stringify({ ...cfg, brain }, null, 2) + '\n');
+  // A repo whose brain is the old name or a link to the brain: right while the link stays, wrong once it goes.
+  const stale = (f) => { const b = readJson(f, null)?.brain; const p = typeof b === 'string' ? path.resolve(path.dirname(f), b) : null; return !!p && p !== dir && (p === old || realPathLoose(p) === realPathLoose(dir)); };
+  const repos = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => path.join(root, e.name, WORKFLOW_CONFIG)).filter(stale);
+  return { marker, from, to: brain, same, written, repos };
 }
 
 function pullIfClean(dir, label) {
