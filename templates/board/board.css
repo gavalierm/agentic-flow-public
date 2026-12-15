@@ -209,14 +209,12 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .nchan + .nchan { border-top: 1px solid var(--hair); }
 .nchan-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 16px 8px; color: var(--text-2); font: 600 11px var(--sans); letter-spacing: .09em; text-transform: uppercase; }
 .nchan-h .n, .ntopic .n { font: 12px var(--mono); color: var(--text-3); letter-spacing: 0; }
-.nchan-h .nbtn { margin-left: auto; }
 .ntopic { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 9px 16px; text-align: left; border-left: 3px solid transparent; color: var(--text); font-size: 14px; }
 .ntopic:hover { background: var(--panel-2); }
 .ntopic.on { background: var(--panel-3); border-left-color: var(--k-note); font-weight: 600; }
 .ntopic .nt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ntopic .age { font-size: 12px; color: var(--text-3); white-space: nowrap; }
-.nbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--good) 55%, transparent); color: var(--good); font: 600 12px var(--sans); letter-spacing: 0; text-transform: none; white-space: nowrap; }
-.nbtn.big { padding: 9px 18px; background: var(--good); color: var(--bg); font-size: 14px; }
+.nbtn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 18px; border-radius: 999px; background: var(--good); color: var(--bg); font: 600 14px var(--sans); white-space: nowrap; }
 .nbtn:hover { filter: brightness(1.15); }
 .nbtn[disabled] { cursor: progress; filter: saturate(.4); }
 .nbtn .ic { width: 12px; height: 12px; }

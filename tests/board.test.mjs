@@ -162,7 +162,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('the order to process notes (operator 2026-12-15): token in a header only, open notes only, one thread a click', async () => {
+test('the order to process notes (operator 2026-12-15): token in a header only, one topic, open notes only, one thread a click', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
   const env = { ...process.env, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), WORKFLOW_MACHINE_ID: 'm' };
   const dom = path.join(root, 'dom'), brain = path.join(dom, 'b');
@@ -191,9 +191,9 @@ test('the order to process notes (operator 2026-12-15): token in a header only, 
     await Promise.all([post({ brain: 'b', channel: 'shop', topic: 'x' }), post({ brain: 'b', channel: 'shop', topic: 'x' })]);
     assert.deepEqual(calls, [[brain, 'Pokyn operátora (brain board): spracuj zápisky n1 kanála shop. Prečítaj ich (save.mjs note shop --list), každý vyrieš a uzavri: save.mjs note shop <id> --state processed|rejected --reason "…".']]);
     calls.length = 0;
-    // The whole channel: every open note.
-    assert.equal((await (await post({ brain: 'b', channel: 'shop' })).json()).ok, true);
-    assert.match(calls[0][1], /spracuj všetky otvorené zápisky kanála shop\./);
+    // No request orders a whole channel (operator 2026-12-15: "a dangerous button").
+    assert.equal((await (await post({ brain: 'b', channel: 'shop' })).json()).ok, false);
+    assert.deepEqual(calls, []);
   } finally { await server.close(); }
   fs.rmSync(root, { recursive: true, force: true });
 });

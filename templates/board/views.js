@@ -454,20 +454,19 @@ function viewTopics() {
 // A reader of notes (operator 2026-12-15: "I want to choose a topic, read a note in peace and understand it, not a wall
 // of characters where I do not see where a note starts and ends"): on the left the topics of the notes by channel, the
 // largest first, the notes with no topic last; on the right the notes of the chosen topic, one card a note with its whole
-// text. Processing is only on the operator's order (save.mjs note): the button of a channel and of a topic gives the
-// order to a new thread of the brain (server.mjs /api/notes).
+// text. Processing is only on the operator's order (save.mjs note): the button of a topic gives the order to a new thread
+// of the brain (server.mjs /api/notes); a whole channel has no button (operator 2026-12-15: "a dangerous button").
 function notePiles(list) {
   const by = new Map();
   for (const x of list) { const k = x.topic || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   return [...by].map(([topic, notes]) => ({ topic, notes: notes.sort((a, b) => a.at - b.at), at: Math.max(...notes.map((x) => x.at)) }))
     .sort((a, b) => (!a.topic - !b.topic) || b.notes.length - a.notes.length || b.at - a.at);
 }
-/** The button that orders the processing of the open notes of a channel (`topic` null) or of one topic in it. */
+/** The button that orders the processing of the open notes of one topic; a whole channel has none (server.mjs /api/notes). */
 function notesGo(brain, channel, topic, n) {
-  const st = S.started[`notes:${brain}/${channel}/${topic === null ? '*' : topic}`] || {};
-  const label = st.busy ? 'Zakladám…' : st.link ? 'Otvoriť vlákno' : topic === null ? `Spracovať všetky (${n})` : `Spracovať ${plural(n, 'zápisok', 'zápisky', 'zápiskov')}`;
-  const data = { brain, channel, ...(topic === null ? { all: '1' } : { topic }) };
-  return `<button class="nbtn${topic === null ? '' : ' big'}" ${st.busy ? 'disabled' : act('notes', data)} title="Nové vlákno brainu dostane pokyn spracovať ${topic === null ? 'všetky otvorené zápisky kanála' : 'otvorené zápisky tejto témy'}">${icon(st.link ? 'next' : 'play')}${label}</button>`;
+  const st = S.started[`notes:${brain}/${channel}/${topic}`] || {};
+  const label = st.busy ? 'Zakladám…' : st.link ? 'Otvoriť vlákno' : `Spracovať ${plural(n, 'zápisok', 'zápisky', 'zápiskov')}`;
+  return `<button class="nbtn" ${st.busy ? 'disabled' : act('notes', { brain, channel, topic })} title="Nové vlákno brainu dostane pokyn spracovať otvorené zápisky tejto témy">${icon(st.link ? 'next' : 'play')}${label}</button>`;
 }
 const pileName = (brain, topic) => { const t = topic ? M.byKey.get(`${brain}/${topic}`) : null; return { t, name: topic ? (t ? t.label : humanId(topic)) : 'Bez témy' }; };
 const STATE_WORD = { open: 'otvorený', processed: 'spracovaný', rejected: 'odmietnutý' };
@@ -508,11 +507,8 @@ function viewNotes() {
   const cur = piles.find((p) => p.key === S.notePile) || piles[0] || null;
   const head = viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, states.map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''));
   if (!cur) return head + panel(empty('Žiadny zápisok v tomto výbere.'));
-  const side = chans.map((c) => {
-    const openN = all.filter((x) => x.brain === c.brain && x.channel === c.channel && x.state === 'open').length;
-    return `<div class="nchan"><div class="nchan-h">${projTag(c.domain)}<span>${esc(c.channel)}</span><span class="n">${c.n}</span>${openN ? notesGo(c.brain, c.channel, null, openN) : ''}</div>
-      ${c.piles.map((p) => `<button class="ntopic${p.key === cur.key ? ' on' : ''}" ${act('npile', { key: p.key })} data-nav><span class="nt">${esc(pileName(c.brain, p.topic).name)}</span><span class="n">${p.notes.length}</span><span class="age">${ago(p.at, M.now)}</span></button>`).join('')}</div>`;
-  }).join('');
+  const side = chans.map((c) => `<div class="nchan"><div class="nchan-h">${projTag(c.domain)}<span>${esc(c.channel)}</span><span class="n">${c.n}</span></div>
+      ${c.piles.map((p) => `<button class="ntopic${p.key === cur.key ? ' on' : ''}" ${act('npile', { key: p.key })} data-nav><span class="nt">${esc(pileName(c.brain, p.topic).name)}</span><span class="n">${p.notes.length}</span><span class="age">${ago(p.at, M.now)}</span></button>`).join('')}</div>`).join('');
   const { t, name } = pileName(cur.c.brain, cur.topic);
   const openHere = cur.notes.filter((x) => x.state === 'open').length;
   const reader = `<section class="panel nreader"><div class="nreader-h">

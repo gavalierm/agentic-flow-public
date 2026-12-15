@@ -382,13 +382,13 @@ async function postJson(path, body) {
  * gets it and opens; a second click opens the same thread.
  */
 async function notesPost(d) {
-  const key = `notes:${d.brain}/${d.channel}/${d.all ? '*' : d.topic}`;
+  const key = `notes:${d.brain}/${d.channel}/${d.topic || ''}`;
   const st = S.started[key];
   if (st && st.busy) return;
   if (st && st.link) { goThread(st.app, st.link, false); return; }
   S.started[key] = { busy: 'notes' };
   renderMain();
-  const r = await postJson('api/notes', { brain: d.brain, channel: d.channel, ...(d.all ? {} : { topic: d.topic || '' }) });
+  const r = await postJson('api/notes', { brain: d.brain, channel: d.channel, topic: d.topic || '' });
   if (r && r.ok) { S.started[key] = r; renderMain(); goThread(r.app, r.link, false); return; }
   delete S.started[key];
   renderMain();
