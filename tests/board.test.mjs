@@ -4,7 +4,8 @@
 // never by a path; nothing is written by a request; the file with the token is readable by its owner only. A link to a
 // cited rule (operator 2026-12-10) names a file: it opens only when the file is one the board lists. The two writes to
 // T3 (operator 2026-12-10), the thread of a topic and the instruction to discard it, need the token in a header; a held
-// topic opens its holder, the instruction goes to the holder of this machine only, one write a topic.
+// topic opens its holder, the instruction goes to the holder of this machine only, one write a topic. An archived holder
+// opens nothing in T3 (operator 2026-12-15): a new thread takes its topic over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -109,6 +110,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
   topic('held', { title: 'Held', project: 'web' }, { thread: 't-1', machine: 'm' });
   topic('away', { title: 'Away', project: 'web' }, { thread: 't-2', machine: 'other' });
   topic('gone', { title: 'Gone', project: 'web' }, { thread: 't-3', machine: 'm' });
+  topic('old', { title: 'Old', project: 'web' }, { thread: 't-4', machine: 'm' });
   fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
   spawnSync('git', ['init', '-q', brain]);
   spawnSync('git', ['init', '-q', web]);
@@ -116,7 +118,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
   const threads = {
     ...noThreads,
     start: async (dir, message) => { calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: 't3code://threads/e/n-1' }; },
-    get: async (id) => ({ id, link: `https://t3/threads/e/${id}`, app: `t3code://threads/e/${id}`, archived: id === 't-3' }),
+    get: async (id) => ({ id, link: `https://t3/threads/e/${id}`, app: `t3code://threads/e/${id}`, archived: id === 't-3' || id === 't-4' }),
     send: async (id, message) => { calls.push([id, message]); await new Promise((r) => setTimeout(r, 20)); return { id, link: `https://t3/threads/e/${id}`, app: null }; },
   };
   const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
@@ -130,9 +132,8 @@ test('the thread of a topic and its discard: token in a header only, the holder 
       assert.equal((await send('b/free', { cookie: `board_k=${TOKEN}` }, `?k=${TOKEN}`)).status, 403);
       assert.equal((await send('b/free', { 'x-board-k': 'b'.repeat(48) })).status, 403);
     }
-    // A held topic opens its holder (archived too), a topic held on another machine and an unknown one get nothing.
+    // A held topic opens its holder, a topic held on another machine and an unknown one get nothing.
     assert.equal((await (await start('b/held')).json()).link, 'https://t3/threads/e/t-1');
-    assert.equal((await (await start('b/gone')).json()).link, 'https://t3/threads/e/t-3');
     for (const send of [start, discard]) {
       assert.equal((await (await send('b/away')).json()).ok, false);
       assert.equal((await (await send('b/../../x')).json()).ok, false);
@@ -145,6 +146,11 @@ test('the thread of a topic and its discard: token in a header only, the holder 
     // T3 refuses a message to an archived holder: a new thread takes the topic over on the operator's click, then cancels it.
     await discard('b/gone');
     assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): tému gone drží vlákno t-3, ktoré je archivované. Prevezmi ju: topic.mjs claim gone --force --operator-approved. Pokyn operátora (brain board): tému gone skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id gone.']]);
+    calls.length = 0;
+    // T3 opens no archived thread (operator 2026-12-15): the click on the thread of the topic starts one that takes it over.
+    const taken = await (await start('b/old')).json();
+    assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): tému old drží vlákno t-4, ktoré je archivované. Prevezmi ju: topic.mjs claim old --force --operator-approved.']]);
+    assert.equal(taken.link, 'https://t3/threads/e/n-1');
     calls.length = 0;
     // Two clicks at once start one thread, in the folder of the project of the topic, with the fixed message.
     const [a, b] = await Promise.all([start('b/free'), start('b/free')].map((p) => p.then((r) => r.json())));

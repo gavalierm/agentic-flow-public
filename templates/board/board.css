@@ -543,6 +543,11 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .todo-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .todo-card h3 { margin: 0; min-height: var(--row-h); display: flex; align-items: center; font: 650 18px/1.3 var(--sans); color: var(--text); overflow-wrap: anywhere; }
 .todo-meta { font-size: 13px; color: var(--text-3); }
+/* Who created the topic and where its thread is: read at a glance, so in the colour of the text (operator 2026-12-15). */
+.todo-who { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-2); }
+.todo-who span { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.todo-who b { color: var(--text); font-weight: 600; }
+.todo-who .ic { width: 14px; height: 14px; flex: none; }
 .todo-meta + .todo-meta { font-size: 12px; overflow-wrap: anywhere; }
 .todo-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .todo-ask { min-height: var(--row-h); display: flex; align-items: center; gap: 8px; color: var(--you); font-size: 15px; }

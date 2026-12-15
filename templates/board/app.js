@@ -284,7 +284,8 @@ function goThread(app, web, onWeb) {
 }
 function openThread(onWeb) {
   const t = S.sel && S.sel.type === 'topic' ? M.byKey.get(S.sel.key) : null;
-  if (t && t.thread) goThread(t.thread.app, t.thread.link, onWeb);
+  if (t && openable(t.thread)) goThread(t.thread.app, t.thread.link, onWeb);
+  else if (t && holderGone(t)) topicPost('start', t.key);
 }
 function moveCursor(step) {
   const items = $$('[data-nav]', main);

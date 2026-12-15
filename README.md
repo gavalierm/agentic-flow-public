@@ -21,7 +21,7 @@ Board ukáže, čo od teba agenti chcú, čo práve robia a čo vedia. Iba čít
 
 <table>
 <tr>
-<td width="50%"><img src="docs/img/board-todo.webp" alt="Zoznam Pre teba"><br><b>Pre teba.</b> Otázky a úlohy agentov, každá s tlačidlom do vlákna, kde patrí odpoveď. Farba povie, čo treba: otázka, úloha, zaseknutý agent.</td>
+<td width="50%"><img src="docs/img/board-todo.webp" alt="Zoznam Pre teba"><br><b>Pre teba.</b> Otázky a úlohy agentov, každá s tlačidlom do vlákna, kde patrí odpoveď. Pri téme je, kto ju založil a na ktorom stroji beží. Farba povie, čo treba: otázka, úloha, zaseknutý agent.</td>
 <td width="50%"><img src="docs/img/board-brain.webp" alt="Mozog domény"><br><b>Mozog.</b> Brain domény: pamäť, rozhodnutia, skilly a zápisky ako guľe, vedľa nich témy podľa toho, na koho čakajú.</td>
 </tr>
 <tr>

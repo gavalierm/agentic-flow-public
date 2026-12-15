@@ -168,15 +168,15 @@ export function createBoardServer({ root = null, env = process.env, token, port 
 
   /**
    * The two writes of the page, POST {key} with the token in a header; neither writes a brain, the flow of the thread does:
-   *   - /api/start: the thread of the topic `key`. A held topic gets the thread of its holder (archived too), a free one a new
+   *   - /api/start: the thread of the topic `key`. A held topic gets the thread of its holder, a free one a new
    *     thread in the project of the topic (the repo of the domain, else the brain), its first turn `Zaber tému <id>`
    *     (operator 2026-12-10: "when the thread exists it opens it, when it does not it starts it");
    *   - /api/discard: the operator does not tend the topic (operator 2026-12-10, "skartovať"): the holder thread gets the
    *     instruction as its next turn, a free topic a new thread that takes it first. The thread cancels it with
    *     `done --topic --cancel` (spec 5.4: the holder cancels, on the operator's instruction; a turn the operator sent is one).
-   * A holder of this machine that T3 no longer has, or that is archived when the page writes to it (T3 refuses a message to
-   * an archived thread, 2026-12-11), is gone: a new thread takes the topic over first, the click being the operator's
-   * explicit instruction (P-037).
+   * A holder of this machine that T3 no longer has, or that is archived, is gone: T3 refuses a message to an archived thread
+   * (2026-12-11) and its app opens none (operator 2026-12-15: "I clicked and nothing opened"). A new thread takes the topic
+   * over first, the click being the operator's explicit instruction (P-037).
    * One write a topic and kind: a second click gets the first answer (`sent`), until the topic leaves the board.
    */
   const sent = new Map();
@@ -199,7 +199,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       const holder = t.holder?.thread ? String(t.holder.thread) : null;
       if (holder && !sameMachine(t.holder.machine, env)) { json(req, res, { ok: false, prompt, why: `Vlákno témy je na stroji ${t.holder.machine || 'iný stroj'}: otvor ho tam.` }); return; }
       const th = holder ? await threads.get?.(holder) : null;
-      const gone = holder && (!th?.link || (kind === 'discard' && th.archived));
+      const gone = holder && (!th?.link || th.archived);
       if (holder && !gone) {
         if (kind === 'start') { json(req, res, { ok: true, id: holder, link: th.link, app: th.app }); return; }
         const r = await once(`discard:${key}`, () => threads.send?.(holder, prompt) ?? Promise.resolve(null));

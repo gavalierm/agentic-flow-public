@@ -115,26 +115,37 @@ export function machineAuthor(brainDir, machine) {
 }
 
 /**
- * Who worked last on each topic of `ids`: { id: author } of the newest commit that released the topic, saved its
- * handover or ended its turn (the commits of its thread; a commit of maintenance, such as a move of results, does not
- * count). A free topic has no holder that names its machine, so its author says whose it is (operator 2026-12-11:
- * "Pre teba" listed topics released on the machine of another operator). One git log a brain, ~70 ms for 6 000 commits.
+ * Who created and who worked last on the topics of a brain, from one git log: { created: { id: author }, last: { id: author } }.
+ *   - created: the author of the commit `topic create <id>` (operator 2026-12-15: who created the topic, at a glance on
+ *     the board). A topic older than the history of its brain (a merge of brains) has no such commit;
+ *   - last: the author of the newest commit that released the topic, saved its handover or ended its turn (the commits of
+ *     its thread; a commit of maintenance, such as a move of results, does not count). A free topic has no holder that
+ *     names its machine, so its author says whose it is (operator 2026-12-11: "Pre teba" listed topics released on the
+ *     machine of another operator).
+ * The log stops once every id has its author. One git log a brain, ~90 ms for 7 400 commits.
  */
-export function lastWorkers(brainDir, ids) {
-  const want = new Set(ids);
-  const out = {};
-  if (!want.size) return out;
+export function topicAuthors(brainDir, { created = [], last = [] } = {}) {
+  const want = { created: new Set(created), last: new Set(last) };
+  const out = { created: {}, last: {} };
+  if (!want.created.size && !want.last.size) return out;
   const tag = BRAIN_COMMIT_TAG.replace(/[[\]]/g, '\\$&');
-  const r = git(['log', '-E', `--grep=^${tag} (handover|turn|topic release) `, '--format=%an%x09%s'], { cwd: brainDir, maxBuffer: 64 * 1024 * 1024 });
+  const r = git(['log', '-E', `--grep=^${tag} (handover|turn|topic release|topic create) `, '--format=%an%x09%s'], { cwd: brainDir, maxBuffer: 64 * 1024 * 1024 });
   for (const line of r.ok ? r.stdout.split('\n') : []) {
     const [author, subject = ''] = line.split('\t');
-    const id = /^(?:handover|turn|topic release) (\S+)/.exec(subject.slice(BRAIN_COMMIT_TAG.length + 1))?.[1];
-    if (!author || !want.has(id) || id in out) continue;
-    out[id] = author;
-    if (Object.keys(out).length === want.size) break;
+    const m = /^(handover|turn|topic release|topic create) (\S+)/.exec(subject.slice(BRAIN_COMMIT_TAG.length + 1));
+    if (!author || !m) continue;
+    const kind = m[1] === 'topic create' ? 'created' : 'last';
+    if (want[kind].delete(m[2])) out[kind][m[2]] = author;
+    if (!want.created.size && !want.last.size) break;
   }
   return out;
 }
+
+/**
+ * Who created a topic, { who, machine } by `<brain folder>\0<id>` (brainState). It does not change, so it is kept for the
+ * run of the server and git looks only for a topic the board has not seen yet (P-079).
+ */
+const CREATOR_OF = new Map();
 
 /** What the page gets of a knowledge record, by its kind: one shape for a record of the brain and of a repo. */
 const SHAPE = {
@@ -169,11 +180,25 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const log = safe(() => brainLog(b.dir, { now }), { feed: [], act: [], topics: {}, last: null });
   const L = layoutOf(b.dir);
-  // One read of git for a machine of another operator; this machine needs none (its operator reads the board).
-  const whoAt = new Map();
-  const who = (machine) => { if (!whoAt.has(machine)) whoAt.set(machine, sameMachine(machine) ? '' : safe(() => machineAuthor(b.dir, machine), '')); return whoAt.get(machine); };
+  // The operator of a machine (machineAuthor), one read of git a machine; `who` names none for this machine (its operator
+  // reads the board). `machineOf`: the machine of an author, the first one (this one first) whose logs the author writes.
+  const here = machineName();
+  const nameAt = new Map();
+  const author = (machine) => { if (!nameAt.has(machine)) nameAt.set(machine, safe(() => machineAuthor(b.dir, machine), '')); return nameAt.get(machine); };
+  const who = (machine) => (sameMachine(machine) ? '' : author(machine));
+  let byAuthor = null;
+  const machineOf = (a) => {
+    if (!byAuthor) {
+      byAuthor = {};
+      const machines = safe(() => subdirs(dataPath(b.dir, 'logs')).map((d) => path.basename(d)), []);
+      for (const m of [here, ...machines.filter((m) => m !== here)]) { const x = m === here ? author(m) : who(m); if (x && !(x in byAuthor)) byAuthor[x] = m; }
+    }
+    return byAuthor[a] || '';
+  };
 
+  const createdBy = new Map();
   const topics = safe(() => readTopics(b.dir), []).map((t) => {
+    if (t.created_by) createdBy.set(t.id, str(t.created_by));
     const done = sectionItems(t.handover, '## Hotové') || [];
     const results = t.results && typeof t.results === 'object' ? Object.entries(t.results) : [];
     return {
@@ -193,18 +218,25 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   // A free topic waits for the operator whose thread worked on it last: `last` { machine, who } is the machine of that
   // operator (the machine whose logs the author writes), so a topic released on another machine does not wait for the
   // reader of this board. An author of no known machine leaves `last` empty: the topic stays with the reader.
+  // Who created a topic (`creator` { who, machine }, operator 2026-12-15): the author of its `topic create` commit, else (a
+  // topic older than the history of its brain) the operator of its holder's machine when the holder is the thread that
+  // created it (`created_by`). Both come from one git log (topicAuthors).
+  const key = (t) => `${b.dir}\0${t.id}`;
   const free = topics.filter((t) => !t.holder && !t.main);
-  const authors = free.length ? safe(() => lastWorkers(b.dir, free.map((t) => t.id)), {}) : {};
-  if (Object.keys(authors).length) {
-    const here = machineName();
-    const machines = safe(() => subdirs(dataPath(b.dir, 'logs')).map((d) => path.basename(d)), []);
-    const byAuthor = {};
-    for (const m of [here, ...machines.filter((m) => m !== here)]) {
-      const a = m === here ? safe(() => machineAuthor(b.dir, m), '') : who(m);
-      if (a && !(a in byAuthor)) byAuthor[a] = m;
-    }
-    for (const t of free) { const m = byAuthor[authors[t.id]]; t.last = m ? { machine: m, who: m === here ? '' : authors[t.id] } : null; }
+  const fresh = topics.filter((t) => !t.main && !CREATOR_OF.has(key(t)));
+  const found = free.length || fresh.length ? safe(() => topicAuthors(b.dir, { created: fresh.map((t) => t.id), last: free.map((t) => t.id) }), null) : null;
+  for (const t of free) {
+    const a = found?.last[t.id];
+    const m = a ? machineOf(a) : '';
+    if (a) t.last = m ? { machine: m, who: m === here ? '' : a } : null;
   }
+  for (const t of fresh) {
+    const a = found?.created[t.id];
+    const h = t.holder && createdBy.get(t.id) === t.holder.thread ? t.holder.machine : '';
+    const c = a ? { who: a, machine: machineOf(a) } : h ? { who: author(h), machine: h } : null;
+    if (c) CREATOR_OF.set(key(t), c);
+  }
+  for (const t of topics) t.creator = CREATOR_OF.get(key(t)) || null;
 
   const notes = [];
   if (hasData(b.dir, 'notes')) {

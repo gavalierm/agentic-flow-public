@@ -30,6 +30,7 @@ const ICONS = {
   hash: '<path d="M6.2 2.4L4.8 13.6M11.2 2.4L9.8 13.6M2.8 5.8h11M2.2 10.2h11"/>',
   folder: '<path d="M2.2 4.6a1.2 1.2 0 0 1 1.2-1.2h3l1.4 1.6h4.8a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2z"/>',
   person: '<circle cx="8" cy="5.2" r="2.6"/><path d="M2.8 13.6a5.2 5.2 0 0 1 10.4 0"/>',
+  machine: '<rect x="2" y="2.8" width="12" height="8.2" rx="1.2"/><path d="M5.6 13.6h4.8M8 11v2.6"/>',
   // views: the brain, the knowledge, the map, the disk, the events
   ring: '<circle cx="8" cy="8" r="5.6"/><circle class="f" cx="8" cy="8" r="1.9"/>',
   book: '<path d="M3.4 12.4V4a1.8 1.8 0 0 1 1.8-1.8h7.6v8.6H5a1.6 1.6 0 0 0 0 3.2h7.8"/>',

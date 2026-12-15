@@ -31,8 +31,15 @@ const whyText = (i, or) => (i.why ? `${i.why[0].toUpperCase()}${i.why.slice(1)}.
 const selIs = (type, key) => S.sel && S.sel.type === type && S.sel.key === key;
 const projTag = (domain) => (domain && !S.domain ? brainTag(domain) : '');
 const threadLine = (th) => (th ? `${THREAD_STATUS[th.status] || th.status || ''}${th.settled ? ' · vybavené' : ''}${th.snoozed ? ' · odložené' : ''}${th.archived ? ' · archivované' : ''}` : '');
+/**
+ * The thread the page can open: T3 opens no archived thread (operator 2026-12-15: "I clicked and nothing opened", a topic
+ * held by a thread archived a month before). Its topic gets a new thread that takes it over instead (startGo, server.mjs /api/start).
+ */
+const openable = (th) => (th && th.link && !th.archived ? th : null);
+/** A topic of this machine whose holder thread is archived: the board starts a thread that takes it over. */
+const holderGone = (t) => !!(t.holder && t.thread && t.thread.archived && !t.away);
 // A thread opens in the app of T3 (`app`, no tab of the browser); with Shift, or with no such address, on the web (app.js goThread).
-const threadGo = (th, label = 'vlákno →', cls = 'go') => (th && th.link ? `<a class="${cls}" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
+const threadGo = (th, label = 'vlákno →', cls = 'go') => (openable(th) ? `<a class="${cls}" href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer" title="${th.app ? 'Otvoriť vlákno v aplikácii T3 Code (o) · so Shiftom v prehliadači (O)' : 'Otvoriť vlákno v T3 Code (o)'}">${label}</a>` : '');
 
 /** The lanes with their counts: the state of the brain and the legend of its colours in one row. */
 function renderKpis() {
@@ -283,7 +290,7 @@ function brainTopic(t, W, H) {
     { id: 'q', label: `Otázky na ${whom(t)}`, icon: 'question', color: askVar(t), flow: 'in', leaves: texts(t.questions) },
     { id: 't', label: `Úlohy pre ${whom(t)}`, icon: 'task', color: askVar(t), flow: 'in', leaves: texts(t.tasks) },
     { id: 'next', label: 'Ďalší krok', icon: 'next', color: 'var(--accent)', flow: t.running ? 'out' : null, leaves: texts(t.next, 2) },
-    { id: 'thread', label: 'Vlákno', icon: 'chat', n: th ? THREAD_STATUS[th.status] || '' : '', color: 'var(--run)', flow: t.running ? 'out' : null, leaves: th && th.link ? [{ tag: 'a', text: th.title || th.id, meta: 'otvoriť →', attrs: `href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer"`, tip: tip('Otvoriť vlákno v aplikácii T3 Code', threadLine(th), 'So Shiftom v prehliadači') }] : [] },
+    { id: 'thread', label: 'Vlákno', icon: 'chat', n: th ? THREAD_STATUS[th.status] || '' : '', color: 'var(--run)', flow: t.running ? 'out' : null, leaves: openable(th) ? [{ tag: 'a', text: th.title || th.id, meta: 'otvoriť →', attrs: `href="${esc(th.app || th.link)}" data-web="${esc(th.link)}" target="_blank" rel="noopener noreferrer"`, tip: tip('Otvoriť vlákno v aplikácii T3 Code', threadLine(th), 'So Shiftom v prehliadači') }] : [] },
     { id: 'know', label: 'Poznanie z témy', n: know.length, color: 'var(--k-decision)', leaves: capped(know.map(recLeaf), open, 5) },
     { id: 'notes', label: 'Zápisky témy', n: notes.length, color: 'var(--k-note)', leaves: capped(notes.map(recLeaf), open, 4) },
     { id: 'all', label: 'Záznam témy', icon: 'doc', n: '', color: 'var(--text-3)', leaves: [{ text: 'Stav, zadanie, hotové kroky a celý handover', meta: 'detail →', attrs: open }] },
@@ -351,23 +358,44 @@ const ASKS = [
  */
 function todoActs(t) {
   const st = S.started[t.key] || {};
-  const th = t.thread && t.thread.link ? t.thread : st.link ? st : null;
+  const th = openable(t.thread) || (st.link ? st : null);
   const answer = !!(t.questions.length || t.stuck.length);
   const go = th
     ? threadGo(th, answer ? `${icon('chat')}Odpovedať vo vlákne` : `${icon('next')}Otvoriť vlákno`, `todo-go ${answer ? 'answer' : 'open'}`)
-    : `<button class="todo-go ${t.holder ? 'open' : 'new'}" ${st.busy ? 'disabled' : act('start', { key: t.key })}>${icon(t.holder ? 'next' : 'plus')}${st.busy === 'start' ? (t.holder ? 'Otváram…' : 'Zakladám…') : t.holder ? 'Otvoriť vlákno' : 'Založiť vlákno'}</button>`;
+    : startGo(t, 'todo-go');
   const drop = st.discard
     ? `<span class="btn todo-drop done">${icon('trash')}Pokyn poslaný</span>`
     : `<button class="btn todo-drop" ${st.busy ? 'disabled' : act('discard', { key: t.key })}>${icon('trash')}${st.busy === 'discard' ? 'Posielam…' : 'Skartovať'}</button>`;
   return `<div class="todo-acts">${go}<div class="todo-more"><button class="btn" ${act('topic', { key: t.key })}>${icon('doc')}Viac o téme</button>${drop}</div></div>`;
 }
+/**
+ * The button that asks the board for the thread of a topic (server.mjs /api/start): opens the holder the page has not read,
+ * starts a thread for a free topic, and one that takes the topic over from an archived holder (holderGone).
+ */
+function startGo(t, cls) {
+  const st = S.started[t.key] || {};
+  const open = t.holder && !holderGone(t);
+  const label = st.busy === 'start' ? (open ? 'Otváram…' : 'Zakladám…') : open ? 'Otvoriť vlákno' : holderGone(t) ? 'Obnoviť vlákno' : 'Založiť vlákno';
+  return `<button class="${cls} ${open ? 'open' : 'new'}" ${st.busy ? 'disabled' : act('start', { key: t.key })} title="${holderGone(t) ? 'Vlákno témy je v T3 archivované a neotvorí sa: nové vlákno tému prevezme' : ''}">${icon(open ? 'next' : 'plus')}${label}</button>`;
+}
+/**
+ * Who created a topic and where its thread is (operator 2026-12-15: "I must have them at once, not search for them"):
+ * [{ icon, label, value, title }]. The creator is a git author (state.mjs topicAuthors), the place the machine of the holder,
+ * else of the operator who worked on the free topic last.
+ */
+const originOf = (t) => [
+  { icon: 'person', label: 'Založil', value: t.creator ? t.creator.who || t.creator.machine : '–', title: t.creator ? `Tému založil ${t.creator.who}${t.creator.machine ? ` na stroji ${t.creator.machine}` : ''}` : 'Git nepozná, kto tému založil' },
+  t.holder ? { icon: 'machine', label: 'Beží na', value: seat(t), title: `Vlákno témy je v T3 stroja ${t.holder.machine}` }
+    : { icon: 'machine', label: t.place ? 'Voľná, naposledy na' : 'Voľná', value: t.place ? seat(t) : 'žiadne vlákno', title: 'Tému nedrží žiadne vlákno' },
+];
+const originLine = (t) => `<div class="todo-who">${originOf(t).map((o) => `<span title="${esc(o.title)}">${icon(o.icon)}${esc(o.label)} <b>${esc(o.value)}</b></span>`).join('')}</div>`;
 /** One row: the topic and how long it waits, the asks, the actions; the three columns start on one line. */
 function todoCard(t) {
   const asks = ASKS.filter((a) => t[a.id].length).map((a) => `<div class="todo-ask${a.cls ? ` ${a.cls}` : ''}">${icon(a.icon)}<b>${a.head(t[a.id].length)}</b></div><ol>${t[a.id].map((x) => `<li>${mdInline(x)}</li>`).join('')}</ol>`).join('');
   const where = [t.domain, t.project && t.project !== t.brain ? t.project : ''].filter(Boolean).join(' · ');
   const late = t.missed ? `<div class="todo-ask bad">${icon('clock')}<b>Agent zmeškal budík pred ${span(M.now - ms(t.alarmAt))}</b></div>` : '';
   return `<article class="todo-card${t.stuck.length ? ' bad' : ''}${selIs('topic', t.key) ? ' sel' : ''}" tabindex="0" data-nav ${act('topic', { key: t.key })}>
-    <div class="todo-head"><h3>${escNb(t.label)}</h3><span class="todo-meta" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span>${where ? `<span class="todo-meta">${esc(where)}</span>` : ''}</div>
+    <div class="todo-head"><h3>${escNb(t.label)}</h3>${originLine(t)}<span class="todo-meta" title="${esc(stamp(t.updated))}">čaká ${waitWords(M.now - t.at)}</span>${where ? `<span class="todo-meta">${esc(where)}</span>` : ''}</div>
     <div class="todo-body">${late}${asks || late || `<div class="todo-ask">${icon('question')}<b>Agent čaká na tvoju odpoveď</b></div><p class="todo-subj">${mdInline(t.subject || t.task || '')}</p>`}</div>
     ${todoActs(t)}</article>`;
 }
@@ -408,16 +436,17 @@ function viewTopics() {
       <td>${laneIcon(laneOf(t), t.stuck.length ? 'Zaseknuté' : laneText(t))}</td>
       ${S.domain ? '' : `<td class="nowrap">${esc(t.domain)}</td>`}
       <td><div class="id">${esc(t.id)}${t.main ? ` ${tag('main')}` : ''}${t.project && multi.has(t.domain) ? ` ${tag(t.project, { color: repoTint(M, t.brain, t.project), title: 'projekt (repo) témy' })}` : ''}</div><div class="sub">${esc(t.title || t.subject)}</div></td>
+      <td class="nowrap">${originOf(t).map((o, i) => `<div class="${i ? 'sub' : ''}" title="${esc(o.title)}">${esc(o.value)}</div>`).join('')}</td>
       <td class="hide-s"><div class="sub" style="color:var(--${t.needs ? 'text' : 'text-2'})">${esc(nextStep(t))}</div></td>
       <td class="num">${t.needs ? `<span class="b-${t.away ? 'away' : 'you'}">${t.needs}</span>` : '<span class="dim">–</span>'}</td>
       <td class="num" title="${esc(stamp(t.updated))}">${ago(t.updated, M.now)}</td>
       <td class="hide-s">${spark(t.act, { w: 70, h: 14, color: `var(--${t.lane})` })}</td>
       <td class="nowrap hide-s"><span class="dim mono">${esc(t.thread ? threadLine(t.thread) : stateLine(t, M.now))}</span></td></tr>`;
   let body = '';
-  if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="8">${laneIcon(l.id)}${esc(laneHead(l, part))} <span>${part.length}</span></td></tr>${part.map(row).join('')}`; }
+  if (col === 'lane' && !S.lane) for (const l of LANES) { const part = rows.filter((t) => t.lane === l.id); if (part.length) body += `<tr class="group-row"><td colspan="9">${laneIcon(l.id)}${esc(laneHead(l, part))} <span>${part.length}</span></td></tr>${part.map(row).join('')}`; }
   else body = rows.map(row).join('');
   return viewHead('topics', topicsSum(all), chip('všetky otvorené', act('lane', { lane: '' }), { on: !S.lane, n: all.length }) + LANES.map((l) => chip(`${laneIcon(l.id)}${esc(l.label)}`, act('lane', { lane: l.id }), { on: S.lane === l.id, n: all.filter((t) => t.lane === l.id).length })).join(''))
-    + panel(rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th class="hide-s">Čo ďalej</th>${th('needs', 'Položky')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : empty('Žiadna téma v tomto výbere.'))
+    + panel(rows.length ? `<table class="table"><thead><tr><th></th>${S.domain ? '' : th('domain', 'Brain')}${th('topic', 'Téma')}<th title="Kto tému založil · stroj, na ktorom beží">Založil · stroj</th><th class="hide-s">Čo ďalej</th>${th('needs', 'Položky')}${th('at', 'Zmena')}${th('act', '14 dní', 'hide-s')}<th class="hide-s">Vlákno</th></tr></thead><tbody>${body}</tbody></table>` : empty('Žiadna téma v tomto výbere.'))
     + (free.length && !S.lane ? panel(`${free.slice(0, 12).map((x) => `<div class="line">${x.status === 'running' ? laneIcon('run', 'beží') : icon('chat', 'dim')}${projTag(x.domain)}<span class="t" title="${esc(threadLine(x))}">${esc(x.title || x.id)}</span><span class="m">${ago(x.updated, M.now)}</span>${threadGo(x, '→')}</div>`).join('')}${free.length > 12 ? empty(`a ďalších ${free.length - 12}`) : ''}`, { title: 'Vlákna bez témy', n: free.length, right: 'nevybavené v T3' }) : '');
 }
 
@@ -660,7 +689,8 @@ function detailTopic(t) {
     ['zmena', `${esc(stamp(t.updated))} (pred ${ago(t.updated, M.now)})`], ['vznik', esc(stamp(t.created))], t.project ? ['projekt', M.byRepo.has(repo) ? `<button ${act('focus', { key: repo })}>${esc(t.project)}</button>` : esc(t.project)] : null,
     ['druh', esc([t.cls, t.kind, t.mode && t.mode !== 'off' ? `režim ${t.mode}` : ''].filter(Boolean).join(' · ') || '–')], ['výsledky', t.results], ['14 dní', `${spark(t.act, { w: 140, h: 16, color: `var(--${t.lane})` })} ${t.actN} zápisov`]];
   return detailHead({ mark: laneIcon(laneOf(t)), tags: brainTag(t.domain) + tag(laneText(t)), dive: diveBtn(t.key), title: escNb(t.label), sub: esc(t.title ? t.subject : '') })
-    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? (t.holder ? `v T3 stroja ${seat(t)}: otvor ho tam` : `voľná, naposledy na stroji ${seat(t)}`) : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →')))
+    + dSec(originLine(t))
+    + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? (t.holder ? `v T3 stroja ${seat(t)}: otvor ho tam` : `voľná, naposledy na stroji ${seat(t)}`) : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →') || (holderGone(t) ? startGo(t, 'go') : '')))
     + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts(`Otázky na ${esc(whom(t))}`, t.questions, t.away ? 'away' : 'hot') + dTexts(`Úlohy pre ${esc(whom(t))}`, t.tasks, t.away ? 'away' : 'hot') + dTexts('Ďalší krok', t.next)
     + dSec(kv(facts), { title: 'Stav' })
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
