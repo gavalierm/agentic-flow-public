@@ -44,7 +44,15 @@ test('a bell of a thread that lost its lock ends without a model call; an operat
     assert.equal(bell.json.decision, 'block', JSON.stringify(bell.json));
     assert.match(bell.json.reason, /^lock lost: topic alpha .*; the bell ended without a model call$/);
     assert.equal(JSON.parse(fx.read('topics/alpha/topic.json')).turn?.continues ?? null, null, 'no count written');
-    // an operator prompt runs and carries the line (the pull already moved this clone: a1 holds nothing any more)
+    // the pull already moved this clone (a1 holds nothing any more): back before the takeover for the next turns
+    fx.git(fx.brain, 'reset', '-q', '--hard', 'HEAD~1');
+    // report-566adde9: T3 starts a fresh session after a blocked prompt; there the bell runs, reports the loss and ends.
+    const t3 = fx.hook('user-prompt-submit.mjs', { prompt: CONTINUE }, { env: { T3CODE_THREAD_ID: 'a1' } });
+    assert.notEqual(t3.json.decision, 'block', JSON.stringify(t3.json));
+    assert.match(t3.context, /lock lost: topic alpha .*end the turn with only your \*\*Stav:\*\* line/);
+    assert.doesNotMatch(t3.context, /do that step now/);
+    assert.equal(stateOf(fx).turn_protocol_only, true);
+    // an operator prompt runs and carries the line
     fx.git(fx.brain, 'reset', '-q', '--hard', 'HEAD~1');
     const op = fx.hook('user-prompt-submit.mjs', { prompt: 'ako to ide?' });
     assert.notEqual(op.json.decision, 'block');

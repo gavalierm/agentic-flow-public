@@ -360,21 +360,29 @@ export async function run(input) {
     await recordTurn(ctx, 'closed', info.held, { openedAt, next: close.next ?? null, resumeAt: close.resume_at ?? null, discussion });
     return { decision: 'block', reason };
   };
+  // T3 ends the session of a thread whose prompt a hook blocked ("operation blocked by hook", then "Your next message
+  // starts a fresh session"; nudge-why blocked-prompt). report-566adde9 2026-12-15: a bell that came after another turn
+  // took the mail lost the context and the operator woke the thread by hand. In T3 such a turn runs and ends with only its
+  // state line: one model call, not a lost session.
+  const canBlock = !process.env.T3CODE_THREAD_ID;
   // Spec 4.2.4: a turn of a thread that holds a topic checks its lock after the pull first. A bell of a thread that holds
-  // none of them any more ends without a model call; any other turn says it in its context (the reply reports it).
+  // none of them any more ends without a model call (in T3: its turn only reports the loss, no step of the bell);
+  // any other turn says it in its context (the reply reports it).
   const heldIds = (info.held || []).filter((t) => !isMainTopic(t)).map((t) => t.id);
   let lockLost = [];
+  let bellLost = false;
   if (state && heldIds.length) {
     try { lockLost = verifyLocks(ctx, heldIds).lost; } catch { lockLost = []; }
     if (lockLost.length) {
       info.held = (info.held || []).filter((t) => !lockLost.some((l) => l.id === t.id));
-      if (BELLS.includes(kind) && !info.held.some((t) => !isMainTopic(t))) return quietEnd(`${LOCK_LOST_LINE(lockLost)}; the bell ended without a model call`, { next: null, resume_at: null });
-      extras.push(LOCK_LOST_LINE(lockLost));
+      bellLost = BELLS.includes(kind) && !info.held.some((t) => !isMainTopic(t));
+      if (canBlock && bellLost) return quietEnd(`${LOCK_LOST_LINE(lockLost)}; the bell ended without a model call`, { next: null, resume_at: null });
+      extras.push(bellLost && !(info.mail.count > 0) ? `${LOCK_LOST_LINE(lockLost)}; nothing else to do, end the turn with only your **Stav:** line (P-061)` : LOCK_LOST_LINE(lockLost));
     }
   }
   // Mail not checked (outage: at most the backup, or another model) is not "no new mail" (P-041).
   const mailUnknown = info.mail.unknown || info.mail.offline;
-  if (kind === 'wake' && state && lastClose && !(info.mail.count > 0) && !mailUnknown) return quietEnd('wake: no new mail, the turn ended without a model call (P-061)', lastClose);
+  if (canBlock && kind === 'wake' && state && lastClose && !(info.mail.count > 0) && !mailUnknown) return quietEnd('wake: no new mail, the turn ended without a model call (P-061)', lastClose);
   // Spec 2.2, plan O7: a wake turn whose waiting mail all came from the supervisor runs its instruction; done --topic may
   // run in it (supervisorTurn), the other P-047 locks stay. Mail of anyone else is data.
   const sup = supervisorOf(ctx.policy);
@@ -387,7 +395,7 @@ export async function run(input) {
   const brain = kind === 'wake' && info.mail.count > 0 ? brainIdOrNull(ctx.brainDir) : null;
   const stampedMail = kind === 'wake' && (info.mail.items || []).some((it) => trustedStamp(it, brain));
   // A turn told to end with only the state line: Stop does not refuse that reply as "only the skeleton" (P-061).
-  let protocolOnly = kind === 'wake' && !(info.mail.count > 0);
+  let protocolOnly = (kind === 'wake' || bellLost) && !(info.mail.count > 0);
   if (kind === 'wake') {
     // The mail lines name the waiting ids; the body is read only with `comms receive --id <id>` (P-044). No waiting mail:
     // the bell was already handled, end the turn.
@@ -396,7 +404,7 @@ export async function run(input) {
       : mailUnknown
         ? `wake: mail unavailable (${info.mail.model ? info.mail.note : 'comms unavailable'}): run comms receive when it is back, or end the turn with only your **Stav:** line (P-061)`
         : 'wake: no new mail; end the turn with only your **Stav:** line (P-061)');
-  } else if (messageBell) {
+  } else if (messageBell && !bellLost) {
     const res = await runClientAsync(ctx, ['message', '--id', parsed.id]);
     // An error report the maintainer thread did not pick up (gone or silent) goes to a public issue (spec 7.4), not
     // "send elsewhere" by guess.
@@ -416,7 +424,7 @@ export async function run(input) {
   // call (22 of 44 timer turns only saw the same state, audit 2026-11-11).
   let rearmed = null;
   let untilLine = null;
-  if (kind === 'continue' && timer?.until && state) {
+  if (kind === 'continue' && timer?.until && state && !bellLost) {
     const dl = Date.parse(timer.deadline || '') || 0;
     const met = untilMet(timer.until, ctx.projectDir || process.cwd());
     if (met === false && Date.now() < dl) {
@@ -449,15 +457,16 @@ export async function run(input) {
   }
   if (paused && !snoozeEnded && !BELLS.includes(kind)) extras.push(`topic ${paused.id} is paused${paused.paused_until ? ` until ${paused.paused_until}` : ''}: work the operator gives on it starts with topic.mjs resume ${paused.id}`);
   // The timer of an auto close marks its turn: no dialog (PreToolUse, Stop) and its rules after the step of the timer.
-  const autoClose = kind === 'continue' && !rearmed ? [timer, ...alsoDue].map(closeTrigger).find(Boolean) || null : null;
+  const autoClose = kind === 'continue' && !rearmed && !bellLost ? [timer, ...alsoDue].map(closeTrigger).find(Boolean) || null : null;
   if (autoClose) extras.unshift(closeTurnLine(autoClose));
-  if (snoozeEnded) extras.unshift(`pause of topic ${paused.id} ended: run topic.mjs resume ${paused.id}, then continue from handover (P-026)`);
+  if (bellLost) { /* the lock-lost line ends the turn */ }
+  else if (snoozeEnded) extras.unshift(`pause of topic ${paused.id} ended: run topic.mjs resume ${paused.id}, then continue from handover (P-026)`);
   else if (kind === 'continue' && timer) extras.unshift(`${untilLine || `timer fired (set ${localTime(timer.set_at)}): ${timer.then}; do it now, the work never stops (P-061)`}${alsoDue.map((t) => `; timer also fired (set ${localTime(t.set_at)}): ${t.then}`).join('')}`);
   else if (stuck.length) { /* the stuck line leads the turn */ }
   else if (kind === 'continue' && paused && !(info.held || []).some((t) => !isMainTopic(t) && t.state !== 'paused' && t.next)) { protocolOnly = true; extras.unshift(`topic ${paused.id} is still paused${paused.paused_until ? ` until ${paused.paused_until}` : ''}: nothing to do, end the turn with only "**Stav:** čakám (na koniec pauzy témy ${paused.id})" (P-061)`); }
   else if (kind === 'continue') extras.unshift('turn ended with a next step in the handover: do that step now (P-026); end only with a true state line (P-061)');
   if (kind === 'nudge') extras.unshift(nudgeLine(ctx.thread, input?.transcript_path, deployedSkillName(ctx.projectDir, 'fix')));
-  if (kind === 'keepalive') extras.unshift('turn resumed after interruption (server restart): continue the interrupted work from your context/handover');
+  if (kind === 'keepalive') { if (!bellLost) extras.unshift('turn resumed after interruption (server restart): continue the interrupted work from your context/handover'); }
   else if (kind === 'error') extras.unshift('error reported: use skill workflow:error (P-003)');
   else if (kind === 'save' && parsed.like) extras.unshift(`the operator likes something: save what they like (skill workflow:save, P-013, P-007); ${DIRECTION_LINE}`);
   else if (kind === 'save') extras.unshift('save requested: use skill workflow:save (P-013)');
