@@ -1,9 +1,9 @@
 // Brain board, the server of the page (bin/board.mjs): one page and its data on 127.0.0.1.
-//   - read only, with two exceptions: no request writes a brain or sends mail. POST /api/start starts a thread for a topic
+//   - read only, with three exceptions: no request writes a brain or sends mail. POST /api/start starts a thread for a topic
 //     that has none, POST /api/discard gives the topic's thread the operator's instruction to cancel it (operator
-//     2026-12-10, one click instead of a prompt to copy): the topic comes from the board's own state, the folder from its
-//     record, the message is fixed; the token comes only in a header, so another site that the cookie would serve cannot
-//     send it;
+//     2026-12-10, one click instead of a prompt to copy), POST /api/notes starts a thread that processes notes (operator
+//     2026-12-15): the topic or notes come from the board's own state, the folder from its record, the message is fixed;
+//     the token comes only in a header, so another site that the cookie would serve cannot send it;
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
@@ -185,13 +185,16 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     if (!sent.has(k)) sent.set(k, write());
     return sent.get(k).then((r) => { if (!r) sent.delete(k); return r; });
   };
-  const topicPost = (kind) => (req, res) => {
+  /** The JSON body of a write of the page, given to `then` once the token in the header is the board's. */
+  const postBody = (req, res, then) => {
     if (!tokenOk(req.headers['x-board-k'], token)) { plain(res, 403, 'brain board: no token\n'); return; }
     let raw = '';
     req.setEncoding('utf8').on('data', (d) => { raw += d; if (raw.length > 4096) req.destroy(); });
-    req.on('end', async () => {
-      let key = '';
-      try { key = String(JSON.parse(raw).key || ''); } catch { /* answered below */ }
+    req.on('end', () => { let body = {}; try { body = JSON.parse(raw) || {}; } catch { /* an empty body: answered by `then` */ } then(body); });
+  };
+  const topicPost = (kind) => (req, res) => {
+    postBody(req, res, async (body) => {
+      const key = String(body.key || '');
       board.refresh();
       const t = board.state().topics.find((x) => x.key === key && !x.main);
       if (!t) { json(req, res, { ok: false, why: 'Téma nie je na boarde.' }); return; }
@@ -216,7 +219,24 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       json(req, res, made ? { ok: true, ...made, prompt: first } : { ok: false, prompt: first, project: t.project || t.domain, why: 'T3 vlákno nezaložil: projekt témy v T3 nie je.' });
     });
   };
-  const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard') };
+  /**
+   * /api/notes, POST {brain, channel, topic?}: the operator orders the processing of the open notes of a channel, or of
+   * the ones of one topic in it (operator 2026-12-15: "I do not know how to work with it"; save.mjs note: processing is
+   * only on the operator's order). A new thread in the brain gets the order as its first turn, the ids of the notes in it.
+   */
+  const notesText = (channel, ids, all) => `Pokyn operátora (brain board): spracuj ${all ? 'všetky otvorené zápisky' : `zápisky ${ids.join(', ')}`} kanála ${channel}. `
+    + `Prečítaj ich (save.mjs note ${channel} --list), každý vyrieš a uzavri: save.mjs note ${channel} <id> --state processed|rejected --reason "…".`;
+  const notesPost = (req, res) => postBody(req, res, async (body) => {
+    const brain = String(body.brain || ''), channel = String(body.channel || ''), topic = body.topic === undefined ? null : String(body.topic);
+    board.refresh();
+    const notes = board.state().notes.filter((n) => n.brain === brain && n.channel === channel && n.state === 'open' && (topic === null || (n.topic || '') === topic));
+    if (!notes.length) { json(req, res, { ok: false, why: 'Žiadny otvorený zápisok v tomto výbere.' }); return; }
+    const prompt = notesText(channel, notes.map((n) => n.id), topic === null);
+    const dir = board.brains().find((x) => x.name === brain)?.dir;
+    const made = await once(`notes:${brain}/${channel}/${topic ?? '*'}`, () => (dir && threads.start?.(dir, prompt)) || Promise.resolve(null));
+    json(req, res, made ? { ok: true, ...made, prompt } : { ok: false, prompt, project: notes[0].domain, why: 'T3 vlákno nezaložil: projekt brainu v T3 nie je.' });
+  });
+  const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard'), '/api/notes': notesPost };
 
   const handle = (req, res) => {
     let url;

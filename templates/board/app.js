@@ -335,6 +335,7 @@ const ACTIONS = {
   palette: () => openPalette(),
   start: (d) => topicPost('start', d.key),
   discard: (d) => topicPost('discard', d.key),
+  notes: (d) => notesPost(d),
 };
 /**
  * The two writes of the page (server.mjs topicPost): `start` opens the thread of the topic, or T3 starts one in the
@@ -350,11 +351,7 @@ async function topicPost(kind, key) {
   if (kind === 'discard' && !window.confirm(DISCARD_ASK(t ? t.label : key))) return;
   S.started[key] = { ...st, busy: kind };
   renderMain();
-  let r = null;
-  try {
-    const res = await fetch(api(`api/${kind}`), { method: 'POST', headers: { 'content-type': 'application/json', 'x-board-k': BOARD.k || '' }, body: JSON.stringify({ key }) });
-    r = res.ok ? await res.json() : null;
-  } catch { /* answered below */ }
+  const r = await postJson(`api/${kind}`, { key });
   const el = $('#err');
   if (r && r.ok) {
     S.started[key] = { ...st, ...(r.link ? r : {}), discard: kind === 'discard' };
@@ -367,7 +364,37 @@ async function topicPost(kind, key) {
   }
   if (st) S.started[key] = st; else delete S.started[key];
   renderMain();
-  const prompt = (r && r.prompt) || `Zaber tému ${key.split('/').pop()}`;
+  postFailed(r, `Zaber tému ${key.split('/').pop()}`);
+}
+/** A write of the page (server.mjs postBody): its JSON answer, or null when the board did not answer. */
+async function postJson(path, body) {
+  try {
+    const res = await fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json', 'x-board-k': BOARD.k || '' }, body: JSON.stringify(body) });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+/**
+ * The order of the operator to process notes (server.mjs /api/notes, operator 2026-12-15): a new thread of the brain
+ * gets it and opens; a second click opens the same thread.
+ */
+async function notesPost(d) {
+  const key = `notes:${d.brain}/${d.channel}/${d.all ? '*' : d.topic}`;
+  const st = S.started[key];
+  if (st && st.busy) return;
+  if (st && st.link) { goThread(st.app, st.link, false); return; }
+  S.started[key] = { busy: 'notes' };
+  renderMain();
+  const r = await postJson('api/notes', { brain: d.brain, channel: d.channel, ...(d.all ? {} : { topic: d.topic || '' }) });
+  if (r && r.ok) { S.started[key] = r; renderMain(); goThread(r.app, r.link, false); return; }
+  delete S.started[key];
+  renderMain();
+  if (r && !r.prompt) { const el = $('#err'); el.className = 'err info'; el.textContent = r.why; el.hidden = false; return; }
+  postFailed(r, '');
+}
+/** A write T3 did not take: the prompt goes to the clipboard and the page says where to paste it. */
+async function postFailed(r, fallback) {
+  const el = $('#err');
+  const prompt = (r && r.prompt) || fallback;
   let copied = false;
   try { await navigator.clipboard.writeText(prompt); copied = true; } catch { /* no clipboard: the page shows the prompt */ }
   const where = r && r.link ? 'Otváram vlákno témy, vlož ho tam' : `V T3 otvor nové vlákno${r && r.project ? ` v projekte <b>${esc(r.project)}</b>` : ''} a vlož ho`;

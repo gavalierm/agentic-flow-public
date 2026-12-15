@@ -451,24 +451,31 @@ function viewTopics() {
 }
 
 /* ---- Zápisky ---- */
-// A board of notes (operator 2026-12-15: "a long log of notes, no sorting"): a section a channel, the one with the most
-// notes first; in it a pile a topic, the largest pile first, the notes with no topic last. A channel is what a thread
-// processes on the operator's order (save.mjs note <kanál>), a topic is what its notes are about.
+// A board of notes (operator 2026-12-15: "a long log of notes, no sorting; I do not know how to work with it"): a section
+// a channel, the one with the most notes first; in it a pile a topic, the largest pile first, the notes with no topic
+// last. Processing is only on the operator's order (save.mjs note): a button on a channel and on a pile gives the order
+// to a new thread of the brain (server.mjs /api/notes).
 function notePiles(list) {
   const by = new Map();
   for (const x of list) { const k = x.topic || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   return [...by].map(([topic, notes]) => ({ topic, notes: notes.sort((a, b) => b.at - a.at), at: Math.max(...notes.map((x) => x.at)) }))
     .sort((a, b) => (!a.topic - !b.topic) || b.notes.length - a.notes.length || b.at - a.at);
 }
+/** The button that orders the processing of the open notes of a channel (`topic` null) or of one pile in it. */
+function notesGo(brain, channel, topic, n) {
+  const st = S.started[`notes:${brain}/${channel}/${topic === null ? '*' : topic}`] || {};
+  const label = st.busy ? 'Zakladám…' : st.link ? 'Otvoriť vlákno' : topic === null ? `Spracovať všetky (${n})` : 'Spracovať';
+  const data = { brain, channel, ...(topic === null ? { all: '1' } : { topic }) };
+  return `<button class="nbtn${topic === null ? ' all' : ''}" ${st.busy ? 'disabled' : act('notes', data)} title="Nové vlákno brainu dostane pokyn spracovať ${topic === null ? 'všetky otvorené zápisky kanála' : 'zápisky tejto kôpky'}">${icon(st.link ? 'next' : 'play')}${label}</button>`;
+}
 const noteLine = (x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: x.ref })} data-nav>
-    <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}<span class="title">${esc(x.title)}</span><span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div>
-    <div class="pv">${esc(x.state === 'open' ? x.preview : x.reason || x.preview)}</div>
-    ${S.noteState === 'open' ? '' : `<div class="card-foot">${x.state === 'open' ? tag('otvorený') : tag(x.state === 'processed' ? 'spracovaný' : 'odmietnutý')}</div>`}</div>`;
-function notePile(brain, p) {
+    <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}<span class="title">${esc(x.title)}</span>${S.noteState === 'open' ? '' : x.state === 'open' ? tag('otvorený') : tag(x.state === 'processed' ? 'spracovaný' : 'odmietnutý')}<span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div></div>`;
+function notePile(brain, channel, p) {
   const t = p.topic ? M.byKey.get(`${brain}/${p.topic}`) : null;
   const name = p.topic ? esc(t ? t.label : humanId(p.topic)) : 'Bez témy';
   const head = t ? `<button class="npile-t" ${act('topic', { key: t.key })} title="${esc(p.topic)}">${laneIcon(laneOf(t), laneText(t))}${name}</button>` : `<span class="npile-t" title="${esc(p.topic)}">${icon('hash', 'dim')}${name}</span>`;
-  return `<div class="npile"><div class="npile-h">${head}<span class="n">${p.notes.length}</span></div>${p.notes.map(noteLine).join('')}</div>`;
+  const open = p.notes.filter((x) => x.state === 'open').length;
+  return `<div class="npile"><div class="npile-h">${head}<span class="n">${p.notes.length}</span>${open ? notesGo(brain, channel, p.topic, open) : ''}</div>${p.notes.map(noteLine).join('')}</div>`;
 }
 function viewNotes() {
   const all = inDomain(M.notes, S.domain);
@@ -481,7 +488,8 @@ function viewNotes() {
   const sections = [...channels.values()].sort((a, b) => b.length - a.length).map((xs) => {
     const { brain, domain, channel } = xs[0];
     const oldest = Math.min(...xs.map((x) => x.at));
-    return panel(`<div class="npiles">${notePiles(xs).map((p) => notePile(brain, p)).join('')}</div>`, { title: `${projTag(domain)}${esc(channel)}`, n: xs.length, right: `najstarší ${ago(oldest, M.now)}` });
+    const open = all.filter((x) => x.brain === brain && x.channel === channel && x.state === 'open').length;
+    return panel(`<div class="npiles">${notePiles(xs).map((p) => notePile(brain, channel, p)).join('')}</div>`, { title: `${projTag(domain)}${esc(channel)}`, n: xs.length, right: `najstarší ${ago(oldest, M.now)}${open ? notesGo(brain, channel, null, open) : ''}` });
   });
   const weeks = lastWeeks(M.now, 8);
   const ages = [['do 1 dňa', (d) => d <= DAY], ['do 7 dní', (d) => d > DAY && d <= 7 * DAY], ['do 30 dní', (d) => d > 7 * DAY && d <= 30 * DAY], ['staršie', (d) => d > 30 * DAY]].map(([label, f]) => [label, open.filter((x) => f(M.now - x.at)).length]);

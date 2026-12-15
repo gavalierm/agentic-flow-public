@@ -40,7 +40,7 @@ kbd { font: 10px/1 var(--mono); color: var(--text-2); border: 1px solid var(--li
 /* A text of one line: it ends with … at the edge of its box. */
 .pick-btn > span, .pick-row > span:first-of-type, .card-top .title, .card-foot .th, .line .t, .bar > :first-child, .punch .pn, .cell b, .tm-head span, .ev .kd, .ev .tx, .thread .ti b, .linklist .tt, .pi .t, .nb, .stage-bar .hint, .leaf .ls, .ghost .gl b, .chead .ct span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A text of a few lines: the part sets how many (-webkit-line-clamp). */
-.row .sub, .nitem .pv, .tcore b, .tcore > span, .leaf .lt { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.row .sub, .tcore b, .tcore > span, .leaf .lt { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 /* A small fact (a time, a key, a size) in the mono font; quiet where it is not the point of the row. */
 .mono, .live, .card-top .age, .card-foot, .line .m, .bar .num, .punch, .bar.slim > :first-child, .matrix, .ev .tm, .kv dt, .thread .ti span, .linklist .id, .palette-foot, .sibs .pos, .ghost .gl span { font: 11px var(--mono); }
 .card-top .age, .card-foot, .line .m, .bar.slim > :first-child, .ev .tm, .kv dt, .thread .ti span, .palette-foot, .ghost .gl span { color: var(--text-3); }
@@ -209,10 +209,15 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .npile-t { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; color: var(--text); text-align: left; overflow-wrap: anywhere; }
 button.npile-t:hover { color: var(--accent); }
 .npile-h .n { margin-left: auto; font: 12px var(--mono); color: var(--text-3); }
+.nbtn { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 3px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--good) 55%, transparent); color: var(--good); font: 600 12px var(--sans); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.nbtn.all { padding: 5px 14px; background: var(--good); color: var(--bg); }
+.nbtn:hover { filter: brightness(1.15); }
+.nbtn[disabled] { cursor: progress; filter: saturate(.4); }
+.nbtn .ic { width: 12px; height: 12px; }
+.panel > h3 .right { display: flex; align-items: center; }
 .nstats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
-.nitem { display: block; width: 100%; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--hair-2); }
+.nitem { display: block; width: 100%; text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--hair-2); }
 .nitem:last-child { border-bottom: 0; }
-.nitem .pv { color: var(--text-2); margin-top: 3px; font-size: 13px; -webkit-line-clamp: 2; }
 .nitem .card-top { align-items: flex-start; }
 .nitem .card-top .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .field { width: 100%; padding: 9px 14px; font: 14px var(--sans); color: var(--text); background: var(--fill); border: 1px solid var(--line-2); border-radius: var(--r-m); outline: none; }

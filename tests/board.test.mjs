@@ -5,7 +5,8 @@
 // cited rule (operator 2026-12-10) names a file: it opens only when the file is one the board lists. The two writes to
 // T3 (operator 2026-12-10), the thread of a topic and the instruction to discard it, need the token in a header; a held
 // topic opens its holder, the instruction goes to the holder of this machine only, one write a topic. An archived holder
-// opens nothing in T3 (operator 2026-12-15): a new thread takes its topic over.
+// opens nothing in T3 (operator 2026-12-15): a new thread takes its topic over. The order to process notes (operator
+// 2026-12-15) needs the token in a header too and starts one thread a click.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -157,6 +158,42 @@ test('the thread of a topic and its discard: token in a header only, the holder 
     assert.deepEqual(calls, [[web, 'Zaber tému free']]);
     assert.equal(a.app, 't3code://threads/e/n-1');
     assert.equal(b.id, 'n-1');
+  } finally { await server.close(); }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('the order to process notes (operator 2026-12-15): token in a header only, open notes only, one thread a click', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
+  const env = { ...process.env, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), WORKFLOW_MACHINE_ID: 'm' };
+  const dom = path.join(root, 'dom'), brain = path.join(dom, 'b');
+  fs.mkdirSync(path.join(brain, 'notes', 'shop'), { recursive: true });
+  fs.mkdirSync(path.join(brain, 'topics'));
+  fs.writeFileSync(path.join(brain, 'policy.json'), '{"data_layout":"2.1"}');
+  const note = (id, state, topic) => fs.writeFileSync(path.join(brain, 'notes', 'shop', `${id}.md`), `---\ntitle: "${id}"\nstate: ${state}\ncreated: "2026-12-15T10:00:00.000Z"\n${topic ? `topic: ${topic}\n` : ''}---\ntext\n`);
+  note('n1', 'open', 'x');
+  note('n2', 'open', null);
+  note('n3', 'processed', 'x');
+  fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
+  spawnSync('git', ['init', '-q', brain]);
+  const calls = [];
+  const threads = { ...noThreads, start: async (dir, message) => { calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: null }; } };
+  const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
+  const port = await server.listen();
+  const post = (body, headers = { 'x-board-k': TOKEN }) => fetch(`http://127.0.0.1:${port}/api/notes`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post({ brain: 'b', channel: 'shop' }, {})).status, 403);
+    assert.equal((await post({ brain: 'b', channel: 'shop' }, { cookie: `board_k=${TOKEN}` })).status, 403);
+    // A pile with no open note and an unknown channel start nothing.
+    assert.equal((await (await post({ brain: 'b', channel: 'shop', topic: 'none' })).json()).ok, false);
+    assert.equal((await (await post({ brain: 'b', channel: '../x' })).json()).ok, false);
+    assert.deepEqual(calls, []);
+    // A pile: its open notes by id; two clicks at once start one thread in the brain.
+    await Promise.all([post({ brain: 'b', channel: 'shop', topic: 'x' }), post({ brain: 'b', channel: 'shop', topic: 'x' })]);
+    assert.deepEqual(calls, [[brain, 'Pokyn operátora (brain board): spracuj zápisky n1 kanála shop. Prečítaj ich (save.mjs note shop --list), každý vyrieš a uzavri: save.mjs note shop <id> --state processed|rejected --reason "…".']]);
+    calls.length = 0;
+    // The whole channel: every open note.
+    assert.equal((await (await post({ brain: 'b', channel: 'shop' })).json()).ok, true);
+    assert.match(calls[0][1], /spracuj všetky otvorené zápisky kanála shop\./);
   } finally { await server.close(); }
   fs.rmSync(root, { recursive: true, force: true });
 });
