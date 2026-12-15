@@ -20,7 +20,8 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
-import { sameMachine } from '../config.mjs';
+import { sameMachine, brainPolicy } from '../config.mjs';
+import { defaultRepoName } from '../target.mjs';
 import { createBoard, brainRepos } from './state.mjs';
 import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
 import { createThreads } from './threads.mjs';
@@ -180,6 +181,26 @@ export function createBoardServer({ root = null, env = process.env, token, port 
    * One write a topic and kind: a second click gets the first answer (`sent`), until the topic leaves the board.
    */
   const sent = new Map();
+  /**
+   * The folders a new thread of a brain may start in, in order: T3 starts a thread only in one of its projects, and the
+   * brain of a domain is none (2026-12-15: the board answered "no project of the brain in T3"). The repo of the topic,
+   * the default repo of the domain, the brain (an agent brain is a project), then the repos of the domain, the one with
+   * the most open topics first.
+   */
+  const threadDirs = (b, project) => {
+    if (!b) return [];
+    const repos = brainRepos(b);
+    const dirOf = (name) => (name ? repos.find((r) => r.name === name)?.dir : null);
+    const use = new Map();
+    for (const t of board.state().topics) if (t.brain === b.name && t.project) use.set(t.project, (use.get(t.project) || 0) + 1);
+    const rest = [...repos].sort((x, y) => (use.get(y.name) || 0) - (use.get(x.name) || 0)).map((r) => r.dir);
+    return [...new Set([dirOf(project), dirOf(defaultRepoName(brainPolicy(b.dir).policy)), b.dir, ...rest].filter(Boolean))];
+  };
+  /** A new thread in the first folder T3 takes (threadDirs), `message` its first turn; null when T3 took none. */
+  const startIn = async (dirs, message) => {
+    for (const dir of dirs) { const made = await threads.start?.(dir, message); if (made) return made; }
+    return null;
+  };
   const discardText = (id) => `Pokyn operátora (brain board): tému ${id} skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id ${id}.`;
   const once = (k, write) => {
     if (!sent.has(k)) sent.set(k, write());
@@ -210,12 +231,11 @@ export function createBoardServer({ root = null, env = process.env, token, port 
         return;
       }
       const b = board.brains().find((x) => x.name === t.brain);
-      const dir = (t.project && brainRepos(b || {}).find((r) => r.name === t.project)?.dir) || b?.dir;
       const take = gone
         ? `Pokyn operátora (brain board): tému ${t.id} drží vlákno ${holder}, ktoré je ${th ? 'archivované' : 'v T3 preč'}. Prevezmi ju: topic.mjs claim ${t.id} --force --operator-approved.`
         : `Zaber tému ${t.id}`;
       const first = kind === 'discard' ? `${gone ? take : `${take}.`} ${prompt}` : take;
-      const made = await once(`start:${key}`, () => (dir && threads.start?.(dir, first)) || Promise.resolve(null));
+      const made = await once(`start:${key}`, () => startIn(threadDirs(b, t.project), first));
       json(req, res, made ? { ok: true, ...made, prompt: first } : { ok: false, prompt: first, project: t.project || t.domain, why: 'T3 vlákno nezaložil: projekt témy v T3 nie je.' });
     });
   };
@@ -234,8 +254,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     const notes = board.state().notes.filter((n) => n.brain === brain && n.channel === channel && n.state === 'open' && (n.topic || '') === topic);
     if (!notes.length) { json(req, res, { ok: false, why: 'Žiadny otvorený zápisok v tomto výbere.' }); return; }
     const prompt = notesText(channel, notes.map((n) => n.id));
-    const dir = board.brains().find((x) => x.name === brain)?.dir;
-    const made = await once(`notes:${brain}/${channel}/${topic}`, () => (dir && threads.start?.(dir, prompt)) || Promise.resolve(null));
+    const b = board.brains().find((x) => x.name === brain);
+    const made = await once(`notes:${brain}/${channel}/${topic}`, () => startIn(threadDirs(b, (topic && board.state().topics.find((t) => t.brain === brain && t.id === topic)?.project) || null), prompt));
     json(req, res, made ? { ok: true, ...made, prompt } : { ok: false, prompt, project: notes[0].domain, why: 'T3 vlákno nezaložil: projekt brainu v T3 nie je.' });
   });
   const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard'), '/api/notes': notesPost };

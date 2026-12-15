@@ -165,7 +165,7 @@ test('the thread of a topic and its discard: token in a header only, the holder 
 test('the order to process notes (operator 2026-12-15): token in a header only, one topic, open notes only, one thread a click', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
   const env = { ...process.env, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), WORKFLOW_MACHINE_ID: 'm' };
-  const dom = path.join(root, 'dom'), brain = path.join(dom, 'b');
+  const dom = path.join(root, 'dom'), brain = path.join(dom, 'b'), web = path.join(dom, 'web');
   fs.mkdirSync(path.join(brain, 'notes', 'shop'), { recursive: true });
   fs.mkdirSync(path.join(brain, 'topics'));
   fs.writeFileSync(path.join(brain, 'policy.json'), '{"data_layout":"2.1"}');
@@ -175,8 +175,10 @@ test('the order to process notes (operator 2026-12-15): token in a header only, 
   note('n3', 'processed', 'x');
   fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
   spawnSync('git', ['init', '-q', brain]);
+  spawnSync('git', ['init', '-q', web]);
+  // T3 starts a thread only in its project: the brain of a domain is none, its repo is one (2026-12-15).
   const calls = [];
-  const threads = { ...noThreads, start: async (dir, message) => { calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: null }; } };
+  const threads = { ...noThreads, start: async (dir, message) => { if (dir === brain) return null; calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: null }; } };
   const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
   const port = await server.listen();
   const post = (body, headers = { 'x-board-k': TOKEN }) => fetch(`http://127.0.0.1:${port}/api/notes`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -187,9 +189,9 @@ test('the order to process notes (operator 2026-12-15): token in a header only, 
     assert.equal((await (await post({ brain: 'b', channel: 'shop', topic: 'none' })).json()).ok, false);
     assert.equal((await (await post({ brain: 'b', channel: '../x' })).json()).ok, false);
     assert.deepEqual(calls, []);
-    // A pile: its open notes by id; two clicks at once start one thread in the brain.
+    // A topic: its open notes by id; two clicks at once start one thread, in the repo of the domain T3 takes.
     await Promise.all([post({ brain: 'b', channel: 'shop', topic: 'x' }), post({ brain: 'b', channel: 'shop', topic: 'x' })]);
-    assert.deepEqual(calls, [[brain, 'Pokyn operátora (brain board): spracuj zápisky n1 kanála shop. Prečítaj ich (save.mjs note shop --list), každý vyrieš a uzavri: save.mjs note shop <id> --state processed|rejected --reason "…".']]);
+    assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): spracuj zápisky n1 kanála shop. Prečítaj ich (save.mjs note shop --list), každý vyrieš a uzavri: save.mjs note shop <id> --state processed|rejected --reason "…".']]);
     calls.length = 0;
     // No request orders a whole channel (operator 2026-12-15: "a dangerous button").
     assert.equal((await (await post({ brain: 'b', channel: 'shop' })).json()).ok, false);
