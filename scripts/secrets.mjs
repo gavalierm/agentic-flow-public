@@ -23,11 +23,13 @@ export function ensureSecretsDir(root) {
 
 /** Token formats of known providers and private keys. */
 // Built from pieces so the pattern itself does not look like a token to secret scanners (public snapshot gate).
+// An sk- key has a capital letter and no hyphen before it: a Slovak slug (`/polovnicky-sk-trofi-…`) is none (2026-12-15:
+// 13 result files of SEO data and pages counted as a token, and a Write of such text was denied).
 // A private key is its PEM header with a key body after it (a newline, also JSON-escaped, then base64): the header alone
 // is the format a check names (startswith), no key (report-123b3205: a format check of a key file was denied as a token).
 const TOKEN_RE = new RegExp([
   String.raw`\b(ghp_[A-Za-z0-9]{20,}`, 'github' + String.raw`_pat_[A-Za-z0-9_]{20,}`, String.raw`gh[ousr]_[A-Za-z0-9]{20,}`,
-  String.raw`sk-(ant-)?[A-Za-z0-9_-]{20,}`, 'xo' + String.raw`x[bap]-[A-Za-z0-9-]{10,}`, String.raw`AKIA[0-9A-Z]{16})\b`,
+  String.raw`(?<!-)sk-(?=[A-Za-z0-9_-]*[A-Z])(ant-)?[A-Za-z0-9_-]{20,}`, 'xo' + String.raw`x[bap]-[A-Za-z0-9-]{10,}`, String.raw`AKIA[0-9A-Z]{16})\b`,
 ].join('|') + String.raw`|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----(\s|\\[rn])+[A-Za-z0-9+/=]{40,}`);
 
 /** `password|token|secret|api_key = "value"` with a literal value that is not a placeholder. */
@@ -41,6 +43,48 @@ export function findSecret(text) {
   if (t) return 'token';
   for (const m of s.matchAll(ASSIGN_RE)) if (!PLACEHOLDER_RE.test(m[2])) return `${m[1].toLowerCase()} value`;
   return null;
+}
+
+/**
+ * Personal data in a text (report-3bb6d49e, 2026-12-15: a handover cited raw orders downloaded from the admin of a shop, and
+ * the end of the turn pushed the account numbers and phones of customers into the repo of the project, twice). Distinct
+ * values of four kinds: an IBAN with its checksum, a domestic account `[prefix-]number/bank`, a phone (+ and a country code,
+ * or a Slovak 0xxx xxx xxx), an e-mail. A few are the footer or the contact of a document; PERSONAL_MIN and more are a list
+ * of people. Returns { iban, account, phone, email } of a list, else null.
+ */
+export const PERSONAL_MIN = 5;
+const IBAN_RE = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
+const ACCOUNT_RE = /(?<![\d/-])(?:\d{1,6}-)?\d{6,10}\/\d{4}(?![\d/])/g;
+const PHONE_RE = /(?<![\w+])\+\d{2,3}(?:[ -]?\d{2,4}){3,4}(?![\w.,])|(?<![\w.,/-])0[1-9]\d{2}(?:[ -]?\d{3}){2}(?![\w.,])/g;
+const EMAIL_RE = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi;
+const ibanOk = (s) => {
+  const v = s.replace(/ /g, '');
+  if (v.length < 15 || v.length > 34) return false;
+  let r = 0;
+  for (const c of v.slice(4) + v.slice(0, 4)) r = Number(`${r}${parseInt(c, 36)}`) % 97;
+  return r === 1;
+};
+export function findPersonalData(text) {
+  const s = String(text || '');
+  const distinct = (re, keep = () => true) => new Set([...s.matchAll(re)].map((m) => m[0]).filter(keep).map((v) => v.replace(/[ -]/g, '').toLowerCase())).size;
+  const found = { iban: distinct(IBAN_RE, ibanOk), account: distinct(ACCOUNT_RE), phone: distinct(PHONE_RE), email: distinct(EMAIL_RE) };
+  return found.iban + found.account + found.phone + found.email >= PERSONAL_MIN ? found : null;
+}
+
+/**
+ * Why a file must not go into git without a decision of the agent, or null: a secret or a list of personal data. A binary
+ * file (a NUL in its first 8 KB) is not read. The automatic saves of results (P-078) ask it; save.mjs result does not.
+ */
+export function sensitiveContent(buf) {
+  if (!buf?.length || buf.subarray(0, 8192).includes(0)) return null;
+  const text = buf.toString('utf8');
+  // A token format only: an assignment (`token = '…'`) is the CSRF token or the public key of a downloaded page (11 of
+  // 1094 saved results, 2026-12-15), not a credential of the operator.
+  if (findSecret(text) === 'token') return 'secret (token)';
+  const p = findPersonalData(text);
+  if (!p) return null;
+  const names = { iban: 'IBAN', account: 'account', phone: 'phone', email: 'e-mail' };
+  return `personal data (${Object.entries(p).filter(([, n]) => n).map(([k, n]) => `${names[k]} ${n}`).join(', ')})`;
 }
 
 /**

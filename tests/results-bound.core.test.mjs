@@ -49,8 +49,13 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     assert.equal(inGit(fx, 'topics/t1/stranka.html'), '<p>v1</p>', 'the shown page is saved at once');
     assert.equal(fx.json('topics/t1/.tema.json').results['stranka.html'].url, 'https://claude.ai/artifact/AbC123');
     write(tmp(fx, 't1', 'gen/gen-page.mjs'), 'console.log(1)\n');
-    assert.equal(fx.run('save.mjs', ['handover', 't1', '--task', 'T', '--done', 'stránka z tmp/gen/gen-page.mjs; záloha v tmp/zalohy/export-1.csv', '--next', '']).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 't1', '--task', 'T', '--done', 'stránka z tmp/gen/gen-page.mjs; záloha v tmp/zalohy/export-1.csv; objednávky v tmp/objednavky.jsonl, surové v tmp/raw/notes.json', '--next', '']).status, 0);
     write(tmp(fx, 't1', 'zalohy/export-1.csv'), 'a;b\n');
+    // report-3bb6d49e: cited raw orders with the account numbers of customers went into git, twice (the second time from
+    // tmp/raw/). Documentation IBANs of five banks.
+    const ibans = ['SK3112000000198742637541', 'CZ6508000000192000145399', 'DE89370400440532013000', 'GB82WEST12345698765432', 'NL91ABNA0417164300'];
+    write(tmp(fx, 't1', 'objednavky.jsonl'), ibans.map((x, i) => JSON.stringify({ id: i, note: `vrátiť na ${x}` })).join('\n'));
+    write(tmp(fx, 't1', 'raw/notes.json'), '{}\n');
     write(path.join(fx.brain, 'topics', 't1', 'velkosti.html'), 'old\n');
     gitq(fx.brain, 'add', '-A'); gitq(fx.brain, 'commit', '-q', '--no-verify', '-m', 'older result');
     write(tmp(fx, 't1', 'velkosti.html'), 'new, marked invalid\n');
@@ -63,7 +68,10 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     assert.equal(inGit(fx, 'topics/t1/velkosti.html'), 'new, marked invalid', 'an older result follows the one work file of its name');
     assert.ok(!fx.exists('topics/t1/pomocny.txt'), 'an intermediate file nobody named stays in the work files');
     assert.ok(!fx.exists('topics/t1/export-1.csv'), 'a cited backup or export is no result (2026-11-18)');
+    assert.ok(!fx.exists('topics/t1/objednavky.jsonl'), 'a list of personal data is not put into git');
+    assert.ok(!fx.exists('topics/t1/raw-notes.json'), 'cited raw data is no result');
     const bound = fx.json('topics/t1/.tema.json').results;
+    assert.match(bound['objednavky.jsonl'].refused.why, /personal data \(IBAN 5\)/);
     assert.equal(bound['gen-page.mjs'].via, 'handover');
     assert.equal(bound['velkosti.html'].via, 'inferred');
     // Saving the same source again needs no --replace.
@@ -80,6 +88,11 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     assert.equal(gitq(fx.brain, 'status', '--porcelain', '--untracked-files=no'), '', 'the brain has no uncommitted change');
     assert.ok(!gitq(fx.brain, 'ls-tree', '-r', '--name-only', 'HEAD').includes('topics/t1/stranka.html'), 'the removal is in git');
     assert.equal(inGit(fx, 'topics/t1/gen-page.mjs'), 'console.log(2)', 'the hand change is in git');
+    // The work file without the personal data is saved; its binding forgets the refusal.
+    write(tmp(fx, 't1', 'objednavky.jsonl'), '{"id":0}\n');
+    stop(fx);
+    assert.equal(inGit(fx, 'topics/t1/objednavky.jsonl'), '{"id":0}');
+    assert.equal(fx.json('topics/t1/.tema.json').results['objednavky.jsonl'].refused, undefined);
     assert.equal(fx.json('topics/t1/.tema.json').results['stranka.html'], undefined, 'a removed result has no binding');
   } finally { fx.cleanup(); }
 });

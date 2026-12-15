@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { findSecret, ensureSecretsDir, secretsDir } from '../scripts/secrets.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir } from '../scripts/secrets.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
 const decision = (r) => r.json?.hookSpecificOutput?.permissionDecision || null;
@@ -18,6 +18,18 @@ test('findSecret: a key with its body and a token are secrets; a PEM header alon
   assert.equal(findSecret(`{"private_key": "${HEADER}\\n${body}\\n"}`), 'token', 'JSON-escaped newline');
   assert.equal(findSecret(`print(pk.startswith("${HEADER}"))`), null);
   assert.equal(findSecret('tok' + 'en = "<your-token-here>"\napi' + '_key: "${API_KEY}"\n'), null);
+  // 2026-12-15: a Slovak slug is no sk- key (13 saved results of SEO data counted as a token).
+  assert.equal(findSecret('/polovnicky-' + 'sk-trofi-bl-bielizen-panska-hneda/'), null);
+  assert.equal(findSecret('s' + 'k-ant-api03-' + 'AbCdEf0123'.repeat(3)), 'token');
+});
+
+test('findPersonalData: a list of IBANs with checksum, phones and e-mails is personal data; a footer, a hex sha and a bad checksum are not', () => {
+  const ibans = ['SK3112000000198742637541', 'CZ6508000000192000145399', 'DE89370400440532013000', 'GB82WEST12345698765432', 'NL91ABNA0417164300'];
+  assert.deepEqual(findPersonalData(ibans.join('\n')), { iban: 5, account: 0, phone: 0, email: 0 });
+  assert.equal(findPersonalData('IBAN SK3112000000198742637541, tel. +421 905 123 456, info@example.com'), null, 'the footer of a document');
+  assert.equal(findPersonalData(ibans.map((x) => `${x.slice(0, 2)}00${x.slice(4)}`).join('\n')), null, 'no checksum');
+  assert.equal(findPersonalData(['"sha": "ae117830d69a2f1c1e668400aed"', '0123456789a', 'a0905123456'].join('\n').repeat(3)), null);
+  assert.ok(findPersonalData(['0905 123 456', '+421 911 222 333', '+420 777 888 999', 'jana@example.com', 'peter.k@example.test'].join('; ')));
 });
 
 test('hook: a secret written outside local/tajomstva/ is denied with its route; local/tajomstva/, placeholders and a command writing no file pass', () => {

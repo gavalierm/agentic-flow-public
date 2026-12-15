@@ -25,6 +25,7 @@ import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
 import { toPosix, git, escapeRe } from './util.mjs';
 import { resultsRepo, contentWrite } from './target.mjs';
+import { sensitiveContent } from './secrets.mjs';
 
 export const RESULTS_FIELD = 'results';
 const SKIP = new Set(['node_modules', '.git', '.cache', '__pycache__', '.venv']);
@@ -172,8 +173,8 @@ export function stalePages(brainDir, id, sinceMs) {
 // `topics\` on still names the file) count as well.
 const CITE_RE = /(?:^|[\s`'"(\[<])((?:[^\s`'"()\[\]<>,;]*[\\/])?tmp[\\/][^\s`'"()\[\]<>,;]*)/g;
 
-const THROWAWAY = new Set(['test', 'tests', 'skuska', 'skusky', 'skusobny', 'zaloha', 'zalohy', 'backup', 'backups', 'bak', 'export', 'exports', 'exportu', 'download', 'downloads', 'stiahnute', 'stiahnuta', 'dump', 'orig']);
-/** A work file that is a test, backup, export or download by its name or folder (`rel` inside tmp/). */
+const THROWAWAY = new Set(['test', 'tests', 'skuska', 'skusky', 'skusobny', 'zaloha', 'zalohy', 'backup', 'backups', 'bak', 'export', 'exports', 'exportu', 'download', 'downloads', 'stiahnute', 'stiahnuta', 'dump', 'orig', 'raw', 'surove', 'surova', 'surovy']);
+/** A work file that is a test, backup, export, download or raw data by its name or folder (`rel` inside tmp/). */
 export function throwawayWork(rel) {
   if (!rel) return false;
   const tokens = rel.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[\/._\s-]+/);
@@ -335,6 +336,20 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
     // A result written after its source changed last (a pull of another machine's save, a manual save) is not overwritten
     // by an older work file; the source wins once it changes again.
     if (cur && !((statOf(path.join(brainDir, ...b.from.split('/')))?.mtimeMs ?? 0) > store.time(n))) return;
+    // No secret and no list of personal data goes into git without a decision of the agent (report-3bb6d49e, 2026-12-15:
+    // raw orders cited by the handover pushed the IBANs of customers into the repo of the project, twice). save.mjs result
+    // is that decision; a refused content is remembered by its hash, so an unchanged source is not read again each turn.
+    if (b.via !== 'save') {
+      const h = sha(src);
+      if (b.refused?.sha === h) return;
+      const why = sensitiveContent(src);
+      if (why) {
+        bindings[n] = { ...b, refused: { sha: h, why } };
+        skipped.push({ from: b.from, reason: `${why}: not put into git; save a copy without it (save.mjs result), else it stays in tmp/` });
+        return;
+      }
+    }
+    if (b.refused) { const { refused, ...kept } = b; bindings[n] = kept; }
     data.push({ path: store.rel(n), content: src });
     saved.push({ name: n, via: b.via, from: b.from, fresh: !cur });
   };
@@ -348,7 +363,8 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
     const n = nameFor(abs, owner, name);
     if (!n) { skipped.push({ from: owner.from, reason: 'no free name in the topic' }); return; }
     const prev = bindings[n];
-    bindings[n] = { from: owner.from, via: prev?.from === owner.from ? prev.via : via, ...(url || prev?.url ? { url: url || prev.url } : {}), at: prev?.from === owner.from ? prev.at : at };
+    const same = prev?.from === owner.from;
+    bindings[n] = { from: owner.from, via: same ? prev.via : via, ...(url || prev?.url ? { url: url || prev.url } : {}), at: same ? prev.at : at, ...(same && prev.refused ? { refused: prev.refused } : {}) };
   };
 
   for (const e of extra) bind(path.resolve(e.abs), e.via, { url: e.url || null, name: e.name || null });
