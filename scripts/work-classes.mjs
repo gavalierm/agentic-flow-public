@@ -7,8 +7,9 @@
 //     The limit counts all backup folders of the topic together (operator 2026-12-07: a limit for each folder left 62
 //     full shop exports, 4.2 GB, in 24 backup folders of one brain);
 //   - a series of snapshots (a large file whose name has a UTC stamp, `export-20261214T081822Z.csv`, outside the backup and
-//     helper folders): a full download a tool takes again at each run; the newest of each series in a folder stays, the end
-//     of a turn removes the older ones (operator 2026-12-15: 41 full shop exports of 75 MB in the work files of one brain);
+//     helper folders): a full download a tool takes again at each run; the newest of each series in a folder and the one
+//     before it stay, the end of a turn removes the older ones (operator 2026-12-15: 41 full shop exports of 75 MB in the
+//     work files of one brain; "keep always one previous, so it can go back to it");
 //   - temporary (the rest of tmp/): the state of the work; it stays until done --topic (P-062).
 //   - a work copy of a skill (a folder with SKILL.md in tmp/) is temporary while it holds a change. One that holds only
 //     versions the git of the brain has, and that nobody changed for a day, goes at the end of a turn (operator
@@ -91,11 +92,13 @@ export const backupFolders = (tmp, depth = 3) => foldersNamed(tmp, BACKUP_DIRS, 
 const STAMP = /\d{8}T\d{6}Z/;
 /** A snapshot this large is a full download (a shop export has 75 MB); a series of small files may be a history: it stays. */
 export const SERIES_MIN_BYTES = 10 * 1024 * 1024;
+/** Snapshots of a series that stay: the newest and the one before it (operator 2026-12-15: "it cannot go back to it then"). */
+export const SERIES_KEEP = 2;
 /**
  * The older snapshots of each series of tmp/ (operator 2026-12-15: "how can the skill still make tens of GB"): files of one
  * folder whose names differ only by the stamp, a full download a tool takes again at each run (a skill of a shop saves the
- * whole export of the shop at each read, 75 MB; one brain held 41 of them in work folders, 19 from one day). The newest of a
- * series stays, the older ones of SERIES_MIN_BYTES or more go. Never in a backup folder (the copy before a write keeps its
+ * whole export of the shop at each read, 75 MB; one brain held 41 of them in work folders, 19 from one day). The newest
+ * SERIES_KEEP of a series stay, the older ones of SERIES_MIN_BYTES or more go. Never in a backup folder (the copy before a write keeps its
  * own rotation, pruneBackups) nor in a helper folder (emptied whole); a file of `keep` stays. [{ file, bytes }] removed.
  */
 export function pruneSeries(tmp, { keep = [], depth = 3 } = {}) {
@@ -117,7 +120,7 @@ export function pruneSeries(tmp, { keep = [], depth = 3 } = {}) {
     }
     for (const list of series.values()) {
       list.sort((a, b) => a.stamp.localeCompare(b.stamp));
-      for (const f of list.slice(0, -1)) {
+      for (const f of list.slice(0, -SERIES_KEEP)) {
         const file = path.join(dir, f.name);
         if (keep.some((k) => lexicallyInside(file, k))) continue;
         let st;

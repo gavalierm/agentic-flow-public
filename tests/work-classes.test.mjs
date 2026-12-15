@@ -106,14 +106,15 @@ test('a work copy of a skill goes only when git holds every file and nobody chan
 });
 
 // Operator 2026-12-15 ("how can the skill still make tens of GB"): a skill saved the whole shop export (75 MB) at each read;
-// the work folders of one brain held 41 of them. The newest snapshot of a series stays in its folder, an older large one
-// goes; a backup, a small series (a history) and a file the thread showed stay. A helper folder deeper in tmp/ is emptied too.
+// the work folders of one brain held 41 of them. The newest snapshot of a series and the one before it stay in its folder
+// ("keep always one previous, so it can go back to it"), an older large one goes; a backup, a small series (a history) and a file the thread showed stay. A helper folder deeper in tmp/ is emptied too.
 test('the older large snapshots of a series go, backups, small series and shown files stay; nested helpers are emptied', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-series-'));
   try {
     const big = 'x'.repeat(SERIES_MIN_BYTES);
     const put = (rel, body = big) => { fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.writeFileSync(path.join(tmp, rel), body); };
     put('export-20261201T100000Z.csv');
+    put('export-20261210T100000Z.csv');
     put('export-20261214T081822Z.csv');
     put('kat/export-20261202T100000Z.csv');
     put('kat/export-20261203T100000Z.csv');
@@ -128,8 +129,8 @@ test('the older large snapshots of a series go, backups, small series and shown 
     put('export.csv');
     const shown = [path.join(tmp, 'kat', 'shown-20261201T100000Z.png')];
     const removed = pruneSeries(tmp, { keep: shown }).map((r) => path.relative(tmp, r.file)).sort();
-    assert.deepEqual(removed, ['export-20261201T100000Z.csv', path.join('kat', 'export-20261202T100000Z.csv'), path.join('kat', 'export-20261203T100000Z.csv')]);
-    assert.deepEqual(fs.readdirSync(path.join(tmp, 'kat')).sort(), ['_pomocne', 'export-20261205T100000Z.csv', 'shown-20261201T100000Z.png', 'shown-20261202T100000Z.png', 'visibility-20261201T100000Z.csv', 'visibility-20261202T100000Z.csv']);
+    assert.deepEqual(removed, ['export-20261201T100000Z.csv', path.join('kat', 'export-20261202T100000Z.csv')]);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, 'kat')).sort(), ['_pomocne', 'export-20261203T100000Z.csv', 'export-20261205T100000Z.csv', 'shown-20261201T100000Z.png', 'shown-20261202T100000Z.png', 'visibility-20261201T100000Z.csv', 'visibility-20261202T100000Z.csv']);
     assert.equal(fs.readdirSync(path.join(tmp, '_zalohy')).length, 2);
     assert.ok(fs.existsSync(path.join(tmp, 'export.csv')));
     assert.deepEqual(clearHelpers(tmp), { files: 1, bytes: 1 });
