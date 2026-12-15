@@ -1008,7 +1008,9 @@ function skillTestRotation(dir, relDir, text, fresh, removed) {
 /** --approved "<words>" of a skill save: the yes of a person, so never in a turn a message started (P-047). */
 function approvedSave(ctx, what) {
   const approved = typeof args.approved === 'string' && args.approved.trim().length >= 2;
-  if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047)`);
+  // In a turn started by a message the approval holds only from the operator: a dialog answered in the turn or a message
+  // with the stamp of an operator read in it (stamp_at; 2026-12-15 a stamped approval of skills was refused here, D-0011).
+  if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047); the approver answers in a dialog of this turn or in a message with the stamp of an operator (comms send --stamp)`);
   return approved;
 }
 const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim();

@@ -133,3 +133,22 @@ test('skill budget: growth over the limit is refused, a shorter or moved text is
     assert.match(r.out, /still names it/);
   } finally { fx.cleanup(); }
 });
+
+// 2026-12-15: the approver's yes came as a message with the stamp of the operator and save refused it as a turn started by
+// a message; a stamp read in the turn (stamp_at) or a dialog answered in it is the operator's answer (D-0011).
+test('--approved in a turn started by a message: refused, accepted after a stamped message read in the turn', async () => {
+  const { threadStateFile } = await import('../scripts/config.mjs');
+  const fx = setup({ thread: 'sa2', remote: false });
+  try {
+    fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ skills: { approver: 'Jana' } })}\n`);
+    const state = (extra) => { const f = threadStateFile(fx.brain, 'sa2'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa2', turn_source: 'wake', turn_started_at: '2026-12-15T18:00:00.000Z', ...extra })); };
+    const save = () => fx.run('save.mjs', ['skill', 'sa-wake', '--origin', 'routine', '--description', 'Použi, keď skúšaš schválenie pečiatkou.', '--content', 'Urob krok.\n\nnie ručne, lebo sa zabudne krok', '--approved', 'Jana 2026-12-15: schvaľujem']);
+    state({});
+    let r = save();
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /turn started by a message/);
+    state({ stamp_at: '2026-12-15T18:01:00.000Z' });
+    r = save();
+    assert.equal(r.status, 0, r.out);
+  } finally { fx.cleanup?.(); }
+});
