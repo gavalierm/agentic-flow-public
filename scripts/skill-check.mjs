@@ -287,6 +287,7 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     if (level) add(level, 0, 'growth', `${file} ${String(content).length} chars, budget ${docLimit}${level === 'error' ? ': a text file over the budget is saved only when it does not grow' : ''}: split it by situation: a part read only in one situation goes into another text file of the skill and leaves here one line "<situation>: <file>.md"; a part read before every task stays here, shortened or merged (in another file read every time it is the same text)`);
   }
   for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);
+  if (dir) for (const [level, message] of loginFindings(dir, own, scriptTexts)) add(level, 0, 'login', message);
   // A skill with tens of scripts is a program kept as a procedure (operator 2026-11-30; measured 2026-11-29: two skills
   // with 143 and 51 scripts, copied whole into every project and brain that uses them).
   if (own.length > SKILL_SCRIPTS_MAX) add('warn', 0, 'program', `${own.length} scripts (over ${SKILL_SCRIPTS_MAX}): the skill is a program: propose to the operator to move the code into its own repository (tests, versions, one entry command) and keep in the skill only the procedure and the calls`);
@@ -298,6 +299,62 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     }
   }
   return findings;
+}
+
+// A login with a password in a skill script (operator 2026-12-15: "ZASA TA ISTA CHYBA"): workflow:login asked for one
+// login and a kept session since 2026-12-14, a day later a supplier module signed in on every run and from five threads
+// at once and Shoptet blocked the IP address of the machine. The text was not enough, so save skill checks the code: a
+// script that sends a password keeps the session through the flow (site-session.mjs: session file, lock, limit, stop),
+// itself or through a module it imports; Python and shell keep a cookie jar or a token file (workflow:login 4 and 6).
+const PASSWORD_SENT = [
+  /(?:^|[^\w.$])['"]?(?:password|passwd|heslo)['"]?\s*(?::|=(?!=))\s*\S/i,
+  /\.(?:type|fill)\s*\([^)]*pass/i,
+];
+const SESSION_FLOW = /site-session\.mjs/;
+const SESSION_JAR = [/MozillaCookieJar/, /--cookie-jar\b/, /\bcurl\b[^\n]*\s-c\s/, /local\/tajomstva\/[^\s'"`]*(?:session|token|cookies)/];
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
+
+/** The first line of the script that sends a password (1-based), or 0. Comments and "nie …" lines do not count. */
+export function passwordLine(text) {
+  const lines = String(text || '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (SCRIPT_COMMENT.test(l) || NIE_LINE.test(l)) continue;
+    if (PASSWORD_SENT.some((re) => re.test(l))) return i + 1;
+  }
+  return 0;
+}
+
+/** Does the script keep the session: the flow guard in it or in a module it imports (relative, 3 levels), or a jar (py, sh). */
+export function keepsSession(file, text, read, depth = 3, seen = new Set()) {
+  if (seen.has(file)) return false;
+  seen.add(file);
+  const t = String(text || '');
+  if (SESSION_FLOW.test(t)) return true;
+  if (/\.(py|sh)$/.test(file) && SESSION_JAR.some((re) => re.test(t))) return true;
+  if (depth <= 0) return false;
+  for (const m of t.matchAll(RELATIVE_IMPORT)) {
+    const dep = path.resolve(path.dirname(file), m[1]);
+    const depText = read(dep);
+    if (depText !== null && keepsSession(dep, depText, read, depth - 1, seen)) return true;
+  }
+  return false;
+}
+
+/** Login findings of the scripts of a skill: [level, message]; error for a script of this save, warn for one already saved. */
+export function loginFindings(dir, own, scriptTexts = {}) {
+  const pending = new Map(Object.entries(scriptTexts).map(([f, t]) => [path.join(dir, f), t]));
+  const read = (f) => { if (pending.has(f)) return pending.get(f); try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  const out = [];
+  for (const f of own) {
+    if (isTestFile(f)) continue;
+    const file = path.join(dir, f);
+    const text = read(file);
+    const at = text === null ? 0 : passwordLine(text);
+    if (!at || keepsSession(file, text, read)) continue;
+    out.push([f in scriptTexts ? 'error' : 'warn', `${f}:${at}: sends a password without the kept session of the flow, so every run and every thread signs in again (2026-12-15: about 25 logins from five threads and Shoptet blocked the IP address of the machine); sign in through ensureSiteSession of ~/.claude/skills/workflow/scripts/site-session.mjs, in the script or in the module of the skill it imports (workflow:login)`]);
+  }
+  return out;
 }
 
 /** Skills of the project: brain skills and hand-written ones in <project>/.claude/skills (not generated, not workflow). */
