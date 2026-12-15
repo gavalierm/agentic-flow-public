@@ -451,31 +451,49 @@ function viewTopics() {
 }
 
 /* ---- Zápisky ---- */
-// A board of notes (operator 2026-12-15: "a long log of notes, no sorting; I do not know how to work with it"): a section
-// a channel, the one with the most notes first; in it a pile a topic, the largest pile first, the notes with no topic
-// last. Processing is only on the operator's order (save.mjs note): a button on a channel and on a pile gives the order
-// to a new thread of the brain (server.mjs /api/notes).
+// A reader of notes (operator 2026-12-15: "I want to choose a topic, read a note in peace and understand it, not a wall
+// of characters where I do not see where a note starts and ends"): on the left the topics of the notes by channel, the
+// largest first, the notes with no topic last; on the right the notes of the chosen topic, one card a note with its whole
+// text. Processing is only on the operator's order (save.mjs note): the button of a channel and of a topic gives the
+// order to a new thread of the brain (server.mjs /api/notes).
 function notePiles(list) {
   const by = new Map();
   for (const x of list) { const k = x.topic || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
-  return [...by].map(([topic, notes]) => ({ topic, notes: notes.sort((a, b) => b.at - a.at), at: Math.max(...notes.map((x) => x.at)) }))
+  return [...by].map(([topic, notes]) => ({ topic, notes: notes.sort((a, b) => a.at - b.at), at: Math.max(...notes.map((x) => x.at)) }))
     .sort((a, b) => (!a.topic - !b.topic) || b.notes.length - a.notes.length || b.at - a.at);
 }
-/** The button that orders the processing of the open notes of a channel (`topic` null) or of one pile in it. */
+/** The button that orders the processing of the open notes of a channel (`topic` null) or of one topic in it. */
 function notesGo(brain, channel, topic, n) {
   const st = S.started[`notes:${brain}/${channel}/${topic === null ? '*' : topic}`] || {};
-  const label = st.busy ? 'Zakladám…' : st.link ? 'Otvoriť vlákno' : topic === null ? `Spracovať všetky (${n})` : 'Spracovať';
+  const label = st.busy ? 'Zakladám…' : st.link ? 'Otvoriť vlákno' : topic === null ? `Spracovať všetky (${n})` : `Spracovať ${plural(n, 'zápisok', 'zápisky', 'zápiskov')}`;
   const data = { brain, channel, ...(topic === null ? { all: '1' } : { topic }) };
-  return `<button class="nbtn${topic === null ? ' all' : ''}" ${st.busy ? 'disabled' : act('notes', data)} title="Nové vlákno brainu dostane pokyn spracovať ${topic === null ? 'všetky otvorené zápisky kanála' : 'zápisky tejto kôpky'}">${icon(st.link ? 'next' : 'play')}${label}</button>`;
+  return `<button class="nbtn${topic === null ? '' : ' big'}" ${st.busy ? 'disabled' : act('notes', data)} title="Nové vlákno brainu dostane pokyn spracovať ${topic === null ? 'všetky otvorené zápisky kanála' : 'otvorené zápisky tejto témy'}">${icon(st.link ? 'next' : 'play')}${label}</button>`;
 }
-const noteLine = (x) => `<div class="nitem${selIs('rec', x.ref) ? ' sel' : ''}" role="button" tabindex="0" ${act('rec', { ref: x.ref })} data-nav>
-    <div class="card-top">${icon('note', x.state === 'open' ? 'k-note' : 'dim')}<span class="title">${esc(x.title)}</span>${S.noteState === 'open' ? '' : x.state === 'open' ? tag('otvorený') : tag(x.state === 'processed' ? 'spracovaný' : 'odmietnutý')}<span class="age" title="${esc(stamp(x.created))}">${ago(x.created, M.now)}</span></div></div>`;
-function notePile(brain, channel, p) {
-  const t = p.topic ? M.byKey.get(`${brain}/${p.topic}`) : null;
-  const name = p.topic ? esc(t ? t.label : humanId(p.topic)) : 'Bez témy';
-  const head = t ? `<button class="npile-t" ${act('topic', { key: t.key })} title="${esc(p.topic)}">${laneIcon(laneOf(t), laneText(t))}${name}</button>` : `<span class="npile-t" title="${esc(p.topic)}">${icon('hash', 'dim')}${name}</span>`;
-  const open = p.notes.filter((x) => x.state === 'open').length;
-  return `<div class="npile"><div class="npile-h">${head}<span class="n">${p.notes.length}</span>${open ? notesGo(brain, channel, p.topic, open) : ''}</div>${p.notes.map(noteLine).join('')}</div>`;
+const pileName = (brain, topic) => { const t = topic ? M.byKey.get(`${brain}/${topic}`) : null; return { t, name: topic ? (t ? t.label : humanId(topic)) : 'Bez témy' }; };
+const STATE_WORD = { open: 'otvorený', processed: 'spracovaný', rejected: 'odmietnutý' };
+/**
+ * A note an agent wrote as one line, `1) … 2) … 3) …`: one item a line, for the list of md(). Only numbers that go 1, 2,
+ * 3 in order split a line, so a number in brackets inside a sentence stays.
+ */
+function splitSteps(text) {
+  return String(text).split('\n').map((line) => {
+    const at = [];
+    for (const m of line.matchAll(/(^|\s)(\d{1,2})\)\s/g)) if (Number(m[2]) === at.length + 1) at.push(m.index + m[1].length);
+    if (at.length < 2) return line;
+    return [line.slice(0, at[0]).trim(), ...at.map((a, i) => line.slice(a, at[i + 1]).trim())].filter(Boolean).join('\n');
+  }).join('\n');
+}
+/** One note to read: its title, when it came, its whole text (the preview until the text comes) and why it was closed. */
+function noteCard(x, i, n) {
+  if (BOARD.live) loadText(x.ref);
+  const t = S.text[x.ref];
+  const body = t && typeof t === 'object' ? md(splitSteps(t.text)).html : `<p>${esc(x.preview)}</p>`;
+  return `<article class="nread${selIs('rec', x.ref) ? ' sel' : ''}">
+    <div class="nread-n">${n > 1 ? `${i + 1} / ${n}` : ''}</div>
+    <h3>${esc(x.title)}</h3>
+    <div class="nmeta"><span title="${esc(stamp(x.created))}">${esc(stamp(x.created))} · pred ${ago(x.created, M.now)}</span>${x.state === 'open' ? '' : tag(STATE_WORD[x.state])}<button ${act('rec', { ref: x.ref })}>detail</button></div>
+    <div class="md nbody">${body}</div>
+    ${x.state !== 'open' && x.reason ? `<div class="nreason"><b>${x.state === 'processed' ? 'Spracované' : 'Odmietnuté'}:</b> ${mdInline(x.reason)}</div>` : ''}</article>`;
 }
 function viewNotes() {
   const all = inDomain(M.notes, S.domain);
@@ -483,24 +501,25 @@ function viewNotes() {
   const list = all.filter((x) => S.noteState === 'all' || x.state === S.noteState);
   const open = all.filter((x) => x.state === 'open');
   const states = [['open', 'Otvorené'], ['processed', 'Spracované'], ['rejected', 'Odmietnuté'], ['all', 'všetky']];
-  const channels = new Map();
-  for (const x of list) { const k = `${x.brain}\n${x.channel}`; if (!channels.has(k)) channels.set(k, []); channels.get(k).push(x); }
-  const sections = [...channels.values()].sort((a, b) => b.length - a.length).map((xs) => {
-    const { brain, domain, channel } = xs[0];
-    const oldest = Math.min(...xs.map((x) => x.at));
-    const open = all.filter((x) => x.brain === brain && x.channel === channel && x.state === 'open').length;
-    return panel(`<div class="npiles">${notePiles(xs).map((p) => notePile(brain, channel, p)).join('')}</div>`, { title: `${projTag(domain)}${esc(channel)}`, n: xs.length, right: `najstarší ${ago(oldest, M.now)}${open ? notesGo(brain, channel, null, open) : ''}` });
-  });
-  const weeks = lastWeeks(M.now, 8);
-  const ages = [['do 1 dňa', (d) => d <= DAY], ['do 7 dní', (d) => d > DAY && d <= 7 * DAY], ['do 30 dní', (d) => d > 7 * DAY && d <= 30 * DAY], ['staršie', (d) => d > 30 * DAY]].map(([label, f]) => [label, open.filter((x) => f(M.now - x.at)).length]);
-  const maxAge = Math.max(1, ...ages.map((a) => a[1]));
-  return `${viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, states.map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''))}
-    <div class="col">${sections.join('') || panel(empty('Žiadny zápisok v tomto výbere.'))}
-      <div class="nstats">
-        ${panel(inset(weekBars({ weeks, series: [{ name: 'nové zápisky', color: 'var(--k-note)', values: weekCounts(all.map((x) => x.at), weeks) }, { name: 'uzavreté zápisky', color: 'var(--idle)', values: weekCounts(all.filter((x) => x.state !== 'open').map((x) => x.closedAt), weeks) }] }), 'chart') + legend([`${icon('note', 'k-note')}nové`, `${icon('check', 'b-idle')}uzavreté`]), { title: 'Príliv a odliv', right: '8 týždňov' })}
-        ${panel(inset(ages.map(([label, c]) => meter(label, [{ w: (c / maxAge) * 100, color: c ? 'var(--k-note)' : 'transparent' }], c, { cls: 'slim in' })).join('')), { title: 'Vek otvorených', n: open.length })}
-      </div>
-    </div>`;
+  const by = new Map();
+  for (const x of list) { const k = `${x.brain}\n${x.channel}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const chans = [...by.values()].sort((a, b) => b.length - a.length).map((xs) => ({ ...xs[0], n: xs.length, piles: notePiles(xs).map((p) => ({ ...p, key: `${xs[0].brain}/${xs[0].channel}/${p.topic}` })) }));
+  const piles = chans.flatMap((c) => c.piles.map((p) => ({ ...p, c })));
+  const cur = piles.find((p) => p.key === S.notePile) || piles[0] || null;
+  const head = viewHead('notes', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'žiadny otvorený', color: 'var(--k-note)' }, states.map(([id, label]) => chip(label, act('notestate', { state: id }), { on: S.noteState === id, n: id === 'all' ? all.length : n(id) })).join(''));
+  if (!cur) return head + panel(empty('Žiadny zápisok v tomto výbere.'));
+  const side = chans.map((c) => {
+    const openN = all.filter((x) => x.brain === c.brain && x.channel === c.channel && x.state === 'open').length;
+    return `<div class="nchan"><div class="nchan-h">${projTag(c.domain)}<span>${esc(c.channel)}</span><span class="n">${c.n}</span>${openN ? notesGo(c.brain, c.channel, null, openN) : ''}</div>
+      ${c.piles.map((p) => `<button class="ntopic${p.key === cur.key ? ' on' : ''}" ${act('npile', { key: p.key })} data-nav><span class="nt">${esc(pileName(c.brain, p.topic).name)}</span><span class="n">${p.notes.length}</span><span class="age">${ago(p.at, M.now)}</span></button>`).join('')}</div>`;
+  }).join('');
+  const { t, name } = pileName(cur.c.brain, cur.topic);
+  const openHere = cur.notes.filter((x) => x.state === 'open').length;
+  const reader = `<section class="panel nreader"><div class="nreader-h">
+      <div><h2>${esc(name)}</h2><div class="nmeta">${projTag(cur.c.domain)}kanál ${esc(cur.c.channel)} · ${plural(cur.notes.length, 'zápisok', 'zápisky', 'zápiskov')}${t ? ` · <button ${act('topic', { key: t.key })}>téma ${esc(t.id)} →</button>` : cur.topic ? ` · téma ${esc(cur.topic)} (uzavretá)` : ''}</div></div>
+      ${openHere ? notesGo(cur.c.brain, cur.c.channel, cur.topic, openHere) : ''}</div>
+    ${cur.notes.map((x, i) => noteCard(x, i, cur.notes.length)).join('')}</section>`;
+  return `${head}<div class="nlayout"><nav class="panel ntopics">${side}</nav>${reader}</div>`;
 }
 
 /* ---- Poznanie ---- */

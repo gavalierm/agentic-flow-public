@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
+  view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', notePile: null, ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -33,10 +33,13 @@ async function loadState() {
 }
 async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.colors = r.colors || {}; S.tv += 1; rebuild(); } }
 async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || S.view === 'now' || (S.sel && S.sel.type === 'scan')) render(); } }
+/** The reader of notes draws again once, after the texts it asked for came (one note a fetch, several at once). */
+let textTimer = 0;
+const textMain = () => { clearTimeout(textTimer); textTimer = setTimeout(renderMain, 30); };
 function loadText(ref) {
   if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
   S.text[ref] = 'loading';
-  getJson(`api/text?ref=${encodeURIComponent(ref)}`).then((r) => { S.text[ref] = r; }, () => { S.text[ref] = 'error'; }).then(() => renderSide());
+  getJson(`api/text?ref=${encodeURIComponent(ref)}`).then((r) => { S.text[ref] = r; }, () => { S.text[ref] = 'error'; }).then(() => { renderSide(); if (S.view === 'notes') textMain(); });
 }
 /** A rule a reply cites (P-061): the address names its file and the board answers with the ref of that file. */
 function loadFile(key) {
@@ -336,6 +339,7 @@ const ACTIONS = {
   start: (d) => topicPost('start', d.key),
   discard: (d) => topicPost('discard', d.key),
   notes: (d) => notesPost(d),
+  npile: (d) => { S.notePile = d.key; renderMain(); const r = $('.nreader'); if (r) r.scrollIntoView({ block: 'start' }); },
 };
 /**
  * The two writes of the page (server.mjs topicPost): `start` opens the thread of the topic, or T3 starts one in the

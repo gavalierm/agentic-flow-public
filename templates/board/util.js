@@ -95,7 +95,7 @@ function md(src) {
       for (i += 1; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
       out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
     } else if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); out.push(`<h${Math.min(4, m[1].length)}>${mdInline(m[2])}</h${Math.min(4, m[1].length)}>`); }
-    else if ((m = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line))) {
+    else if ((m = /^\s*(?:[-*+]|(\d+)[.)](?!\s*\d{1,2}\.))\s+(.*)$/.exec(line))) {
       const tag = m[1] ? 'ol' : 'ul';
       if (para.length || quote.length || table.length || (list && list.tag !== tag)) flush();
       (list ||= { tag, items: [] }).items.push(mdInline(m[2]).replace(/^\[ \]/, '☐').replace(/^\[x\]/i, '☑'));
