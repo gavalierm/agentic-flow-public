@@ -33,6 +33,13 @@ export const staleHours = (policy) => (Number(policy?.topics?.stale_machine_hour
  * (a topic hotovo, worked on, hotovo again was mailed as a new finding each time).
  */
 export const IDLE_DAYS = 30;
+// The marks of the list Čo som zameškal (scripts/missed.mjs), here because the session start reads them for the line of
+// the nástenka and loads this module anyway (missed.mjs would add its imports to every start).
+/** The first list of a repo reads the last FIRST_DAYS days. */
+export const FIRST_DAYS = 7;
+/** The marks of this machine: { marks: { <repo dir>: { sha, at } } }. WORKFLOW_MISSED_STATE replaces the file (tests). */
+export const markFile = (env = process.env) => env.WORKFLOW_MISSED_STATE || path.join(machineConfigDir(env), 'missed.json');
+export const readMarks = (env = process.env) => readJson(markFile(env), null)?.marks || {};
 export const idleHours = (policy, env = process.env) => {
   if (Number(env.WORKFLOW_OVERVIEW_IDLE_HOURS) > 0) return Number(env.WORKFLOW_OVERVIEW_IDLE_HOURS);
   const days = Number(policy?.overview?.idle_days);

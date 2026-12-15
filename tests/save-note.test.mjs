@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { domain3, gitq } from './layout-2-helpers.mjs';
-import { readNotes } from '../scripts/notes.mjs';
+import { readNotes, openPosts, freshPosts } from '../scripts/notes.mjs';
+import { brainState } from '../scripts/board/state.mjs';
+import { missedLines } from '../scripts/missed.mjs';
 import { parseFrontmatter } from '../scripts/frontmatter.mjs';
 
 test('note: any thread adds, a similar open note refuses, the state changes only in a turn of the operator', () => {
@@ -61,5 +63,39 @@ test('note: any thread adds, a similar open note refuses, the state changes only
     // The agent does not write the folder itself.
     const hook = fx.hook('pre-tool-use.mjs', { tool_name: 'Write', tool_input: { file_path: path.join(fx.brain, notes[1].rel), content: 'x' } });
     assert.match(hook.json.hookSpecificOutput?.permissionDecisionReason || '', /direct write into brain is not allowed/);
+  } finally { fx.cleanup(); }
+});
+
+// Nástenka (operator 2026-12-15): a post is mail between the operators. The guards: consent (a bell turn posts nothing),
+// the limit of a report, no change of a post, and delivery (the board shows it as a post; the reader gets the new ones).
+test('nástenka: a post goes up in a turn of the operator within the limits, and the reader gets it as new', () => {
+  const fx = domain3({ web: false });
+  try {
+    fx.thread({ turn_source: 'wake' });
+    const post = ['note', 'nastenka', '--title', 'Ceny optiky od januára', '--content', '+5 % na optiku\nplatí od 1. 1.', '--source', 'osobne'];
+    let r = fx.run('save.mjs', post);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stderr, /a post goes up only in a turn of the operator/);
+    fx.thread({ turn_source: 'operator' });
+    r = fx.run('save.mjs', ['note', 'nastenka', '--title', 'Dlhý report', '--content', Array.from({ length: 7 }, (_, i) => `riadok ${i}`).join('\n')]);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stderr, /at most 6/);
+    assert.equal(readNotes(fx.brain, 'nastenka').length, 0);
+    const before = gitq(fx.brain, 'rev-parse', 'HEAD');
+    r = fx.run('save.mjs', post);
+    assert.equal(r.status, 0, r.out);
+    const [p] = readNotes(fx.brain, 'nastenka');
+    assert.deepEqual([p.data.to, p.data.form, p.data.source], ['all', 'report', 'osobne']);
+    assert.equal(fx.run('save.mjs', ['note', 'nastenka', p.id, '--content', 'zmena']).status, 1, 'a post is not changed');
+    const st = brainState({ name: 'brain', dir: fx.brain, domainRoot: fx.root });
+    assert.deepEqual([st.posts.map((x) => x.title), st.notes.length], [['Ceny optiky od januára'], 0]);
+    // The reader: after the mark the post is new and listed in full; at the mark it is not new.
+    const open = openPosts(fx.brain, 'iny-operator');
+    assert.equal(open.length, 1);
+    assert.equal(freshPosts(fx.brain, open, { mark: { sha: gitq(fx.brain, 'rev-parse', 'HEAD') } }).length, 0);
+    const fresh = freshPosts(fx.brain, open, { mark: { sha: before } });
+    assert.equal(fresh.length, 1);
+    const lines = missedLines({ brains: [], posts: { fresh: fresh.map((n) => ({ domain: 'd', title: n.title, body: n.body, created: n.created, to: 'all', from: 'x', form: 'report', source: 'osobne' })), older: [] }, people: {} }).join('\n');
+    assert.match(lines, /Nástenka: nové odkazy \(1\)[\s\S]*Ceny optiky od januára[\s\S]*\n  platí od 1\. 1\./);
   } finally { fx.cleanup(); }
 });

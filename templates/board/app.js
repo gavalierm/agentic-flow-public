@@ -1,7 +1,7 @@
 // Brain board, the page: its state S, the link to the server (events, with a poll as the fallback), the keys and the
 // search. The page only reads: every request is a GET with the token of the board.
 const S = {
-  view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', notePile: null, ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
+  view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', notePile: null, postState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
   data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
@@ -109,7 +109,7 @@ function renderMain() {
   const active = document.activeElement, keep = active && active.id && main.contains(active) ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
   const top = shownView === S.view ? main.scrollTop : 0;
   $('#tip').hidden = true;
-  const html = { todo: viewTodo, now: viewNow, topics: viewTopics, notes: viewNotes, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
+  const html = { todo: viewTodo, now: viewNow, topics: viewTopics, notes: viewNotes, posts: viewPosts, know: viewKnow, scan: viewScan, feed: viewFeed }[S.view]();
   main.innerHTML = S.view === 'now' ? html : `<div class="place${enterCls()}">${html}</div>`;
   main.scrollTop = top;
   shownView = S.view;
@@ -321,6 +321,7 @@ const ACTIONS = {
   side: (d) => stepSide(Number(d.dir)),
   know: (d) => { S.ktype = d.type || null; if (d.q !== undefined) S.kq = d.q; setView('know'); },
   notestate: (d) => { S.noteState = d.state; renderMain(); },
+  poststate: (d) => { S.postState = d.state; renderMain(); },
   ktype: (d) => { S.ktype = d.type || null; renderMain(); },
   // The records of one author: the name alone switches the filter on and off, a count (or the detail of a record) also sets the kind.
   kauthor: (d) => { if (d.type === undefined) S.kauthor = S.kauthor === d.author ? null : d.author || null; else { S.kauthor = d.author || null; S.ktype = d.type || null; } if (S.view === 'know') renderMain(); else setView('know'); },
@@ -462,6 +463,7 @@ function paletteItems(q) {
   if (q.trim()) {
     for (const r of M.know) add(KTYPE[r.type].one, kindIcon(r.type), r.type === 'decision' ? `${r.id} · ${r.title}` : r.id, r.domain, () => select('rec', r.ref), r.text);
     for (const n of M.notes) add('zápisok', kindIcon('note'), n.title, `${n.domain} · ${n.channel}`, () => select('rec', n.ref), n.text);
+    for (const p of M.posts) add('nástenka', icon('pin', 'dim'), p.title, `${p.domain} · ${personName(p.from)} → ${personName(p.to)}`, () => setView('posts'), fold(`${p.title} ${p.body} ${p.domain}`));
   }
   return out.slice(0, 60);
 }

@@ -18,7 +18,9 @@ import { undeliveredIssues, undeliveredFor } from './issue-watch.mjs';
 import { sessionKnowledgeSources, skillSources, knowledgeKinds } from './repo-knowledge.mjs';
 import { dataPath, dataRel, dataLayoutVersion, layoutOf, topicHome, topicWorkLabel, hasData, hasScratch, layoutRefusal, dataName } from './layout.mjs';
 import { workDir, workTopic } from './topic-files.mjs';
-import { overview, overviewLines, obligationLines, isSupervisorSession } from './overview.mjs';
+import { overview, overviewLines, obligationLines, isSupervisorSession, readMarks, FIRST_DAYS } from './overview.mjs';
+import { openPosts, freshPosts } from './notes.mjs';
+import { knownBrains } from './update.mjs';
 import { repoWorkFinding, HELPER_DIR } from './work-classes.mjs';
 import { migrateLocalMail } from './comms-migrate.mjs';
 import { operatorProfile } from './people.mjs';
@@ -195,6 +197,29 @@ export function waitBootPull(brainDir, sessionId, { since = Date.now() - 30_000,
 
 // `rulesHook`: item 1 comes from session-start-rules.mjs (Claude Code); the hash is recorded, on resume it is left as it is.
 // `authors`: record authors (scripts/authors.mjs) the caller already read; else read here, the one git call they cost.
+/**
+ * The line of the nástenka (scripts/notes.mjs BOARD_CHANNEL): the open posts for the operator in the brains this machine
+ * starts sessions in, the titles of the ones that came after the last list Čo som zameškal. No line without a post. Cost
+ * (P-079): one readdir a brain, one git call a brain that holds a post; the walk of the domains (domainBrains, 15 ms on
+ * 11 brains) is not done at every start.
+ */
+export function postsLine(ctx, me, { now = Date.now(), env = process.env } = {}) {
+  const dirs = [...new Set([ctx?.brainDir, ...knownBrains(env)].filter(Boolean).map((d) => path.resolve(d)))];
+  const marks = readMarks(env);
+  let open = 0;
+  const fresh = [];
+  for (const dir of dirs) {
+    const posts = openPosts(dir, me);
+    if (!posts.length) continue;
+    open += posts.length;
+    const mark = marks[dir] || null;
+    fresh.push(...freshPosts(dir, posts, { mark, at: Date.parse(mark?.at || '') || now - FIRST_DAYS * 86400_000 }));
+  }
+  if (!open) return null;
+  const titles = fresh.map((n) => `"${n.title}"`).join(', ');
+  return `nástenka: ${open} open post(s) for the operator${fresh.length ? `, new: ${titles}` : ', none new'}; ${fresh.length ? 'name the new ones to the operator in one line of your first answer; ' : ''}the text: board view Nástenka or overview.mjs missed (skill workflow:nastenka)`;
+}
+
 export function buildBootContext(ctx, { source = 'startup', harness = 'claude-code', includeRules = true, rulesHook = false, t3Note = null, catalogLines = [], authors = null, session = null, startedAt = Date.now(), brainCurrent = false } = {}) {
   const limits = ctx.policy?.limits || {};
   const notices = [];
@@ -278,6 +303,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   const profile = operatorProfile();
   if (profile.lines) status += `\n${profile.lines.join('\n')}`;
   else notices.push(profile.notice);
+  try { const line = postsLine(ctx, profile.person?.id || null); if (line) status += `\n${line}`; } catch { /* a broken post: the board names it */ }
   // The session folder made real at session start (session-start t3Session, realSessionDirs).
   if (t3Note) status += `\n${t3Note}`;
   parts.push(`${BOOT_MARKERS[1]}\n${status}`);

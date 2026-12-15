@@ -56,7 +56,7 @@ import { find, findSimilar } from '../scripts/find.mjs';
 import { checkLinks, linkProblems, checkSources, sourceProblems } from '../scripts/links.mjs';
 import { readDecisions, readSkills, nextDecisionId } from '../scripts/records.mjs';
 import { DECISION_REMOVED_ENV } from './brain-precommit.mjs';
-import { recordAuthors, foreignAuthor } from '../scripts/authors.mjs';
+import { recordAuthors, foreignAuthor, localIdentity } from '../scripts/authors.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
@@ -73,7 +73,7 @@ import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName
 import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { originUrl } from '../scripts/own-clone.mjs';
-import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote } from '../scripts/notes.mjs';
+import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote, BOARD_CHANNEL, ALL, postProblem } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages, resultsHome, writeRepoResults } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
@@ -84,7 +84,7 @@ import { skillTestGate } from '../scripts/skill-tests.mjs';
 import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
-import { personRedirect, requireOperatorRepo, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
+import { personRedirect, requireOperatorRepo, operatorRepo, operatorProfile, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
 import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, replacedSuffix, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
 
 // A list option given more than once is one list (report-d0e80285: the parser kept the last value and the items of the
@@ -1741,7 +1741,30 @@ function saveResult(ctx) {
   if (owner) out(`bound to ${owner.from}: its changes are saved at the end of each turn (P-078)`);
 }
 
-const NOTE_USAGE = 'usage: save.mjs note <channel> --title "..." (--content "..." | --file <path>) [--new] | note <channel> <id> (--content "..." | --file <path>) | note <channel> <id>[,<id>] --state processed|rejected|open --reason "..." | note <channel> --list [--all]';
+const NOTE_USAGE = 'usage: save.mjs note <channel> --title "..." (--content "..." | --file <path>) [--new] | note <channel> <id> (--content "..." | --file <path>) | note <channel> <id>[,<id>] --state processed|rejected|open --reason "..." | note <channel> --list [--all] | note nastenka --title "..." --content "..." [--to <person>|all] [--form report|quote] [--source "<where it was said>"]';
+
+/**
+ * The fields of a post of the nástenka (scripts/notes.mjs BOARD_CHANNEL): `to` a person of osoby/ (an alias resolves) or
+ * all, `from` the operator of this installation (profile.md; else the git identity), `form`, `source`. Fails on a report
+ * the board does not take.
+ */
+function postFields(ctx, title, body) {
+  const form = typeof args.form === 'string' ? args.form : 'report';
+  const problem = postProblem({ title, body, form });
+  if (problem) fail(`save.mjs note ${BOARD_CHANNEL}: ${problem}; nothing written`);
+  const alias = typeof args.to === 'string' && args.to.trim() ? args.to.trim() : ALL;
+  let to = ['all', 'všetci', 'vsetci'].includes(lc(alias)) ? ALL : null;
+  const repo = to ? null : operatorRepo();
+  if (!to && repo && !repo.error) {
+    const hits = findPeople(readPeople(repo.dir), alias);
+    if (hits.length !== 1) fail(`save.mjs note ${BOARD_CHANNEL} --to ${alias}: ${hits.length ? 'several people' : 'no person'} of that name in osoby/ (people.mjs find ${alias}); nothing written`);
+    to = hits[0].id;
+  }
+  if (!to) to = isValidId(alias) ? alias : fail(`save.mjs note ${BOARD_CHANNEL} --to ${alias}: a person id (jan-novak) or all; nothing written`);
+  const from = operatorProfile().person?.id || localIdentity(ctx.brainDir)?.name || 'unknown';
+  const source = typeof args.source === 'string' && args.source.trim() ? args.source.trim().slice(0, 40) : 'vlákno';
+  return { to, from, form, source };
+}
 
 /**
  * A note of a channel (scripts/notes.mjs; operator 2026-11-21: a remark to a skill is not worked into it at once, it waits
@@ -1753,7 +1776,7 @@ function saveNote(ctx) {
   const [channel, idArg, ...more] = rest;
   if (!channel || !isValidId(channel) || more.length) fail(NOTE_USAGE);
   if (!ctx.brainDir || !hasData(ctx.brainDir, 'notes')) fail('save.mjs note: this brain has no notes (they need data 2.1); nothing written');
-  const line = (n) => `${n.id} | ${n.state} | ${String(n.created || '').slice(0, 10)} | ${n.title} | ${n.rel}`;
+  const line = (n) => `${n.id} | ${n.state} | ${String(n.created || '').slice(0, 10)} | ${channel === BOARD_CHANNEL ? `${n.data.from || '?'} → ${n.data.to || ALL} | ` : ''}${n.title} | ${n.rel}`;
   const pick = (id) => readNotes(ctx.brainDir, channel).find((n) => n.id === id) || fail(`save.mjs note: no note ${id} in channel ${channel} (save.mjs note ${channel} --list --all); nothing written`);
   if (args.list) {
     // The thread that processes the channel reads the notes of every machine: pull first.
@@ -1776,6 +1799,7 @@ function saveNote(ctx) {
   const text = args.file ? fs.readFileSync(String(args.file), 'utf8') : typeof args.content === 'string' ? args.content : '';
   if (!text.trim()) fail(NOTE_USAGE);
   if (idArg) {
+    if (channel === BOARD_CHANNEL) fail(`save.mjs note ${BOARD_CHANNEL}: a post is not changed; post a new one and take the old one down (--state processed); nothing written`);
     const note = pick(idArg);
     if (note.state !== 'open') fail(`save.mjs note: ${idArg} is ${note.state}; add a new note (a closed one is not changed); nothing written`);
     return out(formatWriteResult(brainWrite(ctx, { ops: [{ path: note.rel, content: appendedNote(note, text) }], message: `save note ${channel} ${idArg} (added)` }), [note.rel]));
@@ -1785,9 +1809,12 @@ function saveNote(ctx) {
   const similar = args.new ? [] : similarNotes(readNotes(ctx.brainDir, channel), title);
   if (similar.length) fail(`similar open note in channel ${channel}:\n  ${similar.map(line).join('\n  ')}\nthe same remark: add to it (save.mjs note ${channel} <id> --content "..."); another remark: pass --new; nothing written`);
   const held = heldTopics(ctx.brainDir, ctx.thread).filter((t) => t.kind !== 'main');
-  const note = newNote(ctx.brainDir, channel, { title, body: text, topic: held.length === 1 ? held[0].id : null });
+  const post = channel === BOARD_CHANNEL ? postFields(ctx, title, text) : null;
+  if (post && isWakeTurn(ctx.brainDir, ctx.thread)) fail(`save.mjs note ${BOARD_CHANNEL} refused: this turn was started by a message, not by the operator; a post goes up only in a turn of the operator (P-047); nothing written`);
+  const note = newNote(ctx.brainDir, channel, { title, body: text, topic: held.length === 1 ? held[0].id : null, extra: post || {} });
   if (fs.existsSync(path.join(ctx.brainDir, note.rel))) fail(`save.mjs note: ${note.rel} exists (the same title in the same second); nothing written, run it again`);
   out(formatWriteResult(brainWrite(ctx, { ops: [{ path: note.rel, content: note.content }], message: `save note ${channel} ${note.id}` }), [note.rel]));
+  if (post) out(`na nástenke: ${title} → ${post.to === ALL ? 'všetci' : post.to} (${post.form}, ${post.source})`);
 }
 
 /**

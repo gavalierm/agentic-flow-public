@@ -20,7 +20,7 @@
 //     not fetched yet is not lost: it is past the mark and comes in the next list.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, readJson, writeJson, machineConfigDir, localTime } from './util.mjs';
+import { git, readJson, writeJson, localTime } from './util.mjs';
 import { BRAIN_COMMIT_TAG, machineName } from './config.mjs';
 import { domainBrains, subdirs } from './stores.mjs';
 import { layoutOf, dataPath, dataRel } from './layout.mjs';
@@ -28,19 +28,16 @@ import { listTopicRecords } from './topic-files.mjs';
 import { localIdentity, sameIdentity } from './authors.mjs';
 import { isMainTopic } from './comms.mjs';
 import { QUESTION, WAITING, DONE } from './topic-state.mjs';
-import { overviewRoot } from './overview.mjs';
-import { feedEvent, brainRepos } from './board/state.mjs';
+import { overviewRoot, FIRST_DAYS, markFile, readMarks } from './overview.mjs';
+import { feedEvent, brainRepos, postReader, postNames } from './board/state.mjs';
+import { openPosts, freshPosts } from './notes.mjs';
 import { pullBrains } from './board/pull.mjs';
 
-export const FIRST_DAYS = 7;
 const SHOWN_KNOWLEDGE = 5;
 /** Documents of one topic in the list (a topic of drafts published 18 pages; the first of a line is what a reader opens). */
 const SHOWN_DOCS = 3;
 const more = (list, shown) => (list.length > shown ? ` · … a ${list.length - shown} ďalších` : '');
 
-/** The marks of this machine: { marks: { <repo dir>: { sha, at } } }. WORKFLOW_MISSED_STATE replaces the file (tests). */
-export const markFile = (env = process.env) => env.WORKFLOW_MISSED_STATE || path.join(machineConfigDir(env), 'missed.json');
-export const readMarks = (env = process.env) => readJson(markFile(env), null)?.marks || {};
 
 const US = '\x1f';
 const RS = '\x1e';
@@ -158,8 +155,12 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
     if (since === null && !mark) first = true;
     const at = since ?? (Date.parse(mark?.at || '') || now - FIRST_DAYS * 86400_000);
     if (oldest === null || at < oldest) oldest = at;
-    return { commits: repoCommits(dir, { tip, mark, since, now }), me: localIdentity(dir) };
+    return { commits: repoCommits(dir, { tip, mark, since, now }), me: localIdentity(dir), tip, mark: since === null ? mark : null, at };
   };
+  // The nástenka goes first (operator 2026-12-15): the open posts for the reader, the ones that came after the mark in
+  // full, the older ones as titles. `all` lists every open post.
+  const reader = postReader(env);
+  const posts = { fresh: [], older: [] };
   const theirs = (c, me) => all || !sameIdentity({ name: c.name, email: c.email }, me);
 
   const out = [];
@@ -172,7 +173,10 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
     };
     const decisions = [];
     const skills = new Set();
-    const { commits, me } = read(b.dir);
+    const { commits, me, tip, mark, at } = read(b.dir);
+    let open = [], fresh = new Set();
+    try { open = openPosts(b.dir, reader, { all }); fresh = new Set(freshPosts(b.dir, open, { mark, tip, at })); } catch { /* a broken post: the board names it */ }
+    for (const n of open) (fresh.has(n) ? posts.fresh : posts.older).push({ domain, title: n.title, body: n.body.trim(), created: n.created, to: n.data.to || 'all', from: n.data.from || '', form: n.data.form || 'report', source: n.data.source || '' });
     for (const c of commits) {
       if (!tagged(c.subject)) continue;
       const ev = feedEvent(c.subject);
@@ -225,7 +229,8 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
     // (the first list of 2026-12-14 cut 21 of 61 topics).
     out.push({ name: b.name, domain, topics: kept, cancelled, decisions, skills: [...skills] });
   }
-  return { root: base, since: oldest, first, brains: out, tips, pulled };
+  const shown = [...posts.fresh, ...posts.older];
+  return { root: base, since: oldest, first, brains: out, posts, people: postNames(shown, env), tips, pulled };
 }
 
 /** The marks move to the tips the list read; a window of `since` moves none. */
@@ -249,12 +254,30 @@ const readable = (t) => (t.docs || []).filter((d) => READABLE.test(d.name));
 const titleOf = (t, n = 80) => oneLine(t.rec?.title || t.rec?.subject || t.id, n);
 const docsLine = (docs, n) => `${docs.slice(0, n).map(docLink).join(' · ')}${more(docs, n)}`;
 
+/** The lines of the nástenka: the new posts in full (a quote as a quote), newest first; the older open ones as titles. */
+function postLines(res) {
+  const { fresh = [], older = [] } = res.posts || {};
+  const name = (id) => (id === 'all' ? 'všetci' : res.people?.[id] || id || '?');
+  const lines = [];
+  if (fresh.length) {
+    lines.push('', `**Nástenka: nové odkazy (${fresh.length})**`);
+    for (const p of [...fresh].sort((x, y) => String(y.created).localeCompare(String(x.created)))) {
+      const day = Date.parse(p.created || '') ? dayOf(Date.parse(p.created) / 1000) : '';
+      lines.push(`- **${p.title}** · ${name(p.from)} → ${name(p.to)}${day ? ` · ${day}` : ''}${p.source ? ` · ${p.source}` : ''} · ${p.domain}`);
+      for (const l of p.body.split('\n').filter((x) => x.trim())) lines.push(`  ${p.form === 'quote' ? '> ' : ''}${l.trim()}`);
+    }
+  }
+  if (older.length) lines.push('', `**Na nástenke ďalej visí (${older.length})**: ${older.map((p) => oneLine(p.title, 80)).join(' · ')}`);
+  return lines;
+}
+
 /** The list as Markdown lines for the operator, in triage (Slovak: the agent passes it on as it is). */
 export function missedLines(res, { since = null } = {}) {
   const from = res.since ? localTime(res.since) : null;
   const head = since !== null ? `Práca od ${from}` : res.first ? `Práca za posledných ${FIRST_DAYS} dní (prvý výpis na tomto stroji)` : `Čo si zameškal od ${from}`;
-  if (!res.brains.length) return [`${head}: nič nové.`];
-  const lines = [`**${head}**`];
+  const board = postLines(res);
+  if (!res.brains.length && !res.posts?.fresh.length) return [`${head}: nič nové.`, ...board];
+  const lines = [`**${head}**`, ...board];
   for (const b of res.brains) {
     const live = b.topics.filter((t) => !t.done);
     const closed = b.topics.filter((t) => t.done);

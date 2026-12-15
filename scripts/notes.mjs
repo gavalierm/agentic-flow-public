@@ -7,7 +7,8 @@
 // Pure but for readNotes; save.mjs note writes through brainWrite (pre-commit, push).
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataPath, dataRel } from './layout.mjs';
+import { git } from './util.mjs';
+import { dataPath, dataRel, hasData } from './layout.mjs';
 import { parseFrontmatter, serializeFrontmatter } from './frontmatter.mjs';
 import { normalizeKey, tokens } from './keys.mjs';
 
@@ -20,9 +21,9 @@ const TOKEN_MIN = 4;
 const stamp = (iso) => `${iso.slice(0, 10).replace(/-/g, '')}-${iso.slice(11, 19).replace(/:/g, '')}`;
 
 /** A new note: { id, rel, content }. `id` is `<YYYYMMDD>-<HHMMSS>-<title slug>` (UTC), the file name without .md. */
-export function newNote(brainDir, channel, { title, body, topic = null, now = new Date().toISOString() }) {
+export function newNote(brainDir, channel, { title, body, topic = null, extra = {}, now = new Date().toISOString() }) {
   const id = `${stamp(now)}-${normalizeKey(title).slice(0, 40).replace(/-+$/, '')}`;
-  const data = { title, state: 'open', created: now, ...(topic ? { topic } : {}) };
+  const data = { title, state: 'open', created: now, ...(topic ? { topic } : {}), ...extra };
   return { id, rel: dataRel(brainDir, 'notes', channel, `${id}.md`), content: serializeFrontmatter(data, String(body).trim()) };
 }
 
@@ -54,3 +55,47 @@ export function statedNote(note, state, reason, now = new Date().toISOString()) 
   const { closed, reason: old, ...data } = note.data;
   return serializeFrontmatter({ ...data, state, ...(state === 'open' ? {} : { closed: now, reason }) }, note.body.trim());
 }
+
+/*
+ * Nástenka, the board of the operators (operator 2026-12-15: "operátorský inbox, bucket, kde si budeme posielať veci, ktoré
+ * si chceme odkázať; priame znenie operátora alebo prerozprávanie v štýle report pre board, heslovito, krátko, bez omáčok").
+ * A post is a note of the channel BOARD_CHANNEL with `to` (a person id or `all`), `from` (the operator who posted it),
+ * `form` and `source`. People read it (the board view Nástenka, missed, one line at the session start); no thread
+ * processes it. It stays open until someone takes it down (state processed).
+ */
+export const BOARD_CHANNEL = 'nastenka';
+/** `quote`: the operator's words as they are; `report`: the agent's short rewording. */
+export const POST_FORMS = Object.freeze(['report', 'quote']);
+export const POST_LIMITS = Object.freeze({ title: 80, lines: 6, line: 240, quote: 1500 });
+export const ALL = 'all';
+
+/** Why a post is refused (a report longer than the board takes), or null. */
+export function postProblem({ title, body, form }) {
+  if (!POST_FORMS.includes(form)) return `--form ${form}: one of ${POST_FORMS.join(', ')}`;
+  if (String(title).length > POST_LIMITS.title) return `title has ${String(title).length} characters, at most ${POST_LIMITS.title}`;
+  if (form === 'quote') return String(body).trim().length > POST_LIMITS.quote ? `a quote has at most ${POST_LIMITS.quote} characters` : null;
+  const lines = String(body).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length > POST_LIMITS.lines) return `a report has ${lines.length} lines, at most ${POST_LIMITS.lines}: keywords, no introduction, no reasons`;
+  const long = lines.find((l) => l.length > POST_LIMITS.line);
+  return long ? `a report line has ${long.length} characters, at most ${POST_LIMITS.line}: "${long.slice(0, 50)}…"` : null;
+}
+
+/** A post for `me`: to me or to all, posted by another operator; with no reader known, every post. */
+export const postFor = (n, me) => !me || ((n.data.to === ALL || n.data.to === me) && n.data.from !== me);
+/** The open posts of a brain for `me`, oldest first (`all`: every open post); none in a layout without notes. */
+export const openPosts = (brainDir, me, { all = false } = {}) => (hasData(brainDir, 'notes') ? readNotes(brainDir, BOARD_CHANNEL).filter((n) => n.state === 'open' && (all || postFor(n, me))) : []);
+
+/**
+ * The posts of `posts` that came after a mark of the list Čo som zameškal (scripts/missed.mjs): added to the brain in
+ * `<mark.sha>..<tip>` when the mark is a commit of the brain (a post of another machine comes with a pull, later than its
+ * own time), else posted after `at` (ms). One git call, only when there is a post.
+ */
+export function freshPosts(brainDir, posts, { mark = null, tip = 'HEAD', at = 0 } = {}) {
+  if (!posts.length) return [];
+  if (mark?.sha) {
+    const r = git(['diff', '--name-only', '--diff-filter=A', `${mark.sha}..${tip}`, '--', dataRel(brainDir, 'notes', BOARD_CHANNEL)], { cwd: brainDir });
+    if (r.ok) { const added = new Set(r.stdout.split('\n').filter(Boolean)); return posts.filter((n) => added.has(n.rel)); }
+  }
+  return posts.filter((n) => (Date.parse(n.created || '') || 0) > at);
+}
+

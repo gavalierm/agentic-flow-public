@@ -226,6 +226,8 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .nmeta button:hover { text-decoration: underline; }
 .nread { position: relative; margin: 20px 28px; padding: 22px 26px 24px; background: var(--panel-2); border: 1px solid var(--hair); border-left: 3px solid var(--k-note); border-radius: var(--r-m); }
 .nread.sel { border-color: var(--k-note); }
+.nread.post { border-left-color: var(--line-3); }
+.nread.post.for-me { border-left-color: var(--accent); }
 .nread-n { position: absolute; top: 14px; right: 18px; font: 12px var(--mono); color: var(--text-3); }
 .nread h3 { margin: 0 56px 8px 0; font: 650 18px/1.4 var(--sans); color: var(--text); }
 .nread .nmeta { margin-bottom: 18px; }

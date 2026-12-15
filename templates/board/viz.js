@@ -18,6 +18,8 @@ const ICONS = {
   memory: '<rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.2"/><path d="M6.4 2v2.2M9.6 2v2.2M6.4 11.8V14M9.6 11.8V14M2 6.4h2.2M2 9.6h2.2M11.8 6.4H14M11.8 9.6H14"/>',
   skill: '<path d="M9.2 1.8L3.6 9h3.6l-.9 5.2L12.4 7H8.6z"/>',
   note: '<path d="M3.2 2.4h6.4l3.2 3.2v8H3.2z"/><path d="M9.6 2.4v3.2h3.2M5.6 8.6h4.8M5.6 11h3.2"/>',
+  // a post of the nástenka (a pin)
+  pin: '<path d="M5.8 2.2h4.4l-.7 3.9 2.6 2.7H3.9l2.6-2.7z"/><path d="M8 8.8V14"/>',
   // what a topic holds: a question, a task, the next step, its thread
   question: '<circle cx="8" cy="8" r="5.8"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.1"/>',
   task: '<rect x="2.8" y="2.8" width="10.4" height="10.4" rx="2"/><path d="M5.4 8.2l1.8 1.8 3.4-3.8"/>',

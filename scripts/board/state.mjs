@@ -20,12 +20,24 @@ import { recordAuthors } from '../authors.mjs';
 import { machineRoot, machineName, sameMachine, BRAIN_COMMIT_TAG } from '../config.mjs';
 import { domainBrains, subdirs } from '../stores.mjs';
 import { readTopics, readDecisions, readMemory, readSkills, readRules, repoRecords } from '../records.mjs';
-import { readNotes } from '../notes.mjs';
+import { readNotes, BOARD_CHANNEL } from '../notes.mjs';
+import { operatorProfile, operatorRepo, readPeople } from '../people.mjs';
 import { handoverQuestions, handoverTasks, handoverNextStep, sectionItems } from '../brain-checks.mjs';
 import { dataPath, dataRel, hasData, dataName, dataLayoutVersion, layoutOf } from '../layout.mjs';
 import { isMainTopic } from '../comms.mjs';
 import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { asList } from '../frontmatter.mjs';
+
+/** The value of `fn`, or `fallback` when it throws: one broken brain or file does not stop the board. */
+const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
+/** Who reads the nástenka on this machine: the person id of profile.md, or null. */
+export const postReader = (env = process.env) => safe(() => operatorProfile(env).person?.id, null) || null;
+/** The names of the people that `posts` name ({ id: name }); without an operator repo the ids stay as they are. */
+export function postNames(posts, env = process.env) {
+  const repo = posts.length ? safe(() => operatorRepo(env), null) : null;
+  const ids = new Set(posts.flatMap((p) => [p.to, p.from]));
+  return repo && !repo.error ? Object.fromEntries(safe(() => readPeople(repo.dir), []).filter((p) => ids.has(p.id)).map((p) => [p.id, p.name])) : {};
+}
 
 /** Days of the activity strip of a topic and of a brain (commits a day), and of the feed. */
 export const ACTIVITY_DAYS = 14;
@@ -177,7 +189,6 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   const refs = new Map();
   const ref = (kind, id, abs) => { const r = `${b.name}:${kind}:${id}`; refs.set(r, abs); return r; };
   const rec = (kind, r, id, repo = null) => ({ brain: b.name, domain, ...(repo ? { repo } : {}), ...SHAPE[kind](r), author: AUTHOR_OF.get(r.abs) || '', ref: ref(repo ? `${kind}@${repo}` : kind, id, r.abs) });
-  const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const log = safe(() => brainLog(b.dir, { now }), { feed: [], act: [], topics: {}, last: null });
   const L = layoutOf(b.dir);
   // The operator of a machine (machineAuthor), one read of git a machine; `who` names none for this machine (its operator
@@ -239,10 +250,18 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   for (const t of topics) t.creator = CREATOR_OF.get(key(t)) || null;
 
   const notes = [];
+  // The posts of the nástenka are no notes: people read them, no thread processes them (scripts/notes.mjs BOARD_CHANNEL).
+  const posts = [];
   if (hasData(b.dir, 'notes')) {
     for (const dir of safe(() => subdirs(dataPath(b.dir, 'notes')), [])) {
       const channel = path.basename(dir);
       for (const n of safe(() => readNotes(b.dir, channel), [])) {
+        if (channel === BOARD_CHANNEL) {
+          posts.push({ brain: b.name, domain, id: n.id, title: n.title, state: n.state, created: iso(n.created), closed: iso(n.data.closed), to: str(n.data.to) || 'all',
+            from: str(n.data.from), form: str(n.data.form) || 'report', source: str(n.data.source), topic: str(n.data.topic), reason: oneLine(n.data.reason, 240), body: n.body.trim(),
+            ref: ref('note', `${channel}/${n.id}`, path.join(b.dir, n.rel)) });
+          continue;
+        }
         notes.push({ brain: b.name, domain, channel, id: n.id, title: n.title, state: n.state, created: iso(n.created), updated: iso(n.data.updated), closed: iso(n.data.closed),
           topic: str(n.data.topic), reason: oneLine(n.data.reason, 240), preview: oneLine(n.body), ref: ref('note', `${channel}/${n.id}`, path.join(b.dir, n.rel)) });
       }
@@ -278,7 +297,7 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
   });
 
   const brain = { name: b.name, domain, dir: b.dir, layout: safe(() => dataName(dataLayoutVersion(b.dir)), ''), last: log.last, act: log.act, repos: projects, counts };
-  return { brain, topics, notes, decisions, memory, skills, feed: log.feed.map((e) => ({ ...e, brain: b.name, domain })), refs };
+  return { brain, topics, notes, posts, decisions, memory, skills, feed: log.feed.map((e) => ({ ...e, brain: b.name, domain })), refs };
 }
 
 /** What moves when a brain is written: its git log (size and time), else its HEAD. */
@@ -323,7 +342,7 @@ export function createBoard({ root = null, env = process.env } = {}) {
     body = {
       machine: machineName(env), root: base,
       brains: all.map((p) => p.brain).sort((a, b) => a.domain.localeCompare(b.domain)),
-      topics: flat('topics'), notes: flat('notes'), decisions: flat('decisions'), memory: flat('memory'), skills: flat('skills'),
+      topics: flat('topics'), notes: flat('notes'), posts: flat('posts'), me: postReader(env), people: postNames(flat('posts'), env), decisions: flat('decisions'), memory: flat('memory'), skills: flat('skills'),
       feed: flat('feed').sort((a, b) => b.t - a.t).slice(0, FEED_MACHINE),
     };
     const next = crypto.createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 12);

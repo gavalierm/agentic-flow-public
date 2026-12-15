@@ -103,6 +103,8 @@ function buildModel(data, threads, now, colors) {
   }
   const notes = data.notes.map((n) => ({ ...n, type: 'note', name: n.title || n.id, desc: '', at: ms(n.created) || 0, closedAt: ms(n.closed || n.updated) || 0, text: fold(`${n.title} ${n.channel} ${n.topic} ${n.domain} ${n.preview}`) }));
   for (const n of notes) byRef.set(n.ref, n);
+  // The posts of the Nástenka (notes/nastenka): short texts between the operators, newest first (scripts/notes.mjs BOARD_CHANNEL).
+  const posts = (data.posts || []).map((n) => ({ ...n, at: ms(n.created) || 0, closedAt: ms(n.closed) || 0 })).sort((a, b) => b.at - a.at);
 
   const domains = data.brains.map((b) => {
     const mine = topics.filter((t) => t.brain === b.name);
@@ -130,7 +132,7 @@ function buildModel(data, threads, now, colors) {
     d.tint = T3_TINT[C[`b:${d.name}`]] || (top && T3_TINT[C[top[0]]]) || d.tint;
     for (const p of d.repos) p.tint = T3_TINT[C[p.key]] || d.tint;
   }
-  return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, domains, byRepo };
+  return { now, data, topics, byKey, free, running, know, byRef, linksOut, linksIn, notes, posts, me: data.me || null, people: data.people || {}, domains, byRepo };
 }
 
 /**

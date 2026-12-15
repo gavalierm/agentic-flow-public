@@ -26,5 +26,6 @@ Popis skillu je trigger (najviac 300 znakov, P-022). Skilly projektu patria do b
 | `catalog` | P-031, P-001 |
 | `proposal` | P-077, P-059 |
 | `missed` | P-078 |
+| `nastenka` | P-047, P-078 |
 
 Po pilote: `promote`, `user-context`.

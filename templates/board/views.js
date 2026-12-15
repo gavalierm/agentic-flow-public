@@ -5,6 +5,7 @@
 // a child of 10 must understand it"): a plain list of what the agents want from the reader, no map.
 const VIEWS = [
   { id: 'todo', icon: 'bell', label: 'Pre teba', key: '1', what: 'čo od teba chcú agenti: otázky a úlohy, každá s tlačidlom do vlákna' },
+  { id: 'posts', icon: 'pin', label: 'Nástenka', key: '9', what: 'odkazy medzi operátormi: čo si chcete odovzdať' },
   { id: 'now', icon: 'ring', label: 'Mozog', key: '2', what: 'mapa brainu: jeho poznanie, projekty, disk a témy v pohybe' },
   { id: 'topics', icon: 'hash', label: 'Témy', key: '3', what: 'otvorené témy brainu ako zoznam' },
   { id: 'notes', icon: 'note', label: 'Zápisky', key: '4', what: 'zápisky brainu: poznámky pred spracovaním' },
@@ -125,7 +126,10 @@ function sideNav() {
 /** The top bar: a tab a view, and one choice of the project that every view shows. */
 function renderTabs() {
   const you = S.threads === null ? 0 : queueOf(M, S.domain).length; // settled topics count until T3 threads load
-  return VIEWS.map((v) => `<button class="tab${S.view === v.id ? ' on' : ''}${v.id === 'todo' ? ' lead' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${v.id === 'todo' && you ? ` · ${plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${v.id === 'todo' && you ? `<span class="n">${you}</span>` : ''}</button>`).join('');
+  const posts = postsOpen(inDomain(M.posts, S.domain)).filter(postForMe).length;
+  const n = { todo: [you, plural(you, 'téma čaká', 'témy čakajú', 'tém čaká')], posts: [posts, plural(posts, 'odkaz', 'odkazy', 'odkazov')] };
+  return VIEWS.map((v) => { const [k, words] = n[v.id] || [0];
+    return `<button class="tab${S.view === v.id ? ' on' : ''}${v.id === 'todo' ? ' lead' : ''}" ${act('view', { view: v.id })} title="${esc(v.label)} (kláves ${v.key}): ${esc(v.what)}${k ? ` · ${words} na teba` : ''}">${icon(v.icon)}<span>${v.label}</span>${k ? `<span class="n">${k}</span>` : ''}</button>`; }).join('');
 }
 /** The menu of the brains: a row a brain with what moves in it; the first row is the whole brain. */
 function renderPick() {
@@ -518,6 +522,34 @@ function viewNotes() {
   return `${head}<div class="nlayout"><nav class="panel ntopics">${side}</nav>${reader}</div>`;
 }
 
+/* ---- Nástenka ---- */
+// The posts between the operators (operator 2026-12-15: "things we want to hand over to each other, an index, short and
+// clear"): the newest first, the ones for the reader before the others. A post stays open until an agent takes it down
+// on the order of the operator (save.mjs note nastenka --state processed); the board only shows.
+const personName = (id) => (id === 'all' ? 'všetci' : M.people[id] || humanId(id || '?'));
+/** A post for the reader: to all or to the reader, from somebody else. With no reader known every post is for the reader. */
+const postForMe = (x) => !M.me || ((x.to === 'all' || x.to === M.me) && x.from !== M.me);
+const postsOpen = (all) => all.filter((x) => x.state === 'open');
+function postCard(x) {
+  const t = x.topic ? M.byKey.get(`${x.brain}/${x.topic}`) : null;
+  const text = md(x.body || '').html;
+  return `<article class="nread post${postForMe(x) ? ' for-me' : ''}">
+    <h3>${esc(x.title)}</h3>
+    <div class="nmeta">${projTag(x.domain)}<span>${esc(personName(x.from))} → ${esc(personName(x.to))}</span><span>${esc(x.source)}</span><span>${x.form === 'quote' ? 'citát' : 'report'}</span><span title="${esc(stamp(x.created))}">pred ${ago(x.created, M.now)}</span>${t ? `<button ${act('topic', { key: t.key })}>téma ${esc(t.id)} →</button>` : x.topic ? `<span>téma ${esc(x.topic)}</span>` : ''}${x.state === 'open' ? '' : tag('zložené')}</div>
+    <div class="md nbody">${x.form === 'quote' ? `<blockquote>${text}</blockquote>` : text}</div>
+    ${x.state !== 'open' && x.reason ? `<div class="nreason"><b>Zložené:</b> ${mdInline(x.reason)}</div>` : ''}</article>`;
+}
+function viewPosts() {
+  const all = inDomain(M.posts, S.domain);
+  const open = postsOpen(all), down = all.filter((x) => x.state !== 'open');
+  const list = S.postState === 'all' ? all : S.postState === 'down' ? down : open;
+  const rows = [...list.filter(postForMe), ...list.filter((x) => !postForMe(x))];
+  const states = [['open', 'Otvorené', open.length], ['down', 'Zložené', down.length], ['all', 'všetky', all.length]];
+  const head = viewHead('posts', { n: open.length, sub: open.length ? `posledný ${ago(Math.max(...open.map((x) => x.at)), M.now)}` : 'nič otvorené', color: 'var(--accent)' }, states.map(([id, label, n]) => chip(label, act('poststate', { state: id }), { on: S.postState === id, n })).join(''));
+  if (!rows.length) return head + panel(empty(S.postState === 'open' ? 'Na nástenke nič nie je. Odkaz pridá agent na pokyn „daj na nástenku …“.' : 'Žiadny odkaz v tomto výbere.'));
+  return `${head}<section class="panel nreader">${rows.map(postCard).join('')}</section>`;
+}
+
 /* ---- Poznanie ---- */
 /** The authors of the records, the one with the most records first. */
 function knowAuthors(recs) {
@@ -784,7 +816,7 @@ function renderDetail() {
   return r ? detailRec(r) : '';
 }
 const HELP = `<div class="help-box"><h3>Klávesy</h3><dl>
-  <dt><kbd>1</kbd> až <kbd>8</kbd></dt><dd>pohľad: ${VIEWS.map((v) => v.label).join(', ')}</dd>
+  <dt><kbd>1</kbd> až <kbd>${VIEWS.length}</kbd></dt><dd>pohľad: ${[...VIEWS].sort((a, b) => a.key - b.key).map((v) => `${v.key} ${v.label}`).join(', ')}</dd>
   <dt>slová</dt><dd><b>brain</b> je brain jednej domény: drží poznanie, témy a zápisky pre všetky jej repá; <b>projekt</b> je jedno repo domény, môže mať vlastné poznanie (<code>.brain/</code> v repe); <b>poznanie</b> sú rozhodnutia, pamäť a skilly</dd>
   <dt>ikony stavu</dt><dd class="ic-key">${LANES.map((l) => `<span>${laneIcon(l.id)}${l.label.toLowerCase()}</span>`).join('')}<span>${laneIcon('stuck')}zaseknuté</span></dd>
   <dt>ikony poznania</dt><dd class="ic-key">${KTYPES.map((k) => `<span>${kindIcon(k.id)}${k.one}</span>`).join('')}<span>${kindIcon('note')}zápisok</span><span>${icon('question', 'b-you')}otázka na teba</span><span>${icon('task', 'b-you')}úloha pre teba</span></dd>
