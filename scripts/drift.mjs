@@ -61,6 +61,8 @@ export function driftPrompt({ subject, topicTask = null, state, next, handover, 
   return [
     'You check whether a new task from an operator belongs to the topic an agent is working on. Answer only with the JSON object {"fits": boolean, "reason": string, "belongs_to": string}.',
     'fits=true when the task continues, corrects, answers or extends the topic (also a short reply, a follow-up, a change request to the same thing, housekeeping of the same work).',
+    // Operator 2026-12-15: "nie je potrebné na jednu malú úpravu hneď novú tému" (one CSS rule for the whole shop, found on the topic's page).
+    'fits=true also for a small change outside the subject (one simple write, e.g. one CSS rule or one sentence), even when it touches more than the topic, and even when another open topic has a related subject.',
     assigned ? 'fits=true also when the task is the topic task or a part of it (listed under "Topic task"), even if another open topic has a related subject.' : '',
     'fits=false only when the task is clearly a different subject that should get its own topic (another product, domain or project, an unrelated job). When in doubt, fits=true.',
     also.length ? 'The agent also holds the topics listed under "Other topics this agent holds": fits=true when the task belongs to any of them (then belongs_to is the id of that topic).' : '',

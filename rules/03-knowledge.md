@@ -1,5 +1,5 @@
 ### P-007: Smerovanie vedomosti
-A: presnú vedomosť zapíš hneď: fakt o subjekte → pamäť agenta, o človeku → osoby (`workflow:people`); voľba → rozhodnutie; postup → skill; správanie → pravidlo; súbor zvonka → zdroj. B: voľbu mimo mandátu rozhodne operátor. Výsledok práce ide do `topics/<téma>/`, do výstupov ho zaradí triáž pri `done --topic`.
+Presnú vedomosť zapíš hneď: fakt o subjekte → pamäť agenta, o človeku → osoby (`workflow:people`); voľba → rozhodnutie; postup → skill; správanie → pravidlo; súbor zvonka → zdroj. Výsledok práce ide do `topics/<téma>/`, do výstupov ho zaradí triáž pri `done --topic`.
 
 ### P-013: Jeden zapisovač
 Do brain zapisuj iba cez `workflow:save`; Write a Edit do `<brain>` sú zakázané. „Ulož“ s cieľom, „zapamätaj si“, „volám sa“ → `save` hneď; bez cieľa navrhni cieľ a ulož po potvrdení.
