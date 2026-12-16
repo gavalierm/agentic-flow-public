@@ -132,34 +132,65 @@ function dataQuotesMasked(command) {
   }
   return out.join('') + (cut < 0 ? '' : command.slice(cut));
 }
+// What stands before the program of a segment and stays before the queue (a shell keyword or builtin, a group, a
+// `VAR=value` of the command or of the shell), and the wrappers in front of the program, which the queue runs.
+const SEGMENT_LEAD = /^(?:[({]\s*|(?:do|then|else|exec|command|export|time(?:\s+-p)?|!)\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"']*)(?:\s+|$))/;
+const RUN_WRAPPER = /^(?:corepack|env(?:\s+-\S+)*|nice(?:\s+-n\s*-?\d+|\s+-\d+|\s+--adjustment=\S+)?|ionice(?:\s+-[cn]\s*\d+)*|timeout(?:\s+-[ks]\s+\S+|\s+--\S+)*\s+\d[\d.]*[smhd]?|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*))\s+/;
 /**
- * The first command segment that runs the full test suite (P-071, agent-alice/D-0083): policy
- * `harness.worker_full_test_commands` holds regex sources tested against each segment of the command (split on `&&`,
- * `||`, `;`, `|`, newline) with leading `VAR=value` assignments removed; a regex that does not compile is skipped.
+ * The segments of a command that run a full test suite (P-071, agent-alice/D-0083), each `{ at, run }`: `run` is the
+ * segment from its program on (after a group, keyword or `VAR=value`), `at` its index in the command. Policy
+ * `harness.worker_full_test_commands` holds regex sources tested against the shape of each segment (split on `&&`, `||`,
+ * `;`, `|`, newline); a regex that does not compile is skipped. The shape is the run as the shell starts it
+ * (operator 2026-12-16, T3 „2 machines are overloaded“: a thread ran `P="corepack pnpm …"`, `$P -r test` and
+ * `$P exec vitest run tests > log 2>&1`, and none of them went through the queue): a variable set earlier in the command
+ * is expanded, redirects and the wrappers `timeout`, `nice`, `env`, `corepack` drop, and `pnpm|npm|yarn exec|dlx`,
+ * `pnpx`, `bunx` become `npx`.
  */
-export function fullSuiteCommand(command, patterns) {
+export function fullSuiteRuns(command, patterns) {
   const res = (Array.isArray(patterns) ? patterns : []).flatMap((p) => { try { return [new RegExp(p)]; } catch { return []; } });
-  for (const raw of String(command || '').split(/&&|\|\||;|\n|\|/)) {
-    const seg = raw.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '');
-    if (seg && res.some((re) => re.test(seg))) return seg;
+  const cmd = String(command || '');
+  const vars = {};
+  const expand = (s) => s.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => (Object.hasOwn(vars, n) ? vars[n] : m));
+  const runs = [];
+  const sep = /&&|\|\||;|\n|\|/g;
+  for (let start = 0, next = 0; next <= cmd.length; start = next) {
+    const m = sep.exec(cmd);
+    const raw = cmd.slice(start, m ? m.index : cmd.length);
+    next = m ? m.index + m[0].length : cmd.length + 1;
+    let rest = raw.replace(/^\s+/, '');
+    const set = [];
+    for (let lead; (lead = SEGMENT_LEAD.exec(rest)?.[0]); rest = rest.slice(lead.length).replace(/^\s+/, '')) {
+      const a = /^([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s"']*))/.exec(lead);
+      if (a) set.push([a[1], a[3] ?? expand(a[2] ?? a[4] ?? '')]);
+    }
+    // A statement of assignments only sets shell variables; before a program they are its environment only.
+    if (!rest.trim()) { for (const [k, v] of set) vars[k] = v; continue; }
+    let shape = expand(rest).replace(/\s*(?:\d*|&)>>?\s*(?:&\d+|"[^"]*"|\S+)|\s*\d*<\s*\S+/g, '').replace(/[\s)}&]+$/, '');
+    for (let w; (w = RUN_WRAPPER.exec(shape)); ) shape = shape.slice(w[0].length);
+    shape = shape.replace(/^(?:npm|pnpm|yarn|bun)(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:exec|dlx|x)\s+|^(?:pnpx|bunx)\s+|^(?:pnpm|yarn)\s+(?=(?:vitest|jest|playwright)\s)|^npx(?:\s+-\S+)*\s+/, 'npx ');
+    if (res.some((re) => re.test(shape))) runs.push({ at: start + raw.length - rest.length, run: rest.replace(/\s+$/, '') });
   }
-  return null;
+  return runs;
+}
+/** The first segment of a command that runs a full test suite (fullSuiteRuns), or null. */
+export function fullSuiteCommand(command, patterns) {
+  return fullSuiteRuns(command, patterns)[0]?.run || null;
 }
 /**
  * P-079 (operator 2026-11-17: several threads ran full suites at once and the machine did not keep up): a full test run in
  * any project goes through the machine's queue, scripts/test-slot.mjs (one run at a time by default, below normal CPU
- * priority). The command is rewritten in place (updatedInput); the agent does nothing. null: nothing to rewrite (no full
- * run, or it already goes through the queue).
+ * priority). Every full run of the command is rewritten in place (updatedInput); the agent does nothing. null: nothing
+ * to rewrite (no full run, or it already goes through the queue).
  */
 export function slotShellRewrite(command, patterns) {
   const cmd = String(command || '');
   if (/test-slot\.mjs/.test(cmd)) return null;
-  const seg = fullSuiteCommand(cmd, patterns);
-  if (!seg) return null;
-  const at = cmd.indexOf(seg);
-  if (at < 0) return null;
+  const runs = fullSuiteRuns(cmd, patterns);
+  if (!runs.length) return null;
   const slot = toPosix(path.join(PLUGIN_ROOT, 'scripts', 'test-slot.mjs'));
-  return { command: `${cmd.slice(0, at)}node "${slot}" -- ${seg}${cmd.slice(at + seg.length)}`, run: seg };
+  // From the last run back: an insertion leaves the indexes of the runs before it as they are.
+  const out = runs.reduceRight((c, r) => `${c.slice(0, r.at)}node "${slot}" -- ${c.slice(r.at)}`, cmd);
+  return { command: out, run: runs.map((r) => r.run).join('; ') };
 }
 
 /** P-076: a rule of deny_commands without its own reason still names the way that passes (the agent tried other forms). */

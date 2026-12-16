@@ -122,11 +122,9 @@
     ],
     "subagent_deny_commands": [],
     "worker_full_test_commands": [
-      "^(?:npm|pnpm|yarn)\\s+(?:run\\s+)?test(?:\\s|$)",
-      "^node(?:\\s+--\\S+)*\\s+--test(?:\\s+--\\S+)*\\s*$",
-      "^npx\\s+vitest(?:\\s+run)?(?:\\s+-\\S+)*\\s*$",
-      "^npx\\s+jest(?:\\s+-\\S+)*\\s*$",
-      "^(?:python3?\\s+-m\\s+)?pytest(?:\\s+-\\S+)*\\s*$",
+      "^(?:npm|pnpm|yarn|bun)(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*?\\s+(?:run\\s+)?test(?:\\s|$)",
+      "^node(?:\\s+--\\S+)*\\s+--test(?:\\s+(?:--\\S+|\\S*\\*\\S*|(?:\\./)?[\\w@-]+(?:/[\\w@-]+)*/?))*\\s*$",
+      "^(?:npx\\s+(?:vitest(?:\\s+run)?|jest|playwright\\s+test)|(?:python3?\\s+-m\\s+)?pytest)(?:\\s+(?:--?c(?:onfig)?(?:=|\\s+)\\S+|-\\S+(?:\\s+(?!\\S*\\.(?:[cm]?[jt]sx?|py)(?:\\s|$))[^-\\s]\\S*)?|(?:\\./)?[\\w@-]+(?:/[\\w@-]+)*/?))*\\s*$",
       "^go\\s+test(?:\\s+\\S+)*\\s+\\./\\.\\.\\.(?:\\s|$)"
     ],
     "subagent_stop_exempt_agent_types": [
