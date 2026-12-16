@@ -26,6 +26,8 @@ import { createBoard, brainRepos } from './state.mjs';
 import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
+import { anyTopicRecord } from '../topic-files.mjs';
+import { isValidId } from '../keys.mjs';
 
 // The machine file of the board and its links are in link.mjs (light, the hook reads it); the commands import them from here.
 export { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig };
@@ -294,6 +296,14 @@ export function createBoardServer({ root = null, env = process.env, token, port 
       let text;
       try { text = fs.readFileSync(file, 'utf8'); } catch { plain(res, 404, 'the record is gone\n'); return; }
       json(req, res, { ref, text: text.length > TEXT_MAX ? text.slice(0, TEXT_MAX) : text, cut: text.length > TEXT_MAX });
+      return;
+    }
+    if (route === '/api/prompt') {
+      // The first prompt of a topic (topic.mjs topicPrompt, operator 2026-12-16), also of a closed one: asked when a detail shows it.
+      const b = board.brains().find((x) => x.name === url.searchParams.get('brain'));
+      const id = String(url.searchParams.get('topic') || '');
+      const found = b && isValidId(id) ? anyTopicRecord(b.dir, id) : null;
+      json(req, res, { prompt: found?.topic?.prompt || null, closed: !!found?.closed, found: !!found });
       return;
     }
     if (route === '/api/events') {

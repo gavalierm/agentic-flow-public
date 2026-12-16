@@ -16,11 +16,11 @@ import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
 import { setTimer, untilMet, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
 import { PLUGIN_ROOT, toPosix, localTime, escapeRe } from '../scripts/util.mjs';
-import { operatorLog, keptLine } from '../scripts/compact.mjs';
+import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
-import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK } from '../scripts/topic.mjs';
+import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK, topicPromptPatch } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, ITEMS_FORM } from '../scripts/topic-turn.mjs';
@@ -570,7 +570,8 @@ export async function run(input) {
   const progress = turnSource === 'operator' && ownPlain(input.prompt) ? { progress_at: startedAt } : {};
   // D-0039: the operator's own words (this prompt and the one before) let a dialog use the marks the operator used.
   // The log of the context keeps every one of them across a compaction (scripts/compact.mjs, keptMessages).
-  const operatorPrompts = (cur) => (turnSource === 'operator' && typeof input.prompt === 'string' ? { operator_prompts: [input.prompt.slice(0, 20000), ...(cur.operator_prompts || []).slice(0, 1)], ...operatorLog(cur, input.prompt, startedAt) } : {});
+  // The words that start a topic (topic.mjs topicPromptPatch): the first prompt while the thread holds no topic of its own.
+  const operatorPrompts = (cur) => (turnSource === 'operator' && typeof input.prompt === 'string' ? { operator_prompts: [input.prompt.slice(0, PROMPT_MAX), ...(cur.operator_prompts || []).slice(0, 1)], ...operatorLog(cur, input.prompt, startedAt), ...topicPromptPatch(cur, { own: !!progress.progress_at, free: !held.some((t) => !isMainTopic(t)), text: input.prompt.slice(0, PROMPT_MAX), at: startedAt }) } : {});
   // T3-WORKAROUND(t3-stale-session) t3code#38764: turns another Claude session of this T3 thread wrote since this session's last prompt.
   const split = state && process.env.T3CODE_THREAD_ID ? staleSessionCatchUp(input, state) : { patch: {}, block: '' };
   // The state was read before the mail was asked: the write sets this turn's keys in the current state (updateThreadState),

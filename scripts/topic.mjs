@@ -24,6 +24,7 @@ import { checkOverlap, topicScopeText } from './overlap.mjs';
 import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
 import { topicTitle } from './thread-title.mjs';
+import { sensitiveContent } from './secrets.mjs';
 
 export function topicDir(brainDir, id) {
   return dataPath(brainDir, 'topics', id);
@@ -226,6 +227,35 @@ export function resolveClass(ctx, cls, kind = null) {
  * a parallel subject does not fill the context of this thread (a thread claimed the new topic and worked on it in place).
  */
 export const NEW_TOPIC_ASK = /(?<![\p{L}])(?:zalo[žz]|vytvor|otvor|sprav|za[čc]ni)\p{L}*\s+(?:(?:mi|si|aj|teda|pros[íi]m)\s+)?(?:nov[úu]|samostatn[úu]|osobitn[úu])\s+t[ée]mu|(?<![\p{L}])(?:create|open|start)\s+a\s+new\s+topic/iu;
+/**
+ * The operator's words that started a topic (operator 2026-12-16: "stačil by mi, aby sa ukladal prvý prompt danej témy";
+ * the board shows them with the topic). Thread state `topic_prompt`, kept by the prompt hook: `first` = the first prompt
+ * with the operator's own words since the thread held no topic of its own (the main topic of a persona is none), `own_at`
+ * = the start of the last prompt with the operator's own words (a harness notice alone is none). Transcripts of 30 days,
+ * 183 creates: 88 in the turn of that first prompt, 51 while the thread held another topic, 44 turns later; there the
+ * first prompt often held the request ("Vydávanie flow zožerie celú kapacitu CPU") and the prompt of the create a consent
+ * ("Všetko sprav", "Áno"), so the topic keeps both.
+ */
+export function topicPromptPatch(cur, { own, free, text, at }) {
+  const prev = cur?.topic_prompt || {};
+  return { topic_prompt: { first: free ? prev.first || (own ? { text, at } : null) : null, own_at: own ? at : prev.own_at ?? null } };
+}
+
+/**
+ * The `prompt` of a new topic: { text, at } of the first prompt, and `create` { text, at } of the prompt of this turn when
+ * it is another one. Null in a turn a message, a bell or code started: no words of the operator made that topic. A prompt
+ * with a secret or a list of personal data is not written into the brain (`text: null`, `withheld`: why; secrets.mjs).
+ */
+export function topicPrompt(st) {
+  const tp = st?.topic_prompt;
+  if (st?.turn_source !== 'operator' || !tp?.own_at || tp.own_at !== st.turn_started_at) return null;
+  const now = { text: String((st.operator_prompts || [])[0] || ''), at: st.turn_started_at };
+  if (!now.text.trim()) return null;
+  const first = tp.first?.text ? tp.first : now;
+  const kept = (p) => { const why = sensitiveContent(Buffer.from(p.text)); return why ? { text: null, at: p.at, withheld: why } : { text: p.text, at: p.at }; };
+  return { ...kept(first), ...(first.text !== now.text ? { create: kept(now) } : {}) };
+}
+
 /** The operator's message of this turn asks for a new topic. */
 export function newTopicAsked(ctx) {
   if (!ctx.brainDir || !ctx.thread) return false;
@@ -292,6 +322,8 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   if (forNewThread) topic.thread_requested_by = requestedBy;
   // The creating thread may clean up its own topic (test, mistake) without operator approval (P-018).
   if (ctx.thread) topic.created_by = ctx.thread;
+  const prompt = ctx.thread ? topicPrompt(readThreadState(ctx.brainDir, ctx.thread)) : null;
+  if (prompt) topic.prompt = prompt;
   // Layout 2 (D-0044): who gave the topic decides the triage at done --topic; a brain without it records nothing.
   if (hasTriage(ctx.brainDir)) topic.assigned_by = assignedBy === ASSIGNED_OPERATOR ? ASSIGNED_OPERATOR : ASSIGNED_TECHNICAL;
   if (kind === 'code') {
@@ -332,6 +364,8 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
     ],
     message: `topic create ${id}${holder ? ` (claimed by ${ctx.thread})` : ''}`,
   });
+  // The first prompt went into this topic: the next topic of this thread starts from the prompts after it.
+  if (prompt) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, topic_prompt: { ...(cur.topic_prompt || {}), first: null } }));
   const out = { topic, write: res, claim: null, copy: null, thread: null, effortNote: null, overlap: overlap.lines };
   let model = null;
   if (newThread && !forThread) {

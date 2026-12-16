@@ -7,7 +7,7 @@
 // and the hooks read and write topics through it without an import cycle.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJson } from './util.mjs';
+import { readJson, git } from './util.mjs';
 import { sameMachine } from './config.mjs';
 import { dataPath, dataRel, layoutOf, workDirFor, topicHome, hasData, hasScratch } from './layout.mjs';
 
@@ -88,6 +88,28 @@ export function closedTopicDir(brainDir, id) {
   if (!oneTopicFile(brainDir)) return dataPath(brainDir, 'topicArchive', id);
   const inPlace = readTema(brainDir, id);
   return inPlace?.state === 'closed' || !hiddenTopicDir(brainDir, id) ? dataPath(brainDir, 'topics', id) : hiddenTopicDir(brainDir, id);
+}
+
+/** The record of a topic as it was before commit `sha` (the commit that removed it, such as its done): the object or null. */
+export function topicRecordBefore(brainDir, sha, id) {
+  const r = git(['show', `${sha}^:${topicFileRel(brainDir, id)}`], { cwd: brainDir });
+  if (!r.ok) return null;
+  try { return JSON.parse(r.stdout); } catch { return null; }
+}
+
+/**
+ * The record of a topic, open or closed, for a reader that shows what it was (the board): the open record, else the
+ * closed one layouts 1 and 2 keep, else the last one in git (layout 3: a closed topic ends, its record stays in the
+ * history before the commit that removed it; one `git log` of the path, only when a reader asks). { topic, closed } or null.
+ */
+export function anyTopicRecord(brainDir, id) {
+  const open = readTopicRecord(brainDir, id);
+  if (open) return { topic: open, closed: false };
+  const kept = readTopicRecord(brainDir, id, { closed: true });
+  if (kept) return { topic: kept, closed: true };
+  const sha = git(['log', '-1', '--diff-filter=D', '--format=%H', '--', topicFileRel(brainDir, id)], { cwd: brainDir }).stdout;
+  const gone = sha ? topicRecordBefore(brainDir, sha, id) : null;
+  return gone ? { topic: splitTema(gone).topic, closed: true } : null;
 }
 
 /**

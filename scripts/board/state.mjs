@@ -218,6 +218,8 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
       cls: str(t.class), kind: str(t.kind), mode: str(t.mode), project: str(t.project || t.repos?.main),
       state: str(t.turn?.state), alarmAt: iso(t.turn?.alarm_at), stuck: asList(t.turn?.stuck).map(str),
       created: iso(t.created), updated: iso(t.updated) || iso(t.created),
+      // The text comes when a detail shows it (server.mjs /api/prompt): a prompt has up to 20 000 chars.
+      prompt: !!(t.prompt && typeof t.prompt === 'object'),
       holder: t.holder?.thread ? { thread: str(t.holder.thread), machine: str(t.holder.machine), who: who(str(t.holder.machine)), mode: str(t.holder.mode), since: iso(t.holder.since) } : null,
       next: handoverNextStep(t.handover) || [], questions: handoverQuestions(t.handover) || [], tasks: handoverTasks(t.handover) || [],
       done: done.slice(-DONE_SHOWN).map((s) => oneLine(s, 260)), doneN: done.length,

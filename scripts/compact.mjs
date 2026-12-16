@@ -120,12 +120,14 @@ export function compactNudge({ tokens, window, large, state = {}, held = [], rat
 // state, and the first hook after a compaction puts into the context the ones the summary does not hold word for word.
 /** Chars of operator messages the thread state keeps for one context (the oldest fall off). */
 export const OPERATOR_LOG_CHARS = 40000;
+/** Chars of one operator message the thread state keeps (operator_log, operator_prompts, topic_prompt). */
+export const PROMPT_MAX = 20000;
 /** Chars of one line of kept messages: under the 10 000 chars the harness keeps of one hook output. */
 export const KEPT_CHARS = 8000;
 
 /** State patch: the operator's message joins `operator_log` ([{ at, text }]). */
 export function operatorLog(cur, text, at) {
-  const log = [...(Array.isArray(cur?.operator_log) ? cur.operator_log : []), { at, text: String(text).slice(0, 20000) }];
+  const log = [...(Array.isArray(cur?.operator_log) ? cur.operator_log : []), { at, text: String(text).slice(0, PROMPT_MAX) }];
   let size = log.reduce((n, m) => n + m.text.length, 0);
   while (log.length > 1 && size > OPERATOR_LOG_CHARS) size -= log.shift().text.length;
   return { operator_log: log };

@@ -36,19 +36,22 @@ async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan
 /** The reader of notes draws again once, after the texts it asked for came (one note a fetch, several at once). */
 let textTimer = 0;
 const textMain = () => { clearTimeout(textTimer); textTimer = setTimeout(renderMain, 30); };
-function loadText(ref) {
-  if (!BOARD.live || (S.text[ref] && S.text[ref] !== 'error')) return;
-  S.text[ref] = 'loading';
-  getJson(`api/text?ref=${encodeURIComponent(ref)}`).then((r) => { S.text[ref] = r; }, () => { S.text[ref] = 'error'; }).then(() => { renderSide(); if (S.view === 'notes') textMain(); });
-}
-/** A rule a reply cites (P-061): the address names its file and the board answers with the ref of that file. */
-function loadFile(key) {
-  const { file } = fileKey(key), k = `file:${file}`;
+/** One text the page asks for once: `S.text[k]` is 'loading', then the answer (or 'error'); `done(answer)` draws it. */
+function fetchText(k, url, done) {
   if (!BOARD.live || (S.text[k] && S.text[k] !== 'error')) return;
   S.text[k] = 'loading';
-  // The state may come after the text: the detail is drawn with it then (renderSide drops a choice it cannot draw).
-  getJson(`api/text?file=${encodeURIComponent(file)}`).then((r) => { S.text[k] = r; if (r && r.ref) S.text[r.ref] = r; }, () => { S.text[k] = 'error'; }).then(() => { if (M) renderSide(); });
+  getJson(url).then((r) => { S.text[k] = r; return r; }, () => { S.text[k] = 'error'; return null; }).then(done);
 }
+function loadText(ref) { fetchText(ref, `api/text?ref=${encodeURIComponent(ref)}`, () => { renderSide(); if (S.view === 'notes') textMain(); }); }
+/** A rule a reply cites (P-061): the address names its file and the board answers with the ref of that file. */
+function loadFile(key) {
+  const { file } = fileKey(key);
+  // The state may come after the text: the detail is drawn with it then (renderSide drops a choice it cannot draw).
+  fetchText(`file:${file}`, `api/text?file=${encodeURIComponent(file)}`, (r) => { if (r && r.ref) S.text[r.ref] = r; if (M) renderSide(); });
+}
+/** The first prompt of a topic (operator 2026-12-16), also of a closed one: `S.text['prompt:<brain>/<id>']`. */
+function promptKey(brain, id) { return `prompt:${brain}/${id}`; }
+function loadPrompt(brain, id) { fetchText(promptKey(brain, id), `api/prompt?brain=${encodeURIComponent(brain)}&topic=${encodeURIComponent(id)}`, () => renderSide()); }
 let es = null, hiddenTimer = 0;
 function connect() {
   if (!BOARD.live || es) return;
@@ -332,6 +335,7 @@ const ACTIONS = {
   scan: (d) => select('scan', d.key),
   rescan: () => { if (S.scan) S.scan.scanning = true; renderMain(); getJson('api/scan?run=1').catch(() => {}); },
   full: (d) => { S.full[d.ref] = true; loadText(d.ref); renderSide(); },
+  prompt: (d) => { S.full[promptKey(d.brain, d.topic)] = true; loadPrompt(d.brain, d.topic); renderSide(); },
   pick: () => togglePick(),
   // setDomain turns the same project off: the menu sets a project only when it is another one.
   pickd: (d) => { togglePick(false); const dom = d.domain || null; if (dom !== S.domain) setDomain(dom); },

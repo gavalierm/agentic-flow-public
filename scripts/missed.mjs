@@ -23,8 +23,8 @@ import path from 'node:path';
 import { git, readJson, writeJson, localTime } from './util.mjs';
 import { BRAIN_COMMIT_TAG, machineName } from './config.mjs';
 import { domainBrains, subdirs } from './stores.mjs';
-import { layoutOf, dataPath, dataRel } from './layout.mjs';
-import { listTopicRecords } from './topic-files.mjs';
+import { dataPath, dataRel } from './layout.mjs';
+import { listTopicRecords, topicRecordBefore } from './topic-files.mjs';
 import { localIdentity, sameIdentity } from './authors.mjs';
 import { isMainTopic } from './comms.mjs';
 import { QUESTION, WAITING, DONE } from './topic-state.mjs';
@@ -93,14 +93,6 @@ export function verifiedOf(commit) {
   const full = /^verified: (.+)$/m.exec(commit.body || '')?.[1];
   if (full) return full.trim();
   return /\(verified: (.*)\)\s*$/.exec(untag(commit.subject))?.[1]?.trim() || '';
-}
-
-/** The record of a topic as it was before its done commit (the record `done` removed): the object or null. */
-function recordBefore(brainDir, sha, id) {
-  const rel = `${dataRel(brainDir, 'topics', id)}/${layoutOf(brainDir).topicFile}`;
-  const r = git(['show', `${sha}^:${rel}`], { cwd: brainDir });
-  if (!r.ok) return null;
-  try { return JSON.parse(r.stdout); } catch { return null; }
 }
 
 /**
@@ -218,7 +210,7 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
     try { for (const r of listTopicRecords(b.dir)) live.set(r.id, r.topic); } catch { /* a brain without topics */ }
     const shown = [...topics.values()].filter((t) => t.others || all).filter((t) => !isMainTopic({ ...(live.get(t.id) || {}), id: t.id }));
     for (const t of shown) {
-      t.rec = live.get(t.id) || (t.done ? recordBefore(b.dir, t.done.sha, t.id) : null);
+      t.rec = live.get(t.id) || (t.done ? topicRecordBefore(b.dir, t.done.sha, t.id) : null);
       t.docs = documents(t, repos);
     }
     shown.sort((x, y) => y.t - x.t);

@@ -752,11 +752,26 @@ function textBlock(ref) {
   const r = md(t.text);
   return `<div class="md">${r.html}</div>${t.cut ? '<div class="dim">Text je skrátený.</div>' : ''}`;
 }
+/**
+ * The first prompt of a topic (topic.mjs topicPrompt, operator 2026-12-16) and the prompt of its create when it is another
+ * one (the first prompt asked, the create came turns later after a consent). A topic before 2026-12-16 has none.
+ */
+function promptBlock(brain, id) {
+  if (!BOARD.live) return '<div class="dim">Prompt je v živom boarde (snímka ho nenesie).</div>';
+  const p = S.text[promptKey(brain, id)];
+  if (!p || p === 'loading') return '<div class="dim">Čítam…</div>';
+  if (p === 'error') return '<div class="dim">Prompt sa nepodarilo prečítať.</div>';
+  if (!p.prompt) return `<div class="dim">${p.found ? 'Téma prvý prompt nemá: vznikla pred 16. 12. 2026, alebo ju založila pošta či budík, nie prompt operátora.' : 'Tému brain nepozná.'}</div>`;
+  const one = (x) => (x.text == null ? `<div class="dim">Prompt sa neuložil: ${esc(x.withheld || 'neznámy dôvod')}.</div>` : `<div class="md">${md(x.text).html}</div>`);
+  const head = (label, x) => `<div class="dim">${label}${esc(stamp(x.at))}</div>`;
+  return head('', p.prompt) + one(p.prompt) + (p.prompt.create ? `<div class="more">${head('Prompt pri založení témy · ', p.prompt.create)}${one(p.prompt.create)}</div>` : '');
+}
 const recLink = (r) => `<button ${act('rec', { ref: r.ref })}>${kindIcon(r.type)}${recTexts(r, 'id', 'tt', 26)}</button>`;
 /** From the text of a thing into the brain: the thing as the centre, what it is joined to around it. */
 const diveBtn = (key) => (S.view === 'now' && S.focus === key ? sideNav() : `<button class="d-dive" ${act('focus', { key })} title="Otvoriť v mozgu: čo s tým súvisí">v mozgu ↴</button>`);
 function detailTopic(t) {
   const th = t.thread;
+  if (t.prompt && !S.text[promptKey(t.brain, t.id)]) loadPrompt(t.brain, t.id); // once: an error is not asked again in a loop of drawings
   const know = M.know.filter((r) => r.brain === t.brain && r.topic === t.id).sort((a, b) => b.date - a.date);
   const notes = M.notes.filter((n) => n.brain === t.brain && n.topic === t.id).sort((a, b) => b.at - a.at);
   const repo = `p:${t.brain}/${t.project}`;
@@ -768,6 +783,7 @@ function detailTopic(t) {
     + dSec(threadBox(threadName(t), th ? `${threadLine(th)} · ${th.model || ''} · zmena pred ${ago(th.updated, M.now)}` : t.away ? (t.holder ? `v T3 stroja ${seat(t)}: otvor ho tam` : `voľná, naposledy na stroji ${seat(t)}`) : t.holder ? (S.threads === null ? 'čítam T3…' : t.holder.thread) : '', threadGo(th, 'Otvoriť vlákno →') || (holderGone(t) ? startGo(t, 'go') : '')))
     + dTexts('Zaseknuté', t.stuck, 'bad') + dTexts(`Otázky na ${esc(whom(t))}`, t.questions, t.away ? 'away' : 'hot') + dTexts(`Úlohy pre ${esc(whom(t))}`, t.tasks, t.away ? 'away' : 'hot') + dTexts('Ďalší krok', t.next)
     + dSec(kv(facts), { title: 'Stav' })
+    + (t.prompt ? dSec(promptBlock(t.brain, t.id), { title: 'Prvý prompt' }) : '')
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
     + dLinks('Stránky a artefakty', t.artifacts.map((a) => `<a href="${esc(/^https?:\/\//.test(a.url) ? a.url : '#')}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(a.name)}</span></a>`))
     + dTexts(`Hotové${t.doneN > t.done.length ? ` (posledných ${t.done.length} z ${t.doneN})` : ''}`, t.done)
@@ -788,6 +804,8 @@ function detailRec(r) {
     isNote && r.reason ? ['dôvod', esc(r.reason)] : null];
   return detailHead({ mark: kindIcon(r.type), tags: brainTag(r.domain) + tag(isNote ? 'zápisok' : KTYPE[r.type].one), dive: diveBtn(`r:${r.ref}`), title: escNb(r.type === 'decision' ? `${r.id} · ${r.title}` : isNote ? r.title : r.id), sub: escNb(r.type === 'decision' || isNote ? '' : r.title) })
     + dSec(kv(facts))
+    // The prompt that started the topic of the record, on a click: a closed topic is read from git (server.mjs /api/prompt).
+    + (r.topic ? dSec(S.full[promptKey(r.brain, r.topic)] ? promptBlock(r.brain, r.topic) : `<button class="btn" ${act('prompt', { brain: r.brain, topic: r.topic })}>Zobraziť prvý prompt témy</button>`, { title: 'Prvý prompt témy' }) : '')
     + dLinks(`Odkazuje na (${out.length})`, out.map(recLink)) + dLinks(`Odkazujú naň (${inn.length})`, inn.map(recLink))
     + dSec(!BOARD.live && isNote ? `<div>${esc(r.preview)}</div>` : textBlock(r.ref), { title: 'Text' });
 }

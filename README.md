@@ -25,7 +25,7 @@ Board ukáže, čo od teba agenti chcú, čo práve robia a čo vedia. Iba čít
 <td width="50%"><img src="docs/img/board-brain.webp" alt="Mozog domény"><br><b>Mozog.</b> Brain domény: pamäť, rozhodnutia, skilly a zápisky ako guľe, vedľa nich témy podľa toho, na koho čakajú.</td>
 </tr>
 <tr>
-<td><img src="docs/img/board-topic.webp" alt="Téma v mozgu"><br><b>Téma.</b> Otázky na teba, ďalší krok, vlákno a záznam témy. Zaseknutý agent je červený.</td>
+<td><img src="docs/img/board-topic.webp" alt="Téma v mozgu"><br><b>Téma.</b> Otázky na teba, ďalší krok, vlákno, prvý prompt a záznam témy. Zaseknutý agent je červený.</td>
 <td><img src="docs/img/board-map.webp" alt="Mapa záznamov"><br><b>Mapa.</b> Všetky brainy, projekty, témy a poznanie a väzby medzi nimi.</td>
 </tr>
 </table>
