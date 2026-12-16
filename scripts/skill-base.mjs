@@ -15,13 +15,21 @@ const record = (brainDir, thread, name) => readThreadState(brainDir, thread).ski
 /**
  * Commits of the skill folder `dir` the thread does not build on, newest first: [{ hash, at, subject }]. `base` is the
  * commit of --base; without it the thread's record decides, and a thread with no record counts the commits since `since`
- * (the time it took its topic: an older state it could only read). Throws when `base` is no commit of the brain.
+ * (the time it took its topic: an older state it could only read). Throws when `base` is no commit of the brain. A record
+ * whose commit the brain no longer has counts as no record (report-e282898f: the merge of two brains on 2026-12-08 gave
+ * the brain a new history, and the records of its threads named commits of the old one); the check of the commit runs
+ * only after a failed log, so a save with a valid record pays nothing for it.
  */
 export function unseenSkillCommits(brainDir, thread, name, dir, { base = null, since = null } = {}) {
-  const rec = record(brainDir, thread, name);
-  const from = base || rec?.seen || null;
-  if (!from && !since) return [];
-  const r = git(['log', '--format=%H%x09%cI%x09%s', ...(from ? [`${from}..HEAD`] : [`--since=${since}`]), '--', dir], { cwd: brainDir, env: {} });
+  let rec = record(brainDir, thread, name);
+  const log = (from) => git(['log', '--format=%H%x09%cI%x09%s', ...(from ? [`${from}..HEAD`] : [`--since=${since}`]), '--', dir], { cwd: brainDir, env: {} });
+  let r = base || rec?.seen ? log(base || rec.seen) : null;
+  if (r && !r.ok && !base && !git(['cat-file', '-e', `${rec.seen}^{commit}`], { cwd: brainDir, env: {} }).ok) {
+    rec = null;
+    r = null;
+  }
+  if (!r && !since) return [];
+  r ||= log(null);
   if (!r.ok) throw new Error(base ? `--base ${base}: not a commit of the brain` : `git log of ${dir}: ${r.stderr.split('\n')[0]}`);
   const own = new Set(rec?.own || []);
   return r.stdout.split('\n').filter(Boolean).map((l) => { const [hash, at, ...s] = l.split('\t'); return { hash, at, subject: s.join('\t') }; }).filter((c) => !own.has(c.hash));

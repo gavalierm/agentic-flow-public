@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
+import { updateThreadState } from '../scripts/config.mjs';
 
 test('skill --replace over a commit of another thread is refused until --base names it; own saves and --sed pass', () => {
   const fx = setup({ thread: 'sb1', remote: false });
@@ -35,6 +36,10 @@ test('skill --replace over a commit of another thread is refused until --base na
     r = save(['--content', body('zlúčené'), '--replace', '--base', base]);
     assert.equal(r.status, 0, r.out);
     assert.equal(save(['--content', body('šesť'), '--replace']).status, 0, 'the merged save is the new base');
+    // report-e282898f: a record that names a commit the brain lost (a merge of brains gave it a new history) is no record
+    updateThreadState(fx.brain, 'sb1', (st) => ({ ...st, skill_base: { 'sb-demo': { seen: 'f'.repeat(40), own: [] } } }));
+    r = save(['--content', body('sedem'), '--replace']);
+    assert.equal(r.status, 0, r.out);
   } finally { fx.cleanup?.(); }
 });
 
