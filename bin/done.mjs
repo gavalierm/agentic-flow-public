@@ -207,12 +207,22 @@ function putBack(dir, branch, files) {
   }
 }
 
-/** origin/<branch> and the local branch each have commits the other lacks; false when origin is unreachable. */
-function divergedFromOrigin(dir, branch) {
-  if (!git(['fetch', '--quiet', 'origin', branch], { cwd: dir }).ok) return false;
+/**
+ * origin/<branch> into the local branch before the topic merges (report-67ff7842: a save writes the records of the repo to
+ * origin through the own clone; a commit in the checkout made the local branch diverge, done merged into it alone and
+ * pushed nothing, and the thread reconciled by hand with git pull --no-rebase and push). A fast-forward, else a merge as
+ * git pull makes. Returns { reachable } or { error } (the merge aborted, nothing changed).
+ */
+function takeOrigin(dir, branch, label) {
+  const fetch = git(['fetch', '--quiet', 'origin', branch], { cwd: dir });
+  if (!fetch.ok) return { reachable: false, note: fetch.stderr.split('\n')[0] };
   const remote = git(['rev-parse', 'FETCH_HEAD'], { cwd: dir }).stdout;
-  const ancestor = (a, b) => git(['merge-base', '--is-ancestor', a, b], { cwd: dir }).ok;
-  return !!remote && !ancestor(remote, 'HEAD') && !ancestor('HEAD', remote);
+  if (git(['merge-base', '--is-ancestor', remote, 'HEAD'], { cwd: dir }).ok) return { reachable: true };
+  const m = mergeWithIndex(dir, ['--quiet', '--no-edit', '-m', `Merge origin/${branch} into ${branch} (${label})`, remote]);
+  if (m.ok) return { reachable: true };
+  const files = git(['diff', '--name-only', '--diff-filter=U'], { cwd: dir }).stdout.split('\n').filter(Boolean);
+  git(['merge', '--abort'], { cwd: dir });
+  return { error: files.length ? `conflicts in ${files.slice(0, 5).join(', ')}` : m.stderr.split('\n')[0] };
 }
 
 /**
@@ -229,7 +239,7 @@ function dropWorktree(repo, copy) {
   return left ? ` except ${left} file(s) a program holds (${rm.stderr.split('\n')[0]}): remove the folder when it lets go` : '';
 }
 
-function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `done --topic ${id}`, push = false } = {}) {
+function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `done --topic ${id}`, close = false } = {}) {
   // A copy that claim made (topic created without one, e.g. a report intake) has no recorded path: the path claim used.
   const copy = topic.copy ? path.resolve(ctx.projectDir, topic.copy) : codeCopyPath(ctx, id);
   const branch = `topic/${id}`;
@@ -249,10 +259,11 @@ function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `do
   const dirtyCopy = git(['status', '--porcelain', '--untracked-files=no'], { cwd: copy }).stdout;
   if (dirtyCopy) fail(`code copy ${copy} has uncommitted changes; commit or discard them in the copy first`);
   const mainBranch = git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ctx.projectDir }).stdout || 'main';
-  // done --topic pushes the main branch after the merge (2026-11-14: 4 topics left it ahead of origin); a diverged origin
-  // is found before anything changes, so the merge and the push wait for the operator's decision.
+  // done and done --topic push the main branch after the merge (2026-11-14: 4 topics left it ahead of origin;
+  // report-67ff7842: a unit merged into the local branch only, while save wrote to origin), as done of layout 3 does.
   const hasOrigin = git(['remote', 'get-url', 'origin'], { cwd: ctx.projectDir }).ok;
-  if (push && hasOrigin && divergedFromOrigin(ctx.projectDir, mainBranch)) fail(`origin/${mainBranch} diverged from local ${mainBranch} in ${ctx.projectDir}: nothing merged, ${mainBranch} not pushed, topic ${id} stays open; reconcile ${mainBranch} with origin/${mainBranch}, then rerun done --topic`);
+  const stays = close ? `topic ${id} stays open; ` : '';
+  const again = close ? 'done --topic' : 'done';
   // A legacy clone copy: its branch is fetched first, so the comparison sees what the merge brings.
   const isWorktree = fs.statSync(path.join(copy, '.git')).isFile();
   // The commit, not the name: a later fetch moves FETCH_HEAD.
@@ -264,9 +275,10 @@ function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `do
   if (dirtyProject) stop(`project checkout has uncommitted changes; commit or stash them before merging ${branch}: ${git(['diff', '--name-only', 'HEAD'], { cwd: ctx.projectDir }).stdout.split('\n').slice(0, 5).join(', ')}`);
   let pulled = false;
   if (hasOrigin) {
-    const pull = git(['pull', '--ff-only', '--quiet', 'origin', mainBranch], { cwd: ctx.projectDir });
-    pulled = pull.ok;
-    if (!pull.ok) out(`note: project pull from origin failed (${pull.stderr.split('\n')[0]}); merging into local ${mainBranch}${push ? `, ${mainBranch} not pushed` : ''}`);
+    const o = takeOrigin(ctx.projectDir, mainBranch, label);
+    if (o.error) stop(`origin/${mainBranch} does not merge into local ${mainBranch} in ${ctx.projectDir} (${o.error}): nothing merged, ${mainBranch} not pushed; ${stays}reconcile ${mainBranch} with origin/${mainBranch}, push it, then rerun ${again}`);
+    pulled = o.reachable;
+    if (!pulled) out(`warning: origin unreachable (${o.note}): ${branch} merges into local ${mainBranch}, ${mainBranch} NOT pushed; push it when origin answers (git -C ${ctx.projectDir} pull --no-rebase origin ${mainBranch} && git -C ${ctx.projectDir} push origin ${mainBranch})`);
   }
   // A worktree (v3) shares the repo: it merges the local main branch directly; a legacy clone fetches it from its origin.
   const worktree = fs.statSync(path.join(copy, '.git')).isFile();
@@ -298,10 +310,10 @@ function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `do
     stop(`merge of ${branch} into ${mainBranch} failed: ${mergeMain.stderr}`);
   }
   let pushNote = '';
-  if (push && pulled) {
+  if (pulled) {
     // Without --force: git refuses anything but a fast-forward of origin.
     const pushed = git(['push', '--quiet', 'origin', mainBranch], { cwd: ctx.projectDir });
-    if (!pushed.ok) fail(`push of ${mainBranch} to origin failed (${pushed.stderr.split('\n')[0]}): ${branch} is merged into local ${mainBranch}, not pushed; topic ${id} stays open; reconcile with origin/${mainBranch}, push, then rerun done --topic`);
+    if (!pushed.ok) fail(`push of ${mainBranch} to origin failed (${pushed.stderr.split('\n')[0]}): ${branch} is merged into local ${mainBranch}, not pushed; ${stays}reconcile with origin/${mainBranch}, push, then rerun ${again}`);
     pushNote = `; pushed ${mainBranch} to origin`;
   }
   let held = '';
@@ -449,7 +461,7 @@ function doneTopic(ctx, id) {
   if (args.triage !== undefined) fail('--triage: a brain of data 2.1 only (spec 5); this brain is older, migrate it first');
   const holder = readHolder(ctx.brainDir, id);
   let merge = { merged: false, note: 'discussion topic, no code' };
-  if (hasCodeCopy(topic)) merge = mergeCode(ctx, id, topic, { push: true });
+  if (hasCodeCopy(topic)) merge = mergeCode(ctx, id, topic, { close: true });
   const closed = { ...topic, state: 'closed', closed: nowIso(), closed_by: ctx.thread, verified: String(args.verified), knowledge, merged: merge.merged };
   const L = layoutOf(ctx.brainDir);
   // Layout 1: the topic folder moves to the archive. Layout 2: the topic stays in temy/<id>/ with state closed and a free
