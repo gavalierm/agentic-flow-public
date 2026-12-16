@@ -29,7 +29,7 @@
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { runClient, commsSettings, supervisorOf, parseAddress, addressArgs } from '../scripts/comms.mjs';
-import { overview, overviewLines, findingLine, findingKey, newFindings, readOverviewState, writeOverviewState, machineWork, workLines, sinceTime } from '../scripts/overview.mjs';
+import { overview, overviewLines, findingLine, overviewKeys, newFindings, readOverviewState, writeOverviewState, machineWork, workLines, sinceTime } from '../scripts/overview.mjs';
 import { preRelease, preReleaseLines } from '../scripts/pre-release.mjs';
 import { missed, missedLines, moveMarks } from '../scripts/missed.mjs';
 
@@ -77,8 +77,9 @@ try {
     delete process.env.T3CODE_THREAD_ID;
     const ctx = loadContext({ project: args.project, requireBrain: false });
     const res = overview({ root, ctx, now });
-    const fresh = newFindings(res.findings, readOverviewState());
-    const keys = res.findings.map(findingKey);
+    const state = readOverviewState();
+    const fresh = newFindings(res.findings, state);
+    const keys = overviewKeys(state, res);
     if (!fresh.length) {
       writeOverviewState({ keys, at: new Date(now).toISOString() });
       out(`overview: ${res.findings.length ? `${res.findings.length} finding(s), none new` : 'nothing waits'}; the supervisor is not woken`);

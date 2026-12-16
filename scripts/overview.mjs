@@ -80,11 +80,17 @@ export function stuckItems(stuck) {
   return Array.isArray(stuck) ? stuck.map((s) => String(s).trim()).filter(Boolean) : [];
 }
 
-/** Time (ISO) of the last commit of the topic state (its record and handover) in the brain, or null. */
+/**
+ * Time (ISO) of the last commit of the topic state (its record and handover) in the brain, or null. A migration of the
+ * data moves every topic and is no work on one (2026-12-16: 8 topics idle since 12. 11. counted from the migration of
+ * 16. 11.); its subject is COMMIT_SUBJECT of scripts/migrate.mjs and scripts/migrate-3.mjs, not imported: the session
+ * start loads this module.
+ */
+const MIGRATION_SUBJECT = '] migrate data ';
 export function lastStatePush(brainDir, id) {
   const L = layoutOf(brainDir);
   const files = [...new Set([L.topicFile, L.holderFile, L.handover])].map((f) => relPosix(brainDir, dataPath(brainDir, 'topics', id, f)));
-  const r = git(['log', '-1', '--format=%cI', '--', ...files], { cwd: brainDir });
+  const r = git(['log', '-1', '--format=%cI', '--fixed-strings', '--invert-grep', `--grep=${MIGRATION_SUBJECT}`, '--', ...files], { cwd: brainDir });
   return r.ok && r.stdout.trim() ? r.stdout.trim() : null;
 }
 
@@ -127,10 +133,11 @@ export function overview({ root = null, ctx = null, brains = null, now = Date.no
   const list = brains || (base ? domainBrains(base) : []);
   const hours = idleHours(policy || ctx?.policy, env);
   const findings = [];
+  const scanned = [];
   let topics = 0;
   for (const b of list) {
     let recs = [];
-    try { recs = listTopicRecords(b.dir); } catch { recs = []; }
+    try { recs = listTopicRecords(b.dir); scanned.push(b.dir); } catch { recs = []; }
     for (const rec of recs) {
       if (isMainTopic({ ...rec.topic, id: rec.id })) continue;
       topics++;
@@ -143,7 +150,7 @@ export function overview({ root = null, ctx = null, brains = null, now = Date.no
     // duty of the threads of that brain on the machine that holds them; a finding mailed to the supervisor, who does not
     // see that disk, only made mail, reports and waits). The start of a session of that brain names them (scripts/boot.mjs).
   }
-  return { root: base, brains: list.length, topics, findings };
+  return { root: base, brains: list.length, scanned, topics, findings };
 }
 
 const where = (f) => `${f.domain ? `${f.domain}/` : ''}${f.brain}/${f.id}`;
@@ -274,3 +281,14 @@ export function writeOverviewState(state, env = process.env) {
 
 /** Findings not mailed yet: those whose key the state does not hold. */
 export const newFindings = (findings, state) => findings.filter((f) => !(state?.keys || []).includes(findingKey(f)));
+/**
+ * The keys the state keeps after a run: the findings of the brains this run read, and the earlier keys of the brains it
+ * did not read. The state is one per machine and the wake job of each project reads the brains under its own root (no
+ * saved projects root) or fails to read one: such a run wrote an empty state and the next run of another project mailed
+ * its 8 known findings again as new (doma-pc 2026-12-16, 10:00 and 11:30).
+ */
+export function overviewKeys(state, res) {
+  const read = new Set(res.scanned || []);
+  const kept = (state?.keys || []).filter((k) => !read.has(k.split('|')[1]));
+  return [...new Set([...kept, ...res.findings.map(findingKey)])];
+}
