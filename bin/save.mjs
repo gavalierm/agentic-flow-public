@@ -1054,7 +1054,9 @@ function requireSkillApproval(ctx, name, before, next, scripts = []) {
   const diff = before === null ? null : meaningDiff(before, next);
   if ((diff && !diff.length && !scripts.length) || fix) return fixNote(fix);
   const why = diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; ');
-  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. Give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
+  // report-b75ba47e: the refusal named only --approved, so threads asked the operator for the approval of a bug fix.
+  const fixWay = before === null ? '' : `A fix needs no approval: an edit that fixes a bug (the skill did something it should not) saves again with --fix bug --reason "<what the skill did that it should not>"; one that adapts the skill to a supplier change the operator confirmed, with --fix supplier --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words>" (${FIX_RULE}). `;
+  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. ${fixWay}Approval: give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
   return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
 }
 

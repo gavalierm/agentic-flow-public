@@ -48,12 +48,13 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     let r = save(fresh);
     assert.notEqual(r.status, 0, r.out);
     assert.match(r.out, /approval of Jana[\s\S]*new skill/);
+    assert.doesNotMatch(r.out, /--fix/, 'a new skill is no fix');
     assert.ok(!fs.readdirSync(fx.brain, { recursive: true }).map(String).some((f) => f.includes('sa-demo')), 'nothing saved');
     r = save([...fresh, '--approved', 'áno, ulož']);
     assert.equal(r.status, 0, r.out);
     r = save(['--sed', 's/zabudne krok/stratia dáta/']);
     assert.notEqual(r.status, 0, r.out);
-    assert.match(r.out, /changes its meaning/);
+    assert.match(r.out, /changes its meaning[\s\S]*--fix bug --reason/, 'report-b75ba47e: the refusal names the fix way');
     assert.equal(save(['--sed', 's/Urob krok jeden/Sprav krok jeden/']).status, 0, 'rewording keeps the meaning');
     // A script is what the skill does (operator 2026-12-07): a new one, a changed one and a removed one need the yes too.
     const script = path.join(fx.root ?? fx.brain, 'print-step.mjs');
