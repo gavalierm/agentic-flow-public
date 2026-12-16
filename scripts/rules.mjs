@@ -68,12 +68,13 @@ export function assembleRules({ brainDir = null, policy, coreDir = path.join(PLU
   const chars = text.length;
   const limits = policy?.limits || {};
   const overLimit = [];
-  if (lines > (limits.rules_lines ?? 200)) overLimit.push(`rules ${lines} lines > ${limits.rules_lines ?? 200}`);
+  // The limits live in policy/policy.json only (DRY); every caller passes a policy composed over it (loadPolicy).
+  if (lines > limits.rules_lines) overLimit.push(`rules ${lines} lines > ${limits.rules_lines}`);
   // Two budgets (report-9f221972): the workflow rules filled the one shared limit, so a project with one rule of 726 chars
   // was told to condense its rules and could save none. A project can shorten only what it added.
   const projectChars = chars - coreChars;
-  const projectLimit = limits.project_rules_chars ?? 3000;
-  if (coreChars > (limits.rules_chars ?? 10000)) overLimit.push(`workflow rules ${coreChars} chars > ${limits.rules_chars ?? 10000}`);
+  const projectLimit = limits.project_rules_chars;
+  if (coreChars > limits.rules_chars) overLimit.push(`workflow rules ${coreChars} chars > ${limits.rules_chars}`);
   if (projectChars > projectLimit) overLimit.push(`project rules ${projectChars} chars > ${projectLimit}`);
   return { text, shown, lines, chars, coreChars, projectChars, projectLimit, overLimit };
 }
