@@ -2,7 +2,7 @@
 // find.mjs <query> | --relates-to <path> | --similar <key>   [--json]
 // A text query also lists the scripts of the skills that hold its words in the file name or the first comment line.
 // Searches every knowledge store of the machine (D-0028); a match outside the session brain names its store.
-// No match in key, name, title, aliases or description: the record bodies, printed as paths only (D-0029).
+// No match in key, name, title, aliases or description: the record bodies (D-0029), each path with its lines that hold the most query words.
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { findAll, findWordsAll, findBodyAll, findClosestAll, findRelatesToAll, findSimilarAll, formatMatches, withAuthors } from '../scripts/find.mjs';

@@ -109,15 +109,33 @@ export function findWordsAll(ctx, query) {
 
 /**
  * Records whose body holds every query token, marked in: 'body' (D-0029): the CLI's last fallback after no match in key,
- * name, title, aliases or description. A topic or a free word lives in the body, so find reaches it there; only paths print.
+ * name, title, aliases or description. A topic or a free word lives in the body, so find reaches it there; the first records print their best lines (bodyLines).
  */
 export function findBodyAll(ctx, query) {
   const want = tokens(query);
   if (!want.length) return [];
-  return select(machineRecords(ctx), (r) => {
+  return machineRecords(ctx).filter((r) => {
     const have = new Set(tokens(`${r.body || ''} ${r.docsText || ''}`));
     return want.every((t) => have.has(t));
-  }).map((m) => ({ ...m, in: 'body' }));
+  }).map((r, i) => ({ ...line(r), in: 'body', ...(i < BODY_LINES_RECORDS ? { lines: bodyLines(`${r.body || ''}\n${r.docsText || ''}`, want) } : {}) }));
+}
+
+/**
+ * The lines of a body match that hold the most query words, in their order, at most BODY_LINES of BODY_LINE_CHARS
+ * (2026-12-17: find gave a thread only the path of skill ga4, the thread read 40 of its 45 lines, and line 43 held the
+ * workaround the operator had to remind it of: a Google UI refuses the e-mail of a service account).
+ */
+const BODY_LINES = 3;
+/** Records whose lines print: the output stays short when a common word is in many bodies. */
+const BODY_LINES_RECORDS = 10;
+const BODY_LINE_CHARS = 240;
+export function bodyLines(text, want) {
+  const scored = String(text).split('\n').map((line, i) => {
+    const have = tokens(line);
+    return { i, line: line.trim(), score: want.filter((t) => have.some((h) => sameWord(h, t))).length };
+  }).filter((x) => x.score >= Math.min(2, want.length) && x.line);
+  const top = new Set(scored.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, BODY_LINES).map((x) => x.i));
+  return scored.filter((x) => top.has(x.i)).sort((a, b) => a.i - b.i).map((x) => (x.line.length > BODY_LINE_CHARS ? `${x.line.slice(0, BODY_LINE_CHARS)}…` : x.line));
 }
 
 export function findRelatesToAll(ctx, target, { validOnly = false } = {}) {
@@ -175,5 +193,5 @@ export function withAuthors(matches, authors) {
 }
 
 export function formatMatches(matches) {
-  return matches.map((m) => `${m.path}${m.in === 'body' ? '' : `: ${m.description}`}${m.in === 'cited' ? ' [named in the body]' : ''}${m.words ? ` [${m.words} words]` : ''}${byTag(m.by)}${m.store ? ` [store ${m.store}]` : ''}`).join('\n');
+  return matches.map((m) => `${m.path}${m.in === 'body' ? '' : `: ${m.description}`}${m.in === 'cited' ? ' [named in the body]' : ''}${m.words ? ` [${m.words} words]` : ''}${byTag(m.by)}${m.store ? ` [store ${m.store}]` : ''}${(m.lines || []).map((l) => `\n  > ${l}`).join('')}`).join('\n');
 }
