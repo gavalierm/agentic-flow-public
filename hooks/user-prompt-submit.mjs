@@ -2,7 +2,7 @@
 // UserPromptSubmit: status line (P-023 e, 1 line, only when it changed or in a bell turn) + at most one signal line
 // (P-023 c): wake flag (P-047; the waiting mail as mechanical `<id> <category>` lines when new mail waits), no-reply/undelivered line for the sender (P-042, P-046),
 // keepalive resume (P-043), the mail line once per change of the count (P-044, no bodies), error/save hint
-// (P-003, P-013), queued Stop signals, topic drift judge started detached for an operator task (P-012), thread title after a topic change (P-036). Bells are recognised only as the exact whole prompt. Opens the turn record (P-043).
+// (P-003, P-013), the brain-first line in a turn with the operator's own text (P-019), queued Stop signals, topic drift judge started detached for an operator task (P-012), thread title after a topic change (P-036). Bells are recognised only as the exact whole prompt. Opens the turn record (P-043).
 // Flow v2: the lock of each held topic is checked after the pull (spec 4.2.4); a continuation bell is counted in .tema.json
 // with the cap topics.continue_max and the stuck mark (spec 10.2, plan B4, scripts/topic-turn.mjs).
 import path from 'node:path';
@@ -27,7 +27,7 @@ import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, op
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
 
-export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 lines', principles: ['P-012', 'P-023', 'P-036', 'P-038', 'P-043', 'P-044', 'P-047', 'P-003', 'P-013', 'P-008'] };
+export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 lines', principles: ['P-012', 'P-019', 'P-023', 'P-036', 'P-038', 'P-043', 'P-044', 'P-047', 'P-003', 'P-013', 'P-008'] };
 
 // report-06d22fbc: "propose a change, do not make it" with no exception made an agent ask "shall I send the report to that
 // thread too?" after the operator had already told it to report: a step the operator approved, or the change the question
@@ -181,6 +181,14 @@ const wordList = (policy, k) => (Array.isArray(policy?.prompt?.[k]) ? policy.pro
 export const DIRECTION_LINE = 'a correction or praise of the operator is a direction, not a template (P-063): say in one sentence what they want and why (the quality, not the form of their example), apply that intent also where they named nothing, and do not make their example a fixed form or a mechanical condition; when the direction allows more than one form (content, layout, text), make 2-3 variants in it, recommended first, and let the operator choose before you change a skill or more items';
 
 /** P-063 (report-e640905d): an operator instruction turn: a word with two readings gets the reading said before the first change. */
+/**
+ * P-019 (operator 2026-12-17: „informácie by mal hľadať v prvom rade v braine a až potom v jeho tréningových dátach… naše
+ * dáta sú prednejšie“; „malo by byť v takej oblasti dokumentu, aby ho agent neodignoroval“): the rule leads the rules, and
+ * every turn with the operator's own text carries it at the end of the context, where the agent decides. The thread of
+ * tymy.sk planned the access to Search Console from training and read lines 1-40 of the skill with the workaround on line 43.
+ */
+export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, tool or person: search the brain first (find with its name, read the matching record whole), training after; the brain wins (P-019)';
+
 export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
 
 /**
@@ -528,6 +536,7 @@ export async function run(input) {
   const turnIntent = turnSource === 'operator' && kind === 'misread' ? 'misread' : turnSource === 'operator' && kind === null && isQuestionPrompt(input.prompt, ctx.policy) ? 'question' : null;
   if (turnIntent === 'misread') extras.push('starting a worker or subagent before the new reading is restated or chosen in a dialog is refused once in this turn (P-063)');
   if (turnIntent === 'question') extras.push(QUESTION_TURN_LINE);
+  if (turnSource === 'operator' && ownPlain(input.prompt)) extras.push(BRAIN_FIRST_LINE);
   // report-e640905d: "settle the layer" meant folding into the last chosen layer; the agent kept the effect open longer and added a pin.
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
   const workTopics = held;
