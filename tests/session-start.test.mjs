@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setup, initProject, cleanEnv } from './helpers.mjs';
 import { setup3 } from './layout-2-helpers.mjs';
-import { BOOT_MARKERS, RULES_PART_CHARS, rulesParts, changedRules, rulesSections, stampBootPull, waitBootPull } from '../scripts/boot.mjs';
+import { BOOT_MARKERS, RULES_PART_CHARS, BOOT_HOOK_PARTS, rulesParts, changedRules, rulesSections, stampBootPull, waitBootPull } from '../scripts/boot.mjs';
+import { dataPath } from '../scripts/layout.mjs';
 import { readThreadState, writeThreadState } from '../scripts/config.mjs';
 
 const ITEMS = BOOT_MARKERS.slice(1);
@@ -38,6 +39,43 @@ test('startup: items 3-7 in order under 9 500 chars; item 1 from the rules hook 
     assert.doesNotMatch(all, /Výnimk/);
     const st = readThreadState(fx.brain, 'a1');
     assert.ok(st.rules_hash && st.rules_sections && st.rules_hook, 'the main hook records the hash and the sections');
+  } finally { fx.cleanup(); }
+});
+
+// 2026-12-17: a start over one hook output reached the agent as a 2 KB preview (404 starts of 3 days, the file opened after
+// 35), so a thread asked the operator a fact of its own handover. The start comes in blocks; a resume does not repeat the
+// indexes; after a compaction the next step stays and Hotové keeps its newest lines.
+test('a start over one hook output comes whole in blocks; a resume leaves out the indexes; the handover keeps its next step', () => {
+  const fx = setup();
+  try {
+    const dir = dataPath(fx.brain, 'memory');
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 90; i += 1) fs.writeFileSync(path.join(dir, `fact-m${i}.md`), `---\nkey: fact-m${i}\ntype: fact\nname: m${i}\norigin: operator\naliases: []\nrelates_to: []\ncreated: 2026-12-17\n---\nFakt m${i} ${'o službe a účte obchodu '.repeat(8)}\n`);
+    fx.git(fx.brain, 'add', '-A');
+    fx.git(fx.brain, 'commit', '-qm', 'memory', '--no-verify');
+    assert.equal(fx.run('topic.mjs', ['create', 'work', '--subject', 'Work', '--class', 'ops']).status, 0);
+    const done = Array.from({ length: 300 }, (_, i) => `krok-${i} ${'hotová vec '.repeat(4)}`).join('; ');
+    assert.equal(fx.run('save.mjs', ['handover', 'work', '--task', 'Do the thing', '--done', done, '--next', 'step next', '--files', 'src/app.js', '--questions', '']).status, 0);
+    const start = (source) => {
+      const main = fx.hook('session-start.mjs', { source });
+      assert.equal(main.status, 0, main.stderr);
+      const rest = Array.from({ length: BOOT_HOOK_PARTS }, (_, i) => fx.hook('session-start-part.mjs', { source }, { args: [String(i + 1)] })).map((x) => { assert.equal(x.status, 0, x.stderr); return x.context; }).filter(Boolean);
+      for (const c of [main.context, ...rest]) assert.ok(c.length <= 9500, c.length);
+      return { main: main.context, all: [main.context, ...rest].join('\n') };
+    };
+    let b = start('startup');
+    assert.match(b.main, /^boot: this start comes in \d blocks/);
+    for (let i = 0; i < 90; i += 1) assert.match(b.all, new RegExp(`fact-m${i}\\b`), `memory line ${i} reached the agent`);
+    assert.doesNotMatch(b.all, /limit: boot context/);
+    b = start('resume');
+    assert.match(b.main, /## Index pamäte\n\(v kontexte zo štartu tejto session/);
+    assert.doesNotMatch(b.all, /fact-m1\b/, 'a resume does not repeat the indexes');
+    b = start('compact');
+    assert.match(b.all, /### Ďalší krok\n- step next/);
+    assert.match(b.all, /krok-299 /);
+    assert.doesNotMatch(b.all, /krok-0 /);
+    assert.match(b.all, /\+\d+ starších riadkov Hotové v \S+handover\.md/);
+    assert.match(b.all, /fact-m89\b/, 'a compaction gives the indexes again');
   } finally { fx.cleanup(); }
 });
 

@@ -7,7 +7,7 @@ import { WORKFLOW_CONFIG, SCRATCH_DIR, readThreadState, updateThreadState } from
 import { assembleRules } from './rules.mjs';
 import { buildIndexes, shownIndexes, indexLimit, topicLine } from './index.mjs';
 import { recordAuthors, foreignAuthor } from './authors.mjs';
-import { heldTopics, mailboxTopics, finishedHeld } from './topic.mjs';
+import { heldTopics, mailboxTopics, finishedHeld, topicRel } from './topic.mjs';
 import { handoverAgeLine } from './compact.mjs';
 import { noMailConfigLine, maintainerMailLine, mailCount, formatMail, mailNoticeLine, registerTopic, commsConfigured, closeArchivedTopics, isMainTopic, noticesCount, discussionMail } from './comms.mjs';
 import { syncBrainSkills } from './skills-sync.mjs';
@@ -98,15 +98,101 @@ function ruleSections(text) {
   return String(text || '').trim().split(/\n(?=#{1,3} )/).map((s) => s.replace(/\s+$/, '')).filter(Boolean);
 }
 
-/** The rules cut only at headings into parts of at most `max` chars, in order; a section over `max` is a part of its own. */
-export function rulesParts(text, max = RULES_PART_CHARS) {
+/**
+ * `sections` packed in order into parts of at most `max` chars. A section over `max` is cut at its lines, and every
+ * part it goes on in starts with its heading line and " (pokračovanie)"; a line over `max` is cut at `max`.
+ */
+export function packParts(sections, max) {
   const parts = [];
   let cur = '';
-  for (const s of ruleSections(text)) {
-    if (cur && cur.length + 1 + s.length > max) { parts.push(cur); cur = s; } else cur = cur ? `${cur}\n${s}` : s;
+  // `more`: the heading a part starts with when it goes on with a section cut at its lines.
+  const add = (text, more) => {
+    if (cur && cur.length + 1 + text.length > max) { parts.push(cur); cur = more ? `${more}\n${text}` : text; } else cur = cur ? `${cur}\n${text}` : text;
+  };
+  for (const s of sections) {
+    if (s.length <= max) { add(s, null); continue; }
+    const [head, ...lines] = s.split('\n');
+    const more = `${head} (pokračovanie)`;
+    const step = max - more.length - 1;
+    add(head, null);
+    for (const whole of lines) for (let i = 0; i < Math.max(1, whole.length); i += step) add(whole.slice(i, i + step), more);
   }
   if (cur) parts.push(cur);
   return parts;
+}
+
+/** The rules cut at headings into parts of at most `max` chars, in order (packParts). */
+export function rulesParts(text, max = RULES_PART_CHARS) {
+  return packParts(ruleSections(text), max);
+}
+
+/**
+ * The boot context over one hook output (P-021): the harness shows a hook output over 10 000 chars only as a 2 KB
+ * preview and keeps the rest in a file. 404 boots of 3 days went that way, with a median of 40 000 chars (indexes of
+ * memory and decisions, open topics, the handover after a compaction), and the agent opened the file after 35 of them
+ * (2026-12-17: a thread asked the operator whether the shop has access to Merchant Center; its handover and memory said
+ * so, but its start after the compaction was 93 682 chars). So session-start.mjs gives the first part and the
+ * BOOT_HOOK_PARTS entries of session-start-part.mjs give the rest, each one hook output.
+ */
+export const BOOT_PART_CHARS = 9000;
+export const BOOT_HOOK_PARTS = 5;
+const bootPartsFile = (brainDir, sessionId) => path.join(bootDir(brainDir), `${encodeURIComponent(sessionId)}.parts.json`);
+const bootFullFile = (brainDir, sessionId) => path.join(bootDir(brainDir), `${encodeURIComponent(sessionId)}.md`);
+
+/** session-start.mjs: the parts after the first (an empty list too, so the part hooks do not wait) and the whole text. */
+export function writeBootParts(brainDir, sessionId, parts, full) {
+  if (!brainDir || !sessionId) return;
+  try {
+    fs.mkdirSync(bootDir(brainDir), { recursive: true });
+    fs.writeFileSync(bootFullFile(brainDir, sessionId), full);
+    const file = bootPartsFile(brainDir, sessionId);
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(parts));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch { /* the first part names the whole file; a missing part is read there */ }
+}
+
+/** session-start-part.mjs: the parts of this start (written at or after `since`), waiting at most `maxMs`; null without them. */
+export function waitBootParts(brainDir, sessionId, { since = Date.now() - 5000, maxMs = 45_000 } = {}) {
+  if (!brainDir || !sessionId) return null;
+  const file = bootPartsFile(brainDir, sessionId);
+  const end = Date.now() + maxMs;
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try { if (fs.statSync(file).mtimeMs >= since) return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not yet */ }
+    if (Date.now() >= end) return null;
+    Atomics.wait(cell, 0, 0, 50);
+  }
+}
+
+/** The boot text cut into the first part and the parts of session-start-part.mjs: { first, rest }. */
+export function splitBoot(text, brainDir, sessionId) {
+  const parts = packParts(String(text).split(/\n(?=## )/), BOOT_PART_CHARS);
+  if (parts.length === 1) return { first: parts[0], rest: [] };
+  const carried = 1 + BOOT_HOOK_PARTS;
+  const where = brainDir && sessionId ? toPosix(bootFullFile(brainDir, sessionId)) : null;
+  const label = (i) => `(štart ${i + 1}/${Math.min(parts.length, carried)})`;
+  const head = `boot: this start comes in ${Math.min(parts.length, carried)} blocks (${label(0)} … ${label(Math.min(parts.length, carried) - 1)})${where ? `; a block that did not arrive is in ${where}` : ''}`;
+  const over = parts.length > carried ? `\nlimit: boot context ${String(text).length} chars needs ${parts.length} blocks, the start carries ${carried}; the rest is in ${where || 'the hook output'}: read it once, and run consolidate after the current unit of work (P-022)` : '';
+  const rest = parts.slice(1, carried).map((p, i) => `${label(i + 1)}\n${p}`);
+  if (over) rest[rest.length - 1] += over;
+  return { first: `${head}\n${parts[0]}`, rest };
+}
+
+/**
+ * Hotové of the handover the start shows after a compaction or /clear: the newest lines up to `max` chars (a Hotové of
+ * 341 lines and 57 000 chars was the start of one thread, 2026-12-17); the older ones stay in the handover file `rel`.
+ */
+const handoverFile = (ctx, id) => toPosix(path.join(ctx.brainDir, topicRel(ctx.brainDir, id, 'handover')));
+export const HANDOVER_DONE_CHARS = 4000;
+export function shownHandover(text, rel, max = HANDOVER_DONE_CHARS) {
+  return String(text).split(/\n(?=## )/).map((s) => {
+    if (!s.startsWith('## Hotové\n') || s.length <= max) return s;
+    const lines = s.split('\n').slice(1);
+    const kept = [];
+    let size = 0;
+    for (let i = lines.length - 1; i >= 0 && size + lines[i].length + 1 <= max; i -= 1) { kept.unshift(lines[i]); size += lines[i].length + 1; }
+    return `## Hotové\n- (+${lines.length - kept.length} starších riadkov Hotové v ${rel}; pred otázkou na fakt ich prehľadaj, P-059)\n${kept.join('\n')}`;
+  }).join('\n');
 }
 
 /** Hash of every rules section by its heading line, so a change during a session re-injects only the changed sections. */
@@ -220,8 +306,11 @@ export function postsLine(ctx, me, { now = Date.now(), env = process.env } = {})
   return `nástenka: ${open} open post(s) for the operator${fresh.length ? `, new: ${titles}` : ', none new'}; ${fresh.length ? 'name the new ones to the operator in one line of your first answer; ' : ''}the text: board view Nástenka or overview.mjs missed (skill workflow:nastenka)`;
 }
 
-export function buildBootContext(ctx, { source = 'startup', harness = 'claude-code', includeRules = true, rulesHook = false, t3Note = null, catalogLines = [], authors = null, session = null, startedAt = Date.now(), brainCurrent = false } = {}) {
+// `partsHook`: the text over one hook output goes on in session-start-part.mjs (splitBoot); a resume of a session that got
+// the indexes and open topics at its start leaves them out, its transcript holds them (30 resumes in one thread of 191 turns).
+export function buildBootContext(ctx, { source = 'startup', harness = 'claude-code', includeRules = true, rulesHook = false, partsHook = false, t3Note = null, catalogLines = [], authors = null, session = null, startedAt = Date.now(), brainCurrent = false } = {}) {
   const limits = ctx.policy?.limits || {};
+  const bulkGiven = partsHook && source === 'resume' && !!session && !!ctx.brainDir && !!ctx.thread && readThreadState(ctx.brainDir, ctx.thread).boot_full_session === session;
   const notices = [];
   const parts = [];
   const who = ctx.brainDir ? authors || recordAuthors(ctx.brainDir) : null;
@@ -267,7 +356,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     const recorded = recordRules ? { rules_hash: rulesHash(rules.text), rules_sections: rulesSections(rules.text) } : null;
     // A compaction runs inside a turn: the turn keeps who started it (a turn a message started read as the operator's
     // after it and the locks of P-047 were off, audit 2026-11-22). Any other start is before the first prompt of the session.
-    updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, turn_source: source === 'compact' ? state.turn_source || 'operator' : 'operator', session_source: source, mail_signaled: info.mail.count, last_status: info.line, rules_hash: recorded ? recorded.rules_hash : state.rules_hash ?? null, rules_sections: recorded ? recorded.rules_sections : state.rules_sections ?? null, rules_hook: rulesHook, rules_start: recorded && rulesHook && session ? { session, at: new Date(startedAt).toISOString() } : state.rules_start ?? null }));
+    updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, turn_source: source === 'compact' ? state.turn_source || 'operator' : 'operator', session_source: source, mail_signaled: info.mail.count, last_status: info.line, rules_hash: recorded ? recorded.rules_hash : state.rules_hash ?? null, rules_sections: recorded ? recorded.rules_sections : state.rules_sections ?? null, rules_hook: rulesHook, rules_start: recorded && rulesHook && session ? { session, at: new Date(startedAt).toISOString() } : state.rules_start ?? null, ...(partsHook && session ? { boot_full_session: session } : {}) }));
     registerHeldTopics(ctx, info, brainCurrent);
   }
   if (source === 'compact' && ctx.brainDir) {
@@ -278,12 +367,12 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     if (held.length && held[0].handover) {
       // A handover saved long before the compaction must not overrule the newer summary (operator 2026-11-16).
       const age = handoverAgeLine(ctx.brainDir, held[0].id, readThreadState(ctx.brainDir, ctx.thread).compacted_at || null);
-      status += `\nHandover (podklad zadania a stavu, P-026):\n${held[0].handover.trim().replace(/^## /gm, '### ')}${age ? `\n${age}` : ''}`;
+      status += `\nHandover (podklad zadania a stavu, P-026):\n${shownHandover(held[0].handover.trim(), handoverFile(ctx, held[0].id)).replace(/^## /gm, '### ')}${age ? `\n${age}` : ''}`;
     }
   }
   // Skill snapshot (operator 2026-11-18): after /clear the context is empty; the handover of the held topic is its state.
   const kept = info.held.find((t) => !isMainTopic(t));
-  if (source === 'clear' && kept?.handover) status += `\nPo /clear (P-026): kontext je prázdny, téma ${kept.id} ostáva tvoja a jej stav je tento handover (zadanie, Hotové, Ďalší krok); pokračuj z neho, nie z pamäte:\n${kept.handover.trim().replace(/^## /gm, '### ')}`;
+  if (source === 'clear' && kept?.handover) status += `\nPo /clear (P-026): kontext je prázdny, téma ${kept.id} ostáva tvoja a jej stav je tento handover (zadanie, Hotové, Ďalší krok); pokračuj z neho, nie z pamäte:\n${shownHandover(kept.handover.trim(), handoverFile(ctx, kept.id)).replace(/^## /gm, '### ')}`;
   // Spec 3.9 and 10.5 (plan B6): the supervisor's session starts with the overview of the topics of this machine and its
   // open obligations of the mail (what it owes and awaits); the overview is the same as overview.mjs prints.
   if (isSupervisorSession(ctx)) {
@@ -322,9 +411,10 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     const stray = ['CLAUDE.md', 'CLAUDE.local.md'].filter((f) => fs.existsSync(path.join(ctx.projectDir, f)));
     if (stray.length) notices.push(`${stray.join(', ')} in the project: loaded into every session unchecked, so it goes stale; move what is still valid into brain (workflow:save) and delete it (git rm), after the current unit of work (P-007)`);
   }
-  parts.push(`${BOOT_MARKERS[2]}\n${shown.memory || '(prázdny)'}`);
-  parts.push(`${BOOT_MARKERS[3]}\n${shown.decisions || '(prázdny)'}`);
-  parts.push(`${BOOT_MARKERS[4]}\n${topics.length ? topics.map((t) => `open: ${topicLine(t)}`).join('\n') : '(žiadne)'}`);
+  const given = '(v kontexte zo štartu tejto session; nové záznamy nájde find)';
+  parts.push(`${BOOT_MARKERS[2]}\n${bulkGiven ? given : shown.memory || '(prázdny)'}`);
+  parts.push(`${BOOT_MARKERS[3]}\n${bulkGiven ? given : shown.decisions || '(prázdny)'}`);
+  parts.push(`${BOOT_MARKERS[4]}\n${bulkGiven ? given : topics.length ? topics.map((t) => `open: ${topicLine(t)}`).join('\n') : '(žiadne)'}`);
 
   // skills of the brain into the project (P-017)
   if (ctx.brainDir) {
@@ -363,12 +453,13 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   const body = parts.join('\n\n') + '\n';
   const limit = limits.boot_context_chars ?? 9500;
   const overLimit = body.length + limitLines.join('\n').length > limit;
-  if (overLimit) {
+  if (overLimit && !partsHook) {
     const largest = parts.map((x) => ({ name: x.split('\n', 1)[0].replace(/^## /, ''), chars: x.length })).sort((x, y) => y.chars - x.chars).slice(0, 3);
     limitLines.unshift(`limit: boot context ${body.length} chars > ${limit}; nothing was trimmed, but the harness shows a hook output over 10 000 chars only as this 2 KB preview: read the saved file it names once (the indexes and the open topics are there), then shorten rules or run consolidate (P-022); largest: ${largest.map((x) => `${x.name} ${x.chars}`).join(', ')}`);
   }
-  const text = limitLines.length ? `${limitLines.join('\n')}\n\n${body}` : body;
-  return { text, chars: text.length, overLimit, notices, rules, source };
+  const whole = limitLines.length ? `${limitLines.join('\n')}\n\n${body}` : body;
+  const { first: text, rest } = partsHook ? splitBoot(whole, ctx.brainDir, session) : { first: whole, rest: [] };
+  return { text, rest, whole, chars: whole.length, overLimit, notices, rules, source };
 }
 
 /**

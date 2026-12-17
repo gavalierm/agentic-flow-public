@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readHookInput, emit, contextOutput, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext } from '../scripts/config.mjs';
-import { buildBootContext, stampBootPull, layoutGuard } from '../scripts/boot.mjs';
+import { buildBootContext, stampBootPull, layoutGuard, writeBootParts } from '../scripts/boot.mjs';
 import { readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { installedWorkflow } from '../scripts/update-notice.mjs';
 import { realSessionDirs } from '../scripts/t3-clear.mjs';
@@ -34,6 +34,7 @@ export async function run(input) {
     return contextOutput('SessionStart', `## Workflow\nworkflow: cannot load context (${err.message})`);
   }
   exportProjectDir(ctx.projectDir);
+  started = { brainDir: ctx.brainDir, session: input.session_id, written: false };
   // The results of the held topics lie in the repos of their projects: their fetch starts here and runs beside the brain
   // pull (child processes; the pull below is synchronous), so the start waits for the slower exchange, not for both.
   // The topics are the ones the brain names before the pull: a topic that arrives with the pull is fetched by its claim.
@@ -61,7 +62,10 @@ export async function run(input) {
   const notes = [brainPullNote(pull), ...(ctx.brainDir ? takeSyncTasks(ctx.brainDir) : []), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
-  const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
+  const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, partsHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
+  // The blocks after the first go to session-start-part.mjs, which waits for this write (an empty list ends its wait).
+  writeBootParts(ctx.brainDir, input.session_id, boot.rest, boot.whole);
+  started.written = true;
   // P-021: the revision this session loaded; the prompt and tool hooks announce a later update once. A resume keeps the
   // context, so the compaction nudge stays spent (T3 resumes the session every turn: the line repeated each turn, 2026-11-18).
   if (ctx.brainDir && ctx.thread) {
@@ -215,10 +219,16 @@ export function exportProjectDir(projectDir, envFile = process.env.CLAUDE_ENV_FI
   }
 }
 
+/** This start once its context loaded: a start that ends without its blocks (a refusal, an error) still writes an empty list,
+ * so the session-start-part.mjs processes beside it do not wait for it until their limit. */
+let started = null;
+
 if (isMain(import.meta.url)) {
   try {
     emit(await run(readHookInput()));
   } catch (err) {
     emit(contextOutput('SessionStart', `## Workflow\nworkflow: session-start failed (${err.message})`));
+  } finally {
+    if (started && !started.written) writeBootParts(started.brainDir, started.session, [], '');
   }
 }
