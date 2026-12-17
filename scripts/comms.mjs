@@ -737,7 +737,8 @@ export function formatMail(mail) {
   if (mail.steers) s += ` (${mail.steers} steer)`;
   if (mail.held_back) s += ` (+${mail.held_back} held for the discussion)`;
   if (mail.note) s += ` (${mail.note})`;
-  if (mail.wake && mail.wake.running === false) s += ' | wake: off';
+  // A wake that runs without the T3 CLI rings nobody either (report-d9881d5c): the mail says why in `error`.
+  if (mail.wake && (mail.wake.running === false || mail.wake.error)) s += ` | wake: off${mail.wake.error ? ` (${mail.wake.error})` : ''}`;
   return s;
 }
 
