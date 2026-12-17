@@ -6,7 +6,8 @@
 // One step, not two: word stems do not pick candidates here. Measured on those 37 skills (2026-11-29): with 5 shared
 // stems 24 skills had a candidate and a known pair stood at rank 9; the names and descriptions of all skills are about
 // 3 000 tokens, so the judge reads all of them.
-// The cost (P-079): one call of the judge per NEW skill; an edit of an existing skill asks no judge.
+// The cost (P-079): one call of the judge per NEW skill and per edit that widens one (a new description or a new text
+// file; operator 2026-12-17: a project skill took the form of the operator's pages that way); any other edit asks no judge.
 import fs from 'node:fs';
 import path from 'node:path';
 import { askJudge } from './overlap.mjs';

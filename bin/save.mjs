@@ -1160,6 +1160,8 @@ function saveSkill(ctx) {
   let whole = true;
   let approval = '';
   let oldText = null;
+  // An edit that widens the skill (a new description or a new text file) is judged as a new skill is (below).
+  let widened = null;
   if (hit) {
     basis = editBasis(hit.skillName);
     rel = hit.path;
@@ -1194,6 +1196,7 @@ function saveSkill(ctx) {
     // The approver of the brain also covers a skill of the operator: its text passed P-032 above, its scripts are checked here.
     approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, changedScripts(files, removeList, absDir));
     ops.push({ path: rel, content: next });
+    if ((args.description && String(args.description).trim() !== String(parsed.data.description || '').trim()) || Object.keys(pendingDocs).some((b) => !fs.existsSync(path.join(absDir, b)))) widened = { description: data.description, body: wholeNext };
   } else {
     if (sed !== null) fail(`--sed: skill ${name} does not exist`);
     if (origin === 'operator') fail('--origin operator is for an edit of an existing skill; a new skill is error | routine (P-032)');
@@ -1242,10 +1245,12 @@ function saveSkill(ctx) {
   // A new script against the scripts of the other skills, by words (scripts/skill-scripts.mjs); a hint, never a gate.
   if (res.committed) for (const sc of newScripts) { try { const line = similarScriptsLine(ctx.brainDir, sc, hit ? hit.skillName : name); if (line) out(line); } catch { /* a hint never fails the save */ } }
   // A new skill is compared with the existing ones by function, not only by name (scripts/skill-overlap.mjs); a hint, never a gate.
-  if (!hit && res.committed) {
+  // So is an edit that widens one: a skill of a project took the form of the operator's pages through a new description and
+  // a new text file, and the agent took its form instead of workflow:proposal (operator 2026-12-17).
+  if ((!hit || widened) && res.committed) {
     try {
       const existing = [...readSkills(ctx.brainDir).map((x) => ({ id: x.skillName, description: x.data.description })), ...workflowSkills()];
-      const line = skillCheckLine(ctx, existing, { name, description: args.description, body: String(args.content) });
+      const line = skillCheckLine(ctx, existing, hit ? { name: hit.skillName, ...widened } : { name, description: args.description, body: String(args.content) });
       if (line) out(line);
     } catch { /* a hint never fails the save */ }
   }

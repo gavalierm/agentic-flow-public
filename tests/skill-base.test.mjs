@@ -158,3 +158,27 @@ test('--approved in a turn started by a message: refused, accepted after a stamp
     assert.equal(r.status, 0, r.out);
   } finally { fx.cleanup?.(); }
 });
+
+test('an edit that widens a skill (a new description or a new text file) is judged against the workflow skills as a new one is; another edit asks no judge (operator 2026-12-17)', () => {
+  const fx = setup();
+  try {
+    // The judge of the test finds workflow:proposal in every prompt that lists it (WORKFLOW_OVERLAP_JUDGE_CMD, scripts/overlap.mjs).
+    const env = { WORKFLOW_OVERLAP_JUDGE: 'on', WORKFLOW_OVERLAP_JUDGE_CMD: `node -e "let s='';process.stdin.on('data',(d)=>s+=d).on('end',()=>console.log(JSON.stringify({overlaps:/## id: workflow:proposal/.test(s)?[{id:'workflow:proposal',how:'forma stránky'}]:[]})))"` };
+    const save = (extra) => fx.run('save.mjs', ['skill', 'wr-demo', '--origin', 'routine', ...extra], { env });
+    const judged = /skill wr-demo against the existing skills \(1\): workflow:proposal: forma stránky; a rule of the workflow has no second copy/;
+    let r = save(['--description', 'Použi, keď počítaš tržby e-shopu za mesiac.', '--content', '1. Sčítaj tržby z exportu objednávok.\n']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, judged, 'a new skill');
+    r = save(['--sed', 's/Sčítaj/Spočítaj/']);
+    assert.equal(r.status, 0, r.out);
+    assert.doesNotMatch(r.out, /against the existing skills/, 'an edit that does not widen the skill asks no judge');
+    r = save(['--description', 'Použi, keď píšeš report alebo prehľad tržieb pre operátora.']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, judged, 'a new description');
+    const doc = path.join(fx.project, 'layout.md');
+    fs.writeFileSync(doc, '# Vzhľad stránky\n\nHlava je tmavý pás.\n');
+    r = save(['--content', '1. Spočítaj tržby z exportu objednávok.\n2. Stránku stav podľa layout.md.\n', '--replace', '--doc', doc]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, judged, 'a new text file');
+  } finally { fx.cleanup(); }
+});
