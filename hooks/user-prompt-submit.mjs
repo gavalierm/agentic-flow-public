@@ -191,7 +191,7 @@ export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, t
 
 /**
  * P-077 (operator 2026-12-17: „keď chcem nejaký artefakt, skoro vždy poviem, nech to spraví formou board … keď mu
- * nepoviem, … je to hrozne neprehľadné, niekoľkokrát to s ním musím iterovať“): the thread of STERIO took „daj mi to do
+ * nepoviem, … je to hrozne neprehľadné, niekoľkokrát to s ním musím iterovať“): a project thread took „daj mi to do
  * artefaktu ako pre board“ straight to the Artifact tool and never loaded the skill proposal. A turn whose own text asks
  * for a page carries the form (the text is plain: lower case, no diacritics).
  */

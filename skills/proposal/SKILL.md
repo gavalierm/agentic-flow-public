@@ -5,7 +5,7 @@ description: Použi pred každou stránkou pre operátora (Artifact, html_previe
 
 # proposal – stránka pre operátora vo forme board (P-077)
 
-Operátor stránku prezerá, nečíta. Každá stránka pre neho (report, návrh, prehľad, podklad na poradu) má formu **board**, aj keď o forme nič nepovie: report pre vedenie, ktorý laik pochopí na jeden pohľad. Hlava so záverom, obrazovky s jednou myšlienkou, päta s krokmi, podrobnosti v zbalenej prílohe. Formu volíš sám podľa obsahu (operátor 2026-11-18):
+Operátor stránku prezerá, nečíta. Každá stránka pre neho (report, návrh, prehľad, podklad na poradu) má formu **board**, aj keď o forme nič nepovie: report pre vedenie, ktorý laik pochopí na jeden pohľad. Hlava so záverom, obrazovky s jednou myšlienkou, kroky (call to action), podrobnosti v zbalenej prílohe. Formu volíš sám podľa obsahu (operátor 2026-11-18):
 
 | Forma | Kedy |
 |---|---|
@@ -21,19 +21,19 @@ Bez nástroja Artifact platí stránka vo vlákne. Vzhľad dáva šablóna, nie 
 1. Súbor: `cp ${CLAUDE_PLUGIN_ROOT}/templates/report.html <pracovné súbory>/<report|navrh>-<názov>.html` (cesta pracovných súborov zo štartu, P-052). Farby, písmo a veľkosti šablóny sú zmerané (WCAG AA): použi jej triedy, farby nemeň. Bloky s `data-sample` sú ukážka: prepíš ich vlastným obsahom alebo zmaž. Stránka je jeden súbor bez externých zdrojov (CSS, SVG a skript vnútri, žiadne CDN). Súbor `.md` s návrhom nevzniká.
 2. Hlava (`.hero`, tmavý pás), celá na prvej obrazovke:
    - štítok: projekt · téma · dátum;
-   - nadpis: záver celej stránky v jednej vete, najviac dva riadky; pri návrhu odporúčanie („Sada A stačí: 460 € a hotové do týždňa.“), nie názov témy;
+   - nadpis: záver celej stránky v jednej vete, najviac dva riadky; pri návrhu odporúčanie („Varianta A stačí: o tretinu lacnejšia a hotová do týždňa.“), nie názov témy;
    - 2–3 kľúčové body (`.keys`): heslá do 5 slov bez čísel; každý je samostatná logika, podmet a čo sa stalo alebo čo to spôsobilo („Pokles spôsobili stratené bestsellery“), nie úlomok, ktorý stojí na predchádzajúcom bode;
    - najviac 3 karty s veľkým číslom (`.big3`): nad číslom pomenovanie, čo číslo je („Rast tržieb 2023 → 2025“), pod ním obdobie a spresnenie; hlavné zistenie je jedna z nich (`b.o`);
-   - tlačidlo `.go` na pätu, keď stránka od čitateľa niečo chce („Čo od teba treba ↓“). Rámik Rozhodnúť v hlave nie je.
+   - tlačidlo `.go` na kroky, keď stránka od čitateľa niečo chce („Čo od teba treba ↓“). Rámik Rozhodnúť v hlave nie je.
 3. Obrazovky (`section.slide`, striedavo `.t`): 3–8, každá je jedna myšlienka:
    - štítok „číslo · téma“ (`.num`);
-   - nadpis je záver v jednej vete („Forest padá, lebo nemá tovar.“), nie názov témy;
+   - nadpis je záver v jednej vete („Predaj padá, lebo chýba tovar.“), nie názov témy;
    - jedna veta vysvetlenia (`.say`);
    - jeden obrázok alebo bloky, k tomu 2–3 veľké čísla, každé s pomenovaním (`.facts`).
    Čo k sebe patrí (sada, varianta, osoba, krok, dodávateľ), je jeden blok (`.blocks` > `.card`): nadpis, 2–5 riadkov, súčet (`.sum`); odporúčaný blok je `.card.best`. Nie dlhá tabuľka, v ktorej si čitateľ skupiny skladá sám. Chyba, varovanie a čo si neoveril (P-019) sú blok `.alert` navrchu obrazovky (farba, ikona, miesto), nikdy iba veta v texte.
 4. Návrh má tieto obrazovky, bez opakovania kontextu, ktorý operátor pozná: problém (1–2 vety a obrázok), návrh vizuálne (schéma toku, bloky zmien: čo, kde, prečo), možnosti ako bloky s odporúčanou prvou a pri každej cena a riziko, dopady a riziká. Súbory a príkazy iba v prílohe.
-5. Päta (`section#dalej`, „Čo ďalej“) je call to action: 1–5 kariet `.step`, každá s veľkým číslom, nadpisom so slovesom („Objednaj sadu A“), štítkom kto („Na tebe“, „Robí agent“), 1–2 vetami a pod čiarou jedným údajom (termín, cieľ, cena). Kroky operátora sú prvé a zvýraznené (`.step.me`). Keď nič nečaká: jedna karta „Nič od teba netreba“ (P-059: jeho návrh, s ktorým súhlasíš, „nasadzujem …“). Otázka na rozhodnutie je aj v odpovedi (P-061); ciele, ktoré navrhol agent, v odpovedi označ ako návrh.
-6. Príloha za pätou: podrobné dáta (tabuľka, zoznam položiek, nové znenia, výpočty) iba v zbalenom `<details class="app">`; jeho `summary` povie, čo v ňom je a koľko. Riadky tabuľky sú zoskupené po blokoch (`tr.g`), pri viac ako 20 riadkoch je nad tabuľkou filter (`.find`, skript šablóny). Zdroje na konci (`.src`), 3–5 riadkov.
+5. Kroky (`section#dalej`, „Čo ďalej“) sú call to action. Kde stoja: keď na rozhodnutie či krok čaká operátor (jeho pracovný report, návrh), hneď pod hlavou; na stránke pre vedenie či klienta na konci, ako päta. Kroky sú 1–5 kariet `.step`, každá s veľkým číslom, nadpisom so slovesom („Objednaj sadu A“), štítkom kto („Na tebe“, „Robí agent“), 1–2 vetami a pod čiarou jedným údajom (termín, cieľ, cena). Kroky operátora sú prvé a zvýraznené (`.step.me`). Keď nič nečaká: jedna karta „Nič od teba netreba“ (P-059: jeho návrh, s ktorým súhlasíš, „nasadzujem …“). Otázka na rozhodnutie je aj v odpovedi (P-061); ciele, ktoré navrhol agent, v odpovedi označ ako návrh.
+6. Príloha na konci stránky: podrobné dáta (tabuľka, zoznam položiek, nové znenia, výpočty) iba v zbalenom `<details class="app">`; jeho `summary` povie, čo v ňom je a koľko. Riadky tabuľky sú zoskupené po blokoch (`tr.g`), pri viac ako 20 riadkoch je nad tabuľkou filter (`.find`, skript šablóny). Zdroje na konci (`.src`), 3–5 riadkov.
 7. Text: heslá a krátke vety, odsek najviac 2 vety. Číslo a jednotku (3 %, 1 500 €) a skupiny číslic oddeľuj nezlomiteľnou medzerou (U+00A0), aj vo výstupe skriptu. V obrázku čísla zaokrúhli (156 000 €, 66 zo 100), presné čísla daj do vety pod ním. Text po slovensky. Text, ktorý má operátor čítať, nie je tlmený (sivý, malý, „poznámka“).
 8. Dôležitosť ukáž miestom, pozadím celej karty, farbou čísla alebo celým okrajom, nie farebným ľavým okrajom karty. Rámik okolo jednej položky medzi veľkými číslami kresli cez `outline` s `outline-offset`, nie `border` s `padding`, aby číslo ostalo zarovnané s ostatnými.
 9. Kontrola: `node ${CLAUDE_PLUGIN_ROOT}/bin/page-check.mjs <súbor>` vypíše každú dvojicu farieb a veľkosť, ktorá nevyhovuje WCAG AA vo svetlom aj tmavom režime, a na stránke zo šablóny aj stenu: text nad 350 znakov, tabuľku nad 8 riadkov a viac ako 2 tabuľky mimo prílohy, zvyšnú ukážku. Stránku s nálezom hook nezobrazí. Potom pozri stránku pri šírke 1280 a 390 px (`workflow:browser`): nič orezané, nič mimo obrazovky. Pripomienku operátora oprav v celej stránke, nie iba na mieste, ktoré ukázal.
@@ -74,7 +74,7 @@ nie stránka bez formy board, keď operátor formu nepovie, ani dlhý dokument, 
 nie rozsiahle tabuľky a hustý text na obrazovkách, lebo vedenie ich nečíta („board, ktorému to predstavujem, nezaujímajú rozsiahle tabuľky… nesmie to byť chudobné… jednoduchšie a graficky“, operátor 2026-12-09).
 nie hlavné zistenie iba na jednej obrazovke, ako textový pás pod grafom, ako značka bez čísla ani v rovnakých farbách a štýle ako graf vedľa, lebo ho operátor nevidel („únik si dal ako text, to nikto nečíta“, „máš tam 3 čísla pod sebou, ale komunikácia úniku tam nie je“, „oba grafy vyzerajú rovnako, farebne aj štýlovo“, 2026-12-09).
 nie farebný ľavý okraj (border-left) na kartách, boxoch ani rámiku rozhodnutí, lebo ho operátor odmietol ako „hnusný AI slop“ (2026-12-09).
-nie rámik Rozhodnúť v hlave stránky, lebo čitateľ nemá byť nútený rozhodovať hneď („rozhodnutie z úvodu daj preč, nenúťme board robiť hneď rozhodnutia“, 2026-12-09); čo od neho treba, ukáže päta a tlačidlo na ňu.
+nie rámik Rozhodnúť v hlave stránky, lebo vedenie nemá byť nútené rozhodovať hneď („rozhodnutie z úvodu daj preč, nenúťme board robiť hneď rozhodnutia“, 2026-12-09); čo od čitateľa treba, ukážu kroky a tlačidlo na ne. Operátorovi rozhodnutia navrchu vyhovujú (vzor SEO reportu s rámikom rozhodnutí navrchu, „extrémne spokojný“, 2026-12-04), preto jeho kroky stoja hneď pod hlavou.
 nie holé veľké číslo s vysvetlením iba pod ním, lebo operátor nevedel, čo čísla hovoria („tie tri karty pomenuj jasne, rast tržieb, strata“, 2026-12-09).
 nie odrážky ako vety s číslami a vysvetlením, krátke nejasné heslo ani úlomok, ktorý stojí na predchádzajúcej odrážke, lebo operátor ich odmietol („príliš veľa textu, heslovito kratšie“, „čisté, ale nepochopiteľné“, „prázdny text“, 2026-12-09).
 nie číslo v úzkom pruhu s `overflow:hidden` ani prípona zalomená na nový riadok, lebo operátor dostal orezané „24 300 €“ („prípona sa nesmie zalamovať“, 2026-12-09).

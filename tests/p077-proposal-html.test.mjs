@@ -14,7 +14,7 @@ test('the rule, the proposal skill, the principle and the save skill say a propo
   assert.match(skill, /html_preview.*html_render/);
   // Operator 2026-12-17: the board form from the template is the form of every page, with the call to action at the foot.
   assert.match(skill, /cp \$\{CLAUDE_PLUGIN_ROOT\}\/templates\/report\.html/);
-  assert.match(skill, /Päta \(`section#dalej`, „Čo ďalej“\) je call to action/);
+  assert.match(skill, /Kroky \(`section#dalej`, „Čo ďalej“\) sú call to action\. Kde stoja: keď na rozhodnutie či krok čaká operátor .*hneď pod hlavou; na stránke pre vedenie či klienta na konci/);
   assert.ok(fs.existsSync(new URL('../templates/report.html', import.meta.url)));
   assert.match(skill, /save\.mjs result <súbor> --as navrh-<názov>\.html/);
   assert.ok(skill.match(/^description: (.*)$/m)[1].length <= 300, 'description is a trigger of at most 300 chars (P-022)');
