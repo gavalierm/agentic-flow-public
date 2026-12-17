@@ -12,9 +12,9 @@
 //     "dokončiť zlúčenie <repo>". A protected target branch is not merged: done asks for the merge of topic/<id> and
 //     topic/<id>--obsah (gh pull request, else the exact command), writes it into Úlohy pre operátora and the topic stays
 //     open until the merge; then done --topic again. Closed, topics/<id>/ ends (removed in git, no archive).
-//   done.mjs --topic --cancel [--topic-id <id>]   layout 3, only on the operator's instruction (spec 5.4): no triage, no
-//     merge; topics/<id>/ and the worktrees end, the topic branch stays on origin; sources only on topic/<id>--obsah get a
-//     merge request first (the topic stays open until it is merged)
+//   done.mjs --topic --cancel [--topic-id <id>]   only on the operator's instruction (spec 5.4): no triage, no merge;
+//     the worktrees end, the topic branch stays on origin. Layout 3: topics/<id>/ ends, sources only on topic/<id>--obsah
+//     get a merge request first (the topic stays open until it is merged). Older layouts: closed as by --topic (the archive)
 //   A topic in mode discussion is closed only on the operator's instruction (spec 10.6 item 4, 5.2).
 //   done.mjs --archive-closed [--project <brain>] [--dry-run]   (layout 2, the hidden archive)
 //     layout 2: topics closed before that (state closed in temy/<id>/, only handover.md and .tema.json, no file in tmp/)
@@ -26,7 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
-import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv } from '../scripts/config.mjs';
+import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
 import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.mjs';
@@ -457,12 +457,11 @@ function doneTopic(ctx, id) {
   // P-078: before the work files of the topic end, what is worth keeping from them is saved (or the close is refused).
   saveBeforeClose(ctx, id, { own: !cancel });
   if (hasTypeTriage(ctx.brainDir)) return cancel ? cancelTopic3(ctx, id, topic) : doneTopic3(ctx, id, topic, knowledge);
-  if (cancel) fail('done --topic --cancel: a brain of data 2.1 only (spec 5.4); this brain is older, migrate it first');
   if (args.triage !== undefined) fail('--triage: a brain of data 2.1 only (spec 5); this brain is older, migrate it first');
   const holder = readHolder(ctx.brainDir, id);
   let merge = { merged: false, note: 'discussion topic, no code' };
-  if (hasCodeCopy(topic)) merge = mergeCode(ctx, id, topic, { close: true });
-  const closed = { ...topic, state: 'closed', closed: nowIso(), closed_by: ctx.thread, verified: String(args.verified), knowledge, merged: merge.merged };
+  if (hasCodeCopy(topic)) merge = cancel ? leaveCode(ctx, id, topic) : mergeCode(ctx, id, topic, { close: true });
+  const closed = { ...topic, state: 'closed', closed: nowIso(), closed_by: ctx.thread, merged: merge.merged, ...(cancel ? { cancelled: true } : { verified: String(args.verified), knowledge }) };
   const L = layoutOf(ctx.brainDir);
   // Layout 1: the topic folder moves to the archive. Layout 2: the topic stays in temy/<id>/ with state closed and a free
   // holder in its .tema.json (one op: topic and holder merge into one file).
@@ -475,9 +474,9 @@ function doneTopic(ctx, id) {
       { path: `${archived}/${L.topicFile}`, content: JSON.stringify(closed, null, 2) + '\n' },
       { path: `${archived}/${L.holderFile}`, content: '{}\n' },
     ];
-  const res = brainWrite(ctx, { ops, internal: true, message: `done --topic ${id}: ${inPlace ? 'closed' : 'archived'}${verifiedPart(args.verified)}` });
+  const res = brainWrite(ctx, { ops, internal: true, message: cancel ? `done --topic --cancel ${id}: cancelled on the operator's instruction, ${inPlace ? 'closed' : 'archived'}` : `done --topic ${id}: ${inPlace ? 'closed' : 'archived'}${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [inPlace ? topicRel(ctx.brainDir, id, 'topicFile') : `${archived}/`]));
-  out(`knowledge: ${knowledge}`);
+  if (!cancel) out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
   out(merge.note);
   out(`topic ${id} ${inPlace ? `closed (stays in ${archived}/ with state closed)` : 'closed and archived'}.${nextSession(ctx)}`);
@@ -780,6 +779,50 @@ function doneTopic3(ctx, id, topic, knowledge) {
   closedTail(ctx, id, holder);
 }
 
+/** A cancelled topic (spec 5.4) keeps its commits: its branch on origin, or in a repo without one. Returns the names of those repos. */
+function leaveBranches(ctx, id, topic, names) {
+  // The topic branch goes to origin before its worktree is removed (it stays there, 5.4). A repo without origin keeps the
+  // branch locally: the cancel removed it with the copy and said "stays on origin" (audit 2026-11-22). A file of the
+  // copy that is in no commit would go with the copy: the cancel stops first.
+  const local = new Set();
+  for (const name of names) {
+    const dir = targetRepoDir(ctx, name);
+    const copy = dir ? copyIn(ctx, id, topic, name) : null;
+    const loose = copy ? git(['status', '--porcelain'], { cwd: copy }).stdout.split('\n').filter(Boolean) : [];
+    if (loose.length) fail(`done --topic --cancel ${id}: ${name}: the copy ${toPosix(copy)} has ${loose.length} file(s) that are in no commit (${loose.slice(0, 3).map((l) => l.replace(/^\s*\S{1,2}\s+/, '')).join(', ')}${loose.length > 3 ? ', …' : ''}); commit them into ${topicBranch(id)} or remove them in the copy first; nothing removed`);
+    if (dir && git(['remote', 'get-url', 'origin'], { cwd: dir }).ok) {
+      const pushed = pushTopicBranch(dir, copy, topicBranch(id));
+      if (pushed) fail(`done --topic --cancel ${id}: ${name}: ${pushed}; nothing removed`);
+    } else if (dir) {
+      // A legacy clone holds its branch alone: into the repo before the clone goes.
+      if (copy && !fs.statSync(path.join(copy, '.git')).isFile()) {
+        const fetch = git(['fetch', '--quiet', copy, `${topicBranch(id)}:${topicBranch(id)}`], { cwd: dir });
+        if (!fetch.ok) fail(`done --topic --cancel ${id}: ${name}: ${topicBranch(id)} of the copy ${toPosix(copy)} does not reach ${toPosix(dir)} (${fetch.stderr.split('\n')[0]}); nothing removed`);
+      }
+      if (git(['rev-parse', '--verify', '--quiet', `refs/heads/${topicBranch(id)}`], { cwd: dir }).ok) local.add(name);
+    }
+  }
+  return local;
+}
+
+/** Where the branch of a cancelled topic stays, for the last line. */
+const branchStays = (id, local) => `${topicBranch(id)} stays on origin${local.size ? ` (${[...local].join(', ')} has no origin: the branch stays in that repo)` : ''}`;
+
+/**
+ * The code of a topic cancelled in a brain of data 1 or 2.0: nothing merged, its copies end, its branch stays (report-30b6e800:
+ * the board orders the cancel in every brain, done refused it there, and the thread closed the topic with the merge).
+ */
+function leaveCode(ctx, id, topic) {
+  // A copy that claim made has no recorded path (mergeCode).
+  const own = { ...topic, repo: topic.repo || path.basename(mainCheckout(ctx.projectDir)), copy: topic.copy || codeCopyPath(ctx, id) };
+  const names = targetRepos(ctx, own).list;
+  const lost = names.find((name) => !targetRepoDir(ctx, name) && copyIn(ctx, id, own, name));
+  if (lost) fail(`done --topic --cancel ${id}: the repo ${lost} of its copy is not on this machine; nothing removed`);
+  const local = leaveBranches(ctx, id, own, names);
+  for (const line of removeCopies(ctx, id, own, names, local)) out(line);
+  return { merged: false, note: `cancelled (spec 5.4): nothing merged, ${branchStays(id, local)}` };
+}
+
 /**
  * done --topic --cancel (spec 5.4): no triage, no merge; the saved inputs and facts stay, topics/<id>/ and the worktrees end,
  * the topic branch stays on origin. Sources only on topic/<id>--obsah of a target repo get a merge request first and the
@@ -788,20 +831,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
 function cancelTopic3(ctx, id, topic) {
   const holder = readHolder(ctx.brainDir, id);
   const targets = targetRepos(ctx, topic);
-  // The topic branch goes to origin before its worktree is removed (it stays there, 5.4). A repo without origin keeps the
-  // branch locally: the cancel removed it with the copy and said "stays on origin" (audit 2026-11-22). A file of the
-  // copy that is in no commit would go with the copy: the cancel stops first.
-  const local = new Set();
-  for (const name of targets.list) {
-    const dir = targetRepoDir(ctx, name);
-    const copy = dir ? copyIn(ctx, id, topic, name) : null;
-    const loose = copy ? git(['status', '--porcelain'], { cwd: copy }).stdout.split('\n').filter(Boolean) : [];
-    if (loose.length) fail(`done --topic --cancel ${id}: ${name}: the copy ${toPosix(copy)} has ${loose.length} file(s) that are in no commit (${loose.slice(0, 3).map((l) => l.replace(/^\s*\S{1,2}\s+/, '')).join(', ')}${loose.length > 3 ? ', …' : ''}); commit them into ${topicBranch(id)} or remove them in the copy first; nothing removed`);
-    if (dir && git(['remote', 'get-url', 'origin'], { cwd: dir }).ok) {
-      const pushed = pushTopicBranch(dir, copy, topicBranch(id));
-      if (pushed) fail(`done --topic --cancel ${id}: ${name}: ${pushed}; nothing removed`);
-    } else if (dir && git(['rev-parse', '--verify', '--quiet', `refs/heads/${topicBranch(id)}`], { cwd: dir }).ok) local.add(name);
-  }
+  const local = leaveBranches(ctx, id, topic, targets.list);
   const settled = settleRepos(ctx, id, topic, targets.list, { contentOnly: true });
   for (const line of settled.lines.filter((l) => !/nothing to merge/.test(l))) out(line);
   if (settled.failures.length || settled.requests.length) {
@@ -825,7 +855,7 @@ function cancelTopic3(ctx, id, topic) {
   const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` });
   out(formatWriteResult(res, [`${base}/`]));
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed`);
-  out(`topic ${id} cancelled (spec 5.4): no triage, no merge; ${base}/ removed in git, ${topicBranch(id)} stays on origin${local.size ? ` (${[...local].join(', ')} has no origin: the branch stays in that repo)` : ''}; saved sources and facts stay.`);
+  out(`topic ${id} cancelled (spec 5.4): no triage, no merge; ${base}/ removed in git, ${branchStays(id, local)}; saved sources and facts stay.`);
   closedTail(ctx, id, holder);
 }
 

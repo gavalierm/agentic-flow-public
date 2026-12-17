@@ -48,3 +48,35 @@ test('done (unit) takes a diverged origin into the main branch, merges the topic
     assert.equal(g(fx.project, 'status', '--porcelain', '--untracked-files=no'), '');
   } finally { fx.cleanup(); }
 });
+
+// report-30b6e800 (2026-12-17): the board orders `done --topic --cancel` in every brain, done refused it in data 1, and the
+// thread closed the topic with the merge the operator did not want.
+test('done --topic --cancel in data 1: nothing merged, the copy ends, the branch stays in the repo or on origin', () => {
+  const fx = setup();
+  try {
+    const cancel = (id) => {
+      assert.equal(fx.run('topic.mjs', ['create', id, '--subject', id, '--class', 'code']).status, 0);
+      const copy = path.join(fx.root, 'project-topics', id);
+      commit(copy, `${id}.txt`, 'wip\n');
+      fs.writeFileSync(path.join(copy, 'loose.txt'), 'loose\n');
+      let r = fx.run('done.mjs', ['--topic', '--cancel', '--topic-id', id]);
+      assert.equal(r.status, 1, r.out);
+      assert.ok(fs.existsSync(path.join(copy, 'loose.txt')), 'a file in no commit stops the cancel');
+      fs.rmSync(path.join(copy, 'loose.txt'));
+      r = fx.run('done.mjs', ['--topic', '--cancel', '--topic-id', id]);
+      assert.equal(r.status, 0, r.out);
+      assert.ok(!fs.existsSync(copy), 'copy removed');
+      assert.equal(JSON.parse(fx.read(`topics/archive/${id}/topic.json`)).cancelled, true);
+      assert.ok(!g(fx.project, 'ls-tree', '-r', '--name-only', 'main').includes(`${id}.txt`), 'nothing merged');
+    };
+    cancel('alone');
+    assert.match(g(fx.project, 'ls-tree', '-r', '--name-only', 'topic/alone'), /alone\.txt/);
+    const remote = path.join(fx.root, 'project-origin.git');
+    g(fx.root, 'init', '-q', '--bare', '-b', 'main', remote);
+    g(fx.project, 'remote', 'add', 'origin', remote);
+    g(fx.project, 'push', '-q', '-u', 'origin', 'main');
+    cancel('pushed');
+    assert.match(g(remote, 'ls-tree', '-r', '--name-only', 'topic/pushed'), /pushed\.txt/);
+    assert.ok(!g(remote, 'ls-tree', '-r', '--name-only', 'main').includes('pushed.txt'));
+  } finally { fx.cleanup(); }
+});
