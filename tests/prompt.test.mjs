@@ -4,6 +4,7 @@
 // n > 0 and once per change, 60 s cache, outage reported once and no retry before 60 s. Needs agentic-comms next to the plugin
 // (else that test is skipped).
 // P-019: a turn with the operator's own text carries the brain-first line, a wake turn does not.
+// P-077: a turn whose own text asks for a page (artefakt, report, board, …) carries the board form.
 // P-047: a turn started by a wake message cannot take over a topic, close it or change rules; the operator's next prompt unlocks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,9 +53,13 @@ test('P-047: sensitive scripts refuse in a wake turn and work again after an ope
 
     // Operator prompt resets the flag.
     // Operator 2026-12-17 (P-019): every turn with the operator's own text carries the brain-first line.
-    assert.match(fx.hook('user-prompt-submit.mjs', { prompt: 'uzavri tému' }).context, /search the brain first/);
+    const closing = fx.hook('user-prompt-submit.mjs', { prompt: 'uzavri tému' }).context;
+    assert.match(closing, /search the brain first/);
+    // Operator 2026-12-17 (P-077): a turn that asks for a page names the board form; other turns do not.
+    assert.doesNotMatch(closing, /board form/);
     const closed = fx.run('done.mjs', ['--topic', '--knowledge', 'nic nové', '--verified', 'seen']);
     assert.equal(closed.status, 0, closed.out);
     assert.ok(fx.exists('topics/archive/alpha/topic.json'));
+    assert.match(fx.hook('user-prompt-submit.mjs', { prompt: 'Daj mi to do artefaktu ako pre board' }).context, /load workflow:proposal first; the page is the board form from templates\/report\.html/);
   } finally { fx.cleanup(); }
 });

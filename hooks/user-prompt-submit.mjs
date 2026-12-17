@@ -189,6 +189,15 @@ export const DIRECTION_LINE = 'a correction or praise of the operator is a direc
  */
 export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, tool or person: search the brain first (find with its name, read the matching record whole), training after; the brain wins (P-019)';
 
+/**
+ * P-077 (operator 2026-12-17: „keď chcem nejaký artefakt, skoro vždy poviem, nech to spraví formou board … keď mu
+ * nepoviem, … je to hrozne neprehľadné, niekoľkokrát to s ním musím iterovať“): the thread of STERIO took „daj mi to do
+ * artefaktu ako pre board“ straight to the Artifact tool and never loaded the skill proposal. A turn whose own text asks
+ * for a page carries the form (the text is plain: lower case, no diacritics).
+ */
+export const PAGE_FORM_LINE = 'a page for the operator (artifact, report, proposal, overview, briefing): load workflow:proposal first; the page is the board form from templates/report.html, not the design of the Artifact tool (P-077)';
+const PAGE_ASK = /\b(artefakt|artifact|report|board|prehlad|podklad)/;
+
 export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
 
 /**
@@ -537,6 +546,7 @@ export async function run(input) {
   if (turnIntent === 'misread') extras.push('starting a worker or subagent before the new reading is restated or chosen in a dialog is refused once in this turn (P-063)');
   if (turnIntent === 'question') extras.push(QUESTION_TURN_LINE);
   if (turnSource === 'operator' && ownPlain(input.prompt)) extras.push(BRAIN_FIRST_LINE);
+  if (turnSource === 'operator' && PAGE_ASK.test(ownPlain(input.prompt))) extras.push(PAGE_FORM_LINE);
   // report-e640905d: "settle the layer" meant folding into the last chosen layer; the agent kept the effect open longer and added a pin.
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
   const workTopics = held;

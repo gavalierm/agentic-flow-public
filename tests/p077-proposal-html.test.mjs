@@ -6,12 +6,16 @@ import fs from 'node:fs';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
-test('the rule, the proposal skill, the principle and the save skill say a proposal or report is an ASCII diagram, an HTML page or an Artifact', () => {
+test('the rule, the proposal skill, the principle and the save skill say a proposal or report is an ASCII diagram, or a page or an Artifact in the board form', () => {
   const rule = read('../rules/08-reply.md');
-  assert.match(rule, /Návrh a report: ASCII diagram, HTML stránka či Artifact, nie `\.md` \(P-077, `workflow:proposal`\)/);
+  assert.match(rule, /Návrh a report: ASCII diagram, alebo stránka či Artifact vo forme board, nie `\.md` \(P-077, `workflow:proposal`\)/);
   const skill = read('../skills/proposal/SKILL.md');
   assert.match(skill, /^name: proposal$/m);
   assert.match(skill, /html_preview.*html_render/);
+  // Operator 2026-12-17: the board form from the template is the form of every page, with the call to action at the foot.
+  assert.match(skill, /cp \$\{CLAUDE_PLUGIN_ROOT\}\/templates\/report\.html/);
+  assert.match(skill, /Päta \(`section#dalej`, „Čo ďalej“\) je call to action/);
+  assert.ok(fs.existsSync(new URL('../templates/report.html', import.meta.url)));
   assert.match(skill, /save\.mjs result <súbor> --as navrh-<názov>\.html/);
   assert.ok(skill.match(/^description: (.*)$/m)[1].length <= 300, 'description is a trigger of at most 300 chars (P-022)');
   assert.match(read('../docs/principles/P-077.md'), /musí mať jednu z troch foriem.*Nie súbor `\.md`/);

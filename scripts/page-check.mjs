@@ -486,10 +486,51 @@ function doneTables(root) {
   return found;
 }
 
+// The board form (skill proposal, templates/report.html; operator 2026-12-17: "aby tie reporty boli ľahké, čitateľné,
+// vzdušné … nie stena textu, stena tabuliek, stena riadkov"): a screen holds a sentence, numbers and blocks; long text
+// and tables go into the folded appendix (<details>). Measured: the two board pages the operator approved have no table
+// on a screen and at most 339 characters in one text; the page he could not read ("To je board štýl? veď sa v tom
+// neviem orientovať", 2026-12-17) had 9 tables of 4 to 8 rows on its screens and texts of up to 399 characters.
+// Only a page from the template (meta workflow:page board) is judged: a mock-up of a web page or an e-mail is not a report.
+const WALL_TEXT = 350;
+const WALL_ROWS = 8;
+const WALL_TABLES = 2;
+const WALL_TAGS = new Set(['p', 'li', 'dd', 'td', 'blockquote']);
+const BOARD_PAGE = /<meta[^>]+name\s*=\s*["']?workflow:page["']?[^>]*content\s*=\s*["']?board/i;
+
+function boardWalls(root) {
+  const found = [];
+  const add = (kind, line) => found.push({ theme: 'any', kind, count: 1, line });
+  let tables = 0;
+  let sample = 0;
+  const visit = (el) => {
+    if (typeof el === 'string' || el.tag === 'details' || HIDDEN_TAGS.has(el.tag)) return;
+    if ('data-sample' in el.attrs) sample += 1;
+    if (WALL_TAGS.has(el.tag)) {
+      const text = textOf(el);
+      if (text.length > WALL_TEXT) add('wall', `text "${text.slice(0, 60)}…" has ${text.length} characters on a screen, a board screen holds at most ${WALL_TEXT}: say it in one sentence, or move the detail into the appendix (<details class="app">)`);
+    }
+    if (el.tag === 'table') {
+      tables += 1;
+      const rows = [];
+      const collect = (e) => { for (const c of e.children) if (typeof c !== 'string' && c.tag !== 'table') { if (c.tag === 'tr') rows.push(c); else collect(c); } };
+      collect(el);
+      const body = rows.filter((tr) => !tr.children.every((c) => typeof c === 'string' || c.tag === 'th')).length;
+      if (body > WALL_ROWS) add('wall', `table "${textOf(rows[0] || el).slice(0, 60)}" has ${body} rows on a screen, a board screen holds at most ${WALL_ROWS}: make the groups blocks (.blocks), or move the table into the appendix (<details class="app">)`);
+    }
+    for (const c of el.children) visit(c);
+  };
+  visit(root);
+  if (tables > WALL_TABLES) found.unshift({ theme: 'any', kind: 'wall', count: 1, line: `${tables} tables on the screens, a board page holds at most ${WALL_TABLES}: show what belongs together as blocks (.blocks) and move the lists into the appendix (<details class="app">)` });
+  if (sample) found.unshift({ theme: 'any', kind: 'sample', count: sample, line: 'a block with data-sample is the sample of the template: rewrite it with the page\'s own content, or delete it' });
+  return found;
+}
+
 /**
- * The problems of a page: { problems: [{ theme, kind: 'done' | 'contrast' | 'size', line, count }], judged, skipped }.
- * Readability (P-077) in the light form always, in the dark form when the page has one (a prefers-color-scheme rule or
- * a data-theme="dark" selector); a table of done work (doneTables) first.
+ * The problems of a page: { problems: [{ theme, kind: 'done' | 'sample' | 'wall' | 'contrast' | 'size', line, count }],
+ * judged, skipped }. Readability (P-077) in the light form always, in the dark form when the page has one (a
+ * prefers-color-scheme rule or a data-theme="dark" selector); a table of done work (doneTables) and, on a board page,
+ * the sample and the walls (boardWalls) first.
  */
 export function checkPage(html) {
   const { root, styles } = parseHtml(String(html || ''));
@@ -508,7 +549,7 @@ export function checkPage(html) {
   }
   // A size problem is the same in both forms: once.
   const list = [...problems.values()].filter((p, i, all) => p.kind !== 'size' || all.findIndex((q) => q.kind === 'size' && q.line === p.line) === i);
-  return { problems: [...doneTables(root), ...list], ...counts };
+  return { problems: [...doneTables(root), ...(BOARD_PAGE.test(String(html || '')) ? boardWalls(root) : []), ...list], ...counts };
 }
 
 // A page over this size is not measured in a hook (the cascade is elements times rules).
@@ -528,7 +569,7 @@ export function unreadablePage(input, file, read, command) {
     if (!problems.length) return null;
     const lines = problems.slice(0, 10).map((p) => `- ${p.line}${p.count > 1 ? ` (${p.count}×)` : ''}`);
     if (problems.length > 10) lines.push(`- and ${problems.length - 10} more`);
-    const legible = problems.some((p) => p.kind !== 'done');
+    const legible = problems.some((p) => p.kind === 'contrast' || p.kind === 'size');
     return `the page ${inline ? '' : `${file} `}is not ${legible ? 'readable' : 'ready'} for the operator${legible ? ' (P-077: WCAG AA contrast and text size, measured in the light and the dark form)' : ''}:\n${lines.join('\n')}\n${legible ? 'Change the colours and sizes the lines name (a darker text or line colour, a lighter one in the dark form; a narrower viewBox or larger text in a drawing), then show the page again.' : 'Change the page as the lines say, then show it again.'}${inline ? '' : ` Check before: ${command} ${file}`}`;
   } catch { return null; }
 }

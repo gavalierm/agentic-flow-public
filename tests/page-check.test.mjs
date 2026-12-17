@@ -84,3 +84,22 @@ test('the colours and sizes of the status map template are readable', () => {
   }
   assert.equal([...css.matchAll(/font-size:\s*([\d.]+)px/g)].filter((m) => Number(m[1]) < 12).length, 0, 'no text under 12 px');
 });
+
+test('a board page keeps its screens light (operator 2026-12-17): the sample, a wall of text, rows or tables are refused, the appendix and a mock-up are not judged', () => {
+  const tpl = fs.readFileSync(new URL('../templates/report.html', import.meta.url), 'utf8');
+  // the template: its colours and sizes pass in both forms; only the sample left is refused
+  assert.deepEqual(checkPage(tpl).problems.map((p) => p.kind), ['sample']);
+  const page = tpl.replace(/ data-sample/g, '');
+  assert.deepEqual(checkPage(page).problems, []);
+  const screen = (html, base = page) => base.replace('<section class="slide" id="dalej">', `<section class="slide">${html}</section>\n<section class="slide" id="dalej">`);
+  const lines = (html) => checkPage(html).problems.map((p) => p.line).join('\n');
+  const long = 'Čo sa stalo, prečo a čo s tým urobiť ďalej. '.repeat(9);
+  const rows = (n) => `<table><tr><th>Diel</th><th>Cena</th></tr>${'<tr><td>diel</td><td>10 €</td></tr>'.repeat(n)}</table>`;
+  assert.match(lines(screen(`<p>${long}</p>`)), /^text "Čo sa stalo.*" has \d+ characters on a screen, a board screen holds at most 350/);
+  assert.match(lines(screen(rows(9))), /^table "Diel Cena" has 9 rows on a screen, a board screen holds at most 8/);
+  assert.equal(lines(screen(rows(8))), '');
+  assert.match(lines(screen(rows(2) + rows(2) + rows(2))), /^3 tables on the screens, a board page holds at most 2/);
+  // the folded appendix holds the detail; a page without the board mark (a mock-up of a web page or an e-mail) is not judged
+  assert.equal(lines(screen(`<details class="app"><summary>Zoznam</summary><p>${long}</p>${rows(40)}</details>`)), '');
+  assert.equal(lines(screen(`<p>${long}</p>${rows(40)}`).replace('<meta name="workflow:page" content="board">', '')), '');
+});

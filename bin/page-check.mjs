@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Readability of a page for the operator (P-077, WCAG AA): contrast of text and of diagram lines in the light and the
-// dark form, and the size of text; a result report with a table of done work (skill proposal, Report výsledku). Run it
-// on a page before it is shown; the hook refuses a page with a problem.
+// dark form, and the size of text; a result report with a table of done work (skill proposal, Report výsledku); on a page
+// from templates/report.html the walls (long text, tables on the screens) and the sample left (skill proposal, board).
+// Run it on a page before it is shown; the hook refuses a page with a problem.
 //   page-check.mjs <page.html> [<page.html> ...]
 // Prints one line per problem with the two colours and the place, exit 1; a readable page prints one line, exit 0.
 import fs from 'node:fs';
