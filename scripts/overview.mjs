@@ -13,7 +13,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git, localTime, readJson, relPosix, machineConfigDir } from './util.mjs';
+import { git, localTime, readJson, writeJson, relPosix, machineConfigDir } from './util.mjs';
+import { tryLock } from './lock.mjs';
 import { machineRoot, brainExists, BRAIN_COMMIT_TAG, DOMAIN_MARKER } from './config.mjs';
 import { domainBrains, subdirs } from './stores.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
@@ -273,11 +274,17 @@ export function readOverviewState(env = process.env) {
   const d = readJson(overviewStateFile(env), null);
   return d && Array.isArray(d.keys) ? d : { keys: [] };
 }
+/** Atomic (writeJson): a run that read the file while another one wrote it got no keys and mailed every finding as new. */
 export function writeOverviewState(state, env = process.env) {
-  const file = overviewStateFile(env);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+  writeJson(overviewStateFile(env), state);
 }
+/**
+ * The lock of a wake run (`<state>.lock.d`, as the round of issue-watch): a release function, or null while another run of
+ * this machine holds it, and that run then skips. The job of each wake instance of a machine starts in the same second and
+ * all read and write the one state: doma-pc 2026-12-17 sent 5 overviews in 0.5 s, and a run that read the state between
+ * two writes mailed 16 known findings as new (00:00 and 10:30 the next day).
+ */
+export const lockOverviewRun = (env = process.env) => tryLock(`${overviewStateFile(env)}.lock.d`, { staleMs: 30 * 60_000 });
 
 /** Findings not mailed yet: those whose key the state does not hold. */
 export const newFindings = (findings, state) => findings.filter((f) => !(state?.keys || []).includes(findingKey(f)));
