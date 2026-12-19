@@ -27,6 +27,7 @@ import { dataPath, dataRel, hasData, dataName, dataLayoutVersion, layoutOf } fro
 import { isMainTopic } from '../comms.mjs';
 import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { asList } from '../frontmatter.mjs';
+import { PAGE_FILE_RE } from './link.mjs';
 
 /** The value of `fn`, or `fallback` when it throws: one broken brain or file does not stop the board. */
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
@@ -183,8 +184,9 @@ export const brainRepos = (b) => { try { return b.domainRoot ? domainRepos({ roo
 /**
  * State of one brain: { brain, topics, notes, decisions, memory, skills, feed, refs }. `refs`: ref -> file the server may
  * give out. `brain.repos` are the projects of the domain; a record of a project has `repo` (the brain's own has none).
+ * `pageHref(file)`: the address of an HTML file on this board (link.mjs pagePath); a snapshot without a server has none.
  */
-export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) {
+export function brainState(b, { now = Date.now(), repos = brainRepos(b), pageHref = null } = {}) {
   const domain = b.domainRoot ? path.basename(b.domainRoot) : b.name;
   const refs = new Map();
   const ref = (kind, id, abs) => { const r = `${b.name}:${kind}:${id}`; refs.set(r, abs); return r; };
@@ -207,6 +209,14 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
     return byAuthor[a] || '';
   };
 
+  // A page a topic showed the operator: its work file (the newest state) while it is there (a result can come from the
+  // work files of a topic that closed), else the result in the repo of the project.
+  const pageOf = (t, name, r) => {
+    if (!pageHref || !PAGE_FILE_RE.test(name)) return '';
+    if (r?.from && fs.existsSync(path.join(b.dir, r.from))) return pageHref(path.join(b.dir, r.from));
+    const dir = repos.find((x) => x.name === str(t.repos?.main || t.project))?.dir || b.dir;
+    return pageHref(dataPath(dir, 'topics', t.id, name));
+  };
   const createdBy = new Map();
   const topics = safe(() => readTopics(b.dir), []).map((t) => {
     if (t.created_by) createdBy.set(t.id, str(t.created_by));
@@ -223,7 +233,7 @@ export function brainState(b, { now = Date.now(), repos = brainRepos(b) } = {}) 
       holder: t.holder?.thread ? { thread: str(t.holder.thread), machine: str(t.holder.machine), who: who(str(t.holder.machine)), mode: str(t.holder.mode), since: iso(t.holder.since) } : null,
       next: handoverNextStep(t.handover) || [], questions: handoverQuestions(t.handover) || [], tasks: handoverTasks(t.handover) || [],
       done: done.slice(-DONE_SHOWN).map((s) => oneLine(s, 260)), doneN: done.length,
-      results: results.length, artifacts: results.filter(([, r]) => r?.url).map(([name, r]) => ({ name, url: str(r.url) })),
+      results: results.length, artifacts: results.map(([name, r]) => ({ name, url: str(r?.url), page: pageOf(t, name, r) })).filter((a) => a.url || a.page),
       act: log.topics[t.id] || null,
       ref: ref('handover', t.id, dataPath(b.dir, 'topics', t.id, L.handover)),
     };
@@ -314,7 +324,7 @@ export function brainStamp(brainDir) {
  * The board of a machine: `refresh()` reads the brains whose git log moved (true when the state changed), `state()` is
  * the object for the page, `file(ref)` the path of a record the page may open (null for anything else).
  */
-export function createBoard({ root = null, env = process.env } = {}) {
+export function createBoard({ root = null, env = process.env, pageHref = null } = {}) {
   const base = root ? path.resolve(root) : machineRoot(env);
   const parts = new Map();
   const flow = workflowRefs();
@@ -334,7 +344,7 @@ export function createBoard({ root = null, env = process.env } = {}) {
       // The activity strips are by day: a brain nobody wrote is read again when the day changes.
       const day = new Date(now).toDateString();
       if (have && have.stamp === stamp && have.day === day) continue;
-      parts.set(b.name, { stamp, day, ...brainState(b, { now, repos }) });
+      parts.set(b.name, { stamp, day, ...brainState(b, { now, repos, pageHref }) });
       changed = true;
       byFile = null;
     }

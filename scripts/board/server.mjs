@@ -5,7 +5,8 @@
 //     2026-12-15): the topic or notes come from the board's own state, the folder from its record, the message is fixed;
 //     the token comes only in a header, so another site that the cookie would serve cannot send it;
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
-//     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600);
+//     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600). The
+//     one exception is a page made for the operator: its address carries a signature made with the token (page.mjs);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
 //     link to a cited rule names a file, and the board opens it only when it is the file of a ref (state.mjs refOf);
 //   - the pull of the brains (pull.mjs) is the one change of a brain the server makes: every PULL_MS while a page asks,
@@ -23,7 +24,8 @@ import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
 import { sameMachine, brainPolicy } from '../config.mjs';
 import { defaultRepoName } from '../target.mjs';
 import { createBoard, brainRepos } from './state.mjs';
-import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig } from './link.mjs';
+import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig, pagePath } from './link.mjs';
+import { pageRequest, pageAnswer } from './page.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
 import { anyTopicRecord } from '../topic-files.mjs';
@@ -79,7 +81,7 @@ const scanFile = (env) => path.join(machineCacheDir(env), 'board-scan.json');
  * (no server needed to read it). `handle(req, res)` is the request handler (tests call it without a socket).
  */
 export function createBoardServer({ root = null, env = process.env, token, port = BOARD_PORT, host = BOARD_HOST, threads = createThreads({ env, cacheFile: path.join(machineCacheDir(env), 'board-threads.json') }) } = {}) {
-  const board = createBoard({ root, env });
+  const board = createBoard({ root, env, pageHref: (file) => pagePath(file, token) });
   const clients = new Set();
   let scan = readJson(scanFile(env), null);
   let scanning = false;
@@ -267,6 +269,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     try { url = new URL(req.url, 'http://board.local'); } catch { plain(res, 400, 'bad request\n'); return; }
     if (req.method === 'POST' && POSTS[url.pathname]) { POSTS[url.pathname](req, res); return; }
     if (req.method !== 'GET') { plain(res, 405, 'the board is read only\n'); return; }
+    const page = pageRequest(url.pathname);
+    if (page) { const a = pageAnswer(page, { token, same: tokenOk, brains: board.brains(), repos: brainRepos }); res.writeHead(a.code, a.headers); res.end(a.body); return; }
     if (!tokenOk(url.searchParams.get('k') ?? cookieToken(req), token)) { plain(res, 403, 'brain board: open the link that `board.mjs url` prints\n'); return; }
     const route = url.pathname.replace(/\/+$/, '') || '/';
     if (route === '/') {

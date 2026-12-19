@@ -6,9 +6,9 @@ import fs from 'node:fs';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
-test('the rule, the proposal skill, the principle and the save skill say a proposal or report is an ASCII diagram, or a page or an Artifact in the board form', () => {
+test('the rule, the proposal skill, the principle and the save skill say a proposal or report is an ASCII diagram, or a page in the board form that opens in the browser', () => {
   const rule = read('../rules/08-reply.md');
-  assert.match(rule, /Návrh a report: ASCII diagram, alebo stránka či Artifact vo forme board, nie `\.md` \(P-077, `workflow:proposal`\)/);
+  assert.match(rule, /Návrh a report: ASCII diagram, alebo stránka vo forme board s odkazom do prehliadača, nie `\.md`; na claude\.ai iba na pokyn „zdieľať“ \(P-077, `workflow:proposal`\)/);
   const skill = read('../skills/proposal/SKILL.md');
   assert.match(skill, /^name: proposal$/m);
   assert.match(skill, /html_preview.*html_render/);

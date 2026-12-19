@@ -32,6 +32,7 @@ import { overviewRoot, FIRST_DAYS, markFile, readMarks } from './overview.mjs';
 import { feedEvent, brainRepos, postReader, postNames } from './board/state.mjs';
 import { openPosts, freshPosts } from './notes.mjs';
 import { pullBrains } from './board/pull.mjs';
+import { pageLink } from './board/link.mjs';
 
 const SHOWN_KNOWLEDGE = 5;
 /** Documents of one topic in the list (a topic of drafts published 18 pages; the first of a line is what a reader opens). */
@@ -237,8 +238,9 @@ export function moveMarks(res, { now = Date.now(), env = process.env } = {}) {
 
 const STATE_TEXT = { [QUESTION]: 'čaká na odpoveď', [WAITING]: 'čaká', [DONE]: 'hotová, čaká na uzavretie' };
 
-/** One link of a document: the file in the clone, and its artifact when the topic published it. */
-const docLink = (d) => (d.file ? `[${d.name}](${d.file})${d.url ? ` ([artefakt](${d.url}))` : ''}` : d.url ? `[${d.name}](${d.url}) (artefakt)` : `${d.name} (${d.where}, v klone ešte nie je: git pull)`);
+/** One link of a document: the file in the clone (a page also in the browser, P-077), and its artifact when the topic published it. */
+const inBrowser = (d) => { const link = pageLink(d.file); return link ? ` ([v prehliadači](${link}))` : ''; };
+const docLink = (d) => (d.file ? `[${d.name}](${d.file})${inBrowser(d)}${d.url ? ` ([artefakt](${d.url}))` : ''}` : d.url ? `[${d.name}](${d.url}) (artefakt)` : `${d.name} (${d.where}, v klone ešte nie je: git pull)`);
 
 /** A document a person reads (not a script, a backup or data). */
 export const READABLE = /\.(md|html?|docx?|pdf|xlsx?|pptx?|odt)$/i;

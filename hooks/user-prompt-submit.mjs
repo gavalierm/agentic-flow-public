@@ -195,8 +195,14 @@ export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, t
  * artefaktu ako pre board“ straight to the Artifact tool and never loaded the skill proposal. A turn whose own text asks
  * for a page carries the form (the text is plain: lower case, no diacritics).
  */
-export const PAGE_FORM_LINE = 'a page for the operator (artifact, report, proposal, overview, briefing): load workflow:proposal first; the page is the board form from templates/report.html, not the design of the Artifact tool (P-077)';
+export const PAGE_FORM_LINE = 'a page for the operator (artifact, report, proposal, overview, briefing): load workflow:proposal first; the page is the board form from templates/report.html, not the design of the Artifact tool; it stays on this machine and opens in the browser, claude.ai only on the word of the operator to share it (P-077)';
 const PAGE_ASK = /\b(artefakt|artifact|report|board|prehlad|podklad)/;
+/**
+ * The operator says to share a page, i.e. to put it on claude.ai (operator 2026-12-19), in Slovak, Czech or English: an
+ * imperative or infinitive („zdieľaj“, „nazdieľať“, „nasdílej“, „publikuj“, „zverejni“), not an adjective („zdieľaný brain“).
+ * `turn_share` holds until the next message of the operator; scripts/artifacts.mjs cloudDeny reads it.
+ */
+export const SHARE_ASK = /\b(?:(?:na|pre|po|vy|z|s)?[zs]d(?:ie|i)l(?:a[jtm]|ame|ej|et)|share\b|shar(?:ni|uj|euj)|claude\.ai\b|(?:z|o|vy|s)?(?:verejn|publik)(?:i(?!t?el)|uj|ova[tl]))/;
 
 export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
 
@@ -597,7 +603,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, ...(progress.progress_at ? { turn_share: SHARE_ASK.test(ownPlain(input.prompt)) } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).

@@ -6,7 +6,7 @@
 import { readHookInput, emitAndExit, isMain, contextOutput } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState, SCRATCH_DIR } from '../scripts/config.mjs';
 import { t3SecretFiles } from '../scripts/secrets.mjs';
-import { isInside } from '../scripts/util.mjs';
+import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
@@ -21,7 +21,8 @@ import { bashTargets, bashEdits, shellDirs } from './pre-tool-use.mjs';
 import { blockedLines } from '../scripts/foreign-edits.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
-import { recordPublish, loadsProposal } from '../scripts/artifacts.mjs';
+import { recordPublish, loadsProposal, isArtifactTool } from '../scripts/artifacts.mjs';
+import { pageLink, PAGE_FILE_RE } from '../scripts/board/link.mjs';
 import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
@@ -180,8 +181,21 @@ export async function run(input, now = Date.now()) {
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));
   // Operator 2026-12-14: git refused a pull, merge or checkout over local changes: whose they are (scripts/foreign-edits.mjs).
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
-  const lines = [shown, ...blocked, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
+  const lines = [shown, browserLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
+}
+
+/**
+ * P-077 (operator 2026-12-19: "have them locally, open them in the system browser"): the page the thread just showed
+ * (html_render, once a showing; html_preview runs at every iteration) with its address on the board, or null.
+ */
+export function browserLine(input, link = pageLink) {
+  const file = input.tool_input?.path;
+  if (!/(^|__)html_render$/.test(String(input.tool_name || '')) || input.hook_event_name === 'PostToolUseFailure' || typeof file !== 'string' || !PAGE_FILE_RE.test(file)) return null;
+  const abs = path.resolve(input.cwd || process.cwd(), file);
+  const address = link(abs);
+  return address ? `this page opens in the browser: ${address} ; give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)`
+    : `the address that opens this page in the browser: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${toPosix(abs)} ; give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)`;
 }
 
 /** The lines of scripts/foreign-edits.mjs for a shell call whose output holds git's refusal over local changes, or []. */
@@ -209,7 +223,7 @@ export async function saveShown(ctx, input, url = null, now = Date.now()) {
     const held = heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t));
     const topic = held.find((t) => t.id === owner.topic) || held[0];
     if (!topic) return null;
-    const via = input.tool_name === 'Artifact' ? 'artifact' : 'preview';
+    const via = isArtifactTool(input.tool_name) ? 'artifact' : 'preview';
     const res = syncResults(ctx.brainDir, topic.id, { ctx, policy: ctx.policy, extra: [{ abs: file, via, url }], now });
     if (!hasWrites(res)) return null;
     const message = `save result ${res.saved.map((s) => s.name).join(', ') || 'bindings'} (${via}, P-078)`;

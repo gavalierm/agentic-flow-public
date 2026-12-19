@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createBoardServer, writeBoardConfig, boardFile, boardConfig, tokenOk } from '../scripts/board/server.mjs';
-import { ruleLinks, boardLink, boardHost } from '../scripts/board/link.mjs';
+import { ruleLinks, boardLink, boardHost, pageLink, pagePath } from '../scripts/board/link.mjs';
 
 const TOKEN = 'a'.repeat(48);
 const noThreads = { enabled: false, refresh: async () => false, version: () => '', all: () => ({}) };
@@ -196,6 +196,54 @@ test('the order to process notes (operator 2026-12-15): token in a header only, 
     // No request orders a whole channel (operator 2026-12-15: "a dangerous button").
     assert.equal((await (await post({ brain: 'b', channel: 'shop' })).json()).ok, false);
     assert.deepEqual(calls, []);
+  } finally { await server.close(); }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a page opens by its signed address only, in a sandbox; a page of a closed topic shows its last result', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
+  const env = { ...process.env, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), XDG_CONFIG_HOME: path.join(root, 'config') };
+  const dom = path.join(root, 'dom'), brain = path.join(dom, 'b'), topic = path.join(brain, 'topics', 't');
+  fs.mkdirSync(path.join(topic, 'tmp'), { recursive: true });
+  fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"b"}');
+  const g = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: brain });
+  g('init', '-q');
+  fs.writeFileSync(path.join(brain, 'policy.json'), '{"data_layout":"2.1"}');
+  const page = path.join(topic, 'tmp', 'report (1).html');
+  fs.writeFileSync(page, '<title>R</title><p>verzia z tmp</p>');
+  fs.writeFileSync(path.join(topic, '.tema.json'), JSON.stringify({ subject: 'S', results: { 'report.html': { from: 'topics/t/tmp/report (1).html', via: 'preview' } } }));
+  fs.writeFileSync(path.join(topic, 'report.html'), '<!doctype html><p>uložený výsledok</p>');
+  g('add', '-f', 'topics/t/.tema.json', 'topics/t/report.html'); g('commit', '-qm', 'r');
+  const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads: noThreads });
+  const port = await server.listen();
+  const get = (p) => fetch(`http://127.0.0.1:${port}${p}`);
+  try {
+    assert.equal(pageLink(page, env), null, 'no board, no address');
+    writeBoardConfig({ port, token: TOKEN, pid: process.pid, version: 'follow' }, env);
+    const link = pageLink(page, env);
+    assert.doesNotMatch(link, /[() ]|aaaa/, 'a Markdown link keeps it whole and it does not carry the token');
+    const ok = await fetch(link);
+    assert.equal(ok.status, 200);
+    assert.match(await ok.text(), /^<!doctype html>[\s\S]*verzia z tmp/);
+    // Its own opaque origin: a script of the page reads neither the board nor its cookie.
+    const csp = ok.headers.get('content-security-policy');
+    assert.match(csp, /^sandbox /); assert.doesNotMatch(csp, /allow-same-origin/); assert.match(csp, /default-src 'none'/);
+    assert.equal(ok.headers.get('set-cookie'), null);
+    // The signature is of one file: not of another page, not of a file that is no page, also when the board made it.
+    const sig = /\/page\/([\w-]+)\//.exec(link)[1];
+    for (const p of [`/page/${sig}${path.join(topic, 'report.html')}`, `/page/${'A'.repeat(22)}${page.replace(/[ ()]/g, encodeURIComponent)}`, `/page/${sig}/etc/passwd`, pagePath('/etc/passwd', TOKEN), pagePath(boardFile(env), TOKEN)]) {
+      const res = await get(p);
+      assert.equal(res.status, 403, p);
+      assert.doesNotMatch(await res.text(), /root:|uložený/);
+    }
+    server.board.refresh();
+    const shown = server.board.state().topics.find((t) => t.id === 't').artifacts;
+    assert.deepEqual(shown.map((a) => `http://127.0.0.1:${port}${a.page}`), [link], 'the topic on the board lists the page');
+    // The topic closes: its work file and its record go, the old link keeps the last saved result.
+    fs.rmSync(topic, { recursive: true });
+    g('add', '-A'); g('commit', '-qm', 'done');
+    assert.match(await (await fetch(link)).text(), /uložený výsledok/);
+    assert.equal((await get(pagePath(path.join(topic, 'tmp', 'x.html'), TOKEN))).status, 404);
   } finally { await server.close(); }
   fs.rmSync(root, { recursive: true, force: true });
 });

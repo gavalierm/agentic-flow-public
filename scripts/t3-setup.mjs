@@ -9,6 +9,7 @@ import { spawnTarget } from './topic.mjs';
 import { toPosix } from './util.mjs';
 import { pluginInstallDir, PLUGIN_NAME } from './config.mjs';
 import { t3Home } from './t3-clear.mjs';
+import { claudeHomes } from './t3-projects.mjs';
 import { ensureIssueWatchJob, ensureTimerCheckJob, ensureOverviewJob } from './wake-job.mjs';
 export { pendingT3Line } from './wizard.mjs';
 
@@ -57,13 +58,11 @@ export function trustFolder(dir, { file = claudeConfigFile(), platform = process
  * Cost (P-079): one small file read and one lstat for an account, at a session start in T3.
  */
 export function linkPluginToProviders({ env = process.env, settingsFile = path.join(t3Home(env), 'settings.json'), install = pluginInstallDir(), home = env.HOME || os.homedir() } = {}) {
-  let instances;
-  try { instances = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).providerInstances; } catch { return []; }
-  if (!instances || typeof instances !== 'object' || !fs.existsSync(path.join(install, '.claude-plugin'))) return [];
+  const accounts = claudeHomes({ env, settingsFile, home });
+  if (!accounts.length || !fs.existsSync(path.join(install, '.claude-plugin'))) return [];
   const lines = [];
-  for (const [id, p] of Object.entries(instances)) {
-    const dir = p?.driver === 'claudeAgent' && typeof p.config?.homePath === 'string' ? p.config.homePath.trim().replace(/^~(?=$|[\\/])/, home) : '';
-    if (!path.isAbsolute(dir) || !fs.existsSync(dir)) continue;
+  for (const { id, dir } of accounts) {
+    if (!fs.existsSync(dir)) continue;
     const target = path.join(dir, 'skills', PLUGIN_NAME);
     if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
     try {

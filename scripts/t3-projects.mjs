@@ -1,5 +1,7 @@
 // The projects of T3 and the account (provider instance) a new thread of a project gets there, read from the files of T3:
 // its store `statev2.sqlite` (read-only, in this process, ~2 ms) and `settings.json`. The CLI of T3 prints neither.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isInside, readJson } from './util.mjs';
@@ -41,4 +43,28 @@ export function t3Account(provider, dirs, home = t3Home()) {
   const account = (settings.projectSettingsOverrides?.[project?.id]?.defaultModelSelection ?? settings.defaultModelSelection)?.instanceId;
   if (!account) return undefined;
   return !provider || kind(account) === provider ? account : null;
+}
+
+/** The Claude accounts of T3 with a home folder of their own (`homePath`, CLAUDE_CONFIG_DIR of their threads): [{ id, name, dir }]. */
+export function claudeHomes({ env = process.env, settingsFile = path.join(t3Home(env), 'settings.json'), home = env.HOME || os.homedir() } = {}) {
+  const instances = readJson(settingsFile, null)?.providerInstances;
+  return Object.entries(instances && typeof instances === 'object' ? instances : {}).flatMap(([id, p]) => {
+    const dir = p?.driver === 'claudeAgent' && typeof p.config?.homePath === 'string' ? p.config.homePath.trim().replace(/^~(?=$|[\\/])/, home) : '';
+    return path.isAbsolute(dir) ? [{ id, name: p.displayName || id, dir }] : [];
+  });
+}
+
+/**
+ * The name of the Claude account of this session when it is not the operator's own (the one of ~/.claude.json), else null.
+ * An artifact of another account opens for the operator only after they share it there by hand (operator 2026-12-19).
+ * Two accounts are one when their id is the same. Read only when a page goes to claude.ai (the files have ~200 KB).
+ */
+export function foreignAccount(env = process.env) {
+  const home = env.HOME || os.homedir();
+  const dir = env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : null;
+  if (!dir || dir === path.join(home, '.claude')) return null;
+  const idOf = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).oauthAccount?.accountUuid || null; } catch { return null; } };
+  const here = idOf(path.join(dir, '.claude.json'));
+  if (here && here === idOf(path.join(home, '.claude.json'))) return null;
+  return claudeHomes({ env, home }).find((a) => path.resolve(a.dir) === dir)?.name || path.basename(dir);
 }

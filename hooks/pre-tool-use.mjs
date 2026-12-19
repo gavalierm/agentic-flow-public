@@ -44,9 +44,10 @@ import { heldTopics, listTopics, finishedHeld, topicCopyPath,expectedImplementat
 import { logDecision } from '../scripts/denials.mjs';
 import { taskCopyPaths } from '../scripts/topic.mjs';
 import { CLOSE_NO_ASK } from '../scripts/auto-close.mjs';
-import { republishDeny, newArtifactDeny, proposalDeny } from '../scripts/artifacts.mjs';
+import { republishDeny, cloudDeny, proposalDeny, isPageTool } from '../scripts/artifacts.mjs';
+import { foreignAccount } from '../scripts/t3-projects.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
-import { ruleLinks } from '../scripts/board/link.mjs';
+import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 
@@ -1347,7 +1348,7 @@ const WORKFLOW_RUN = /(?:skills[\\/]workflow[\\/]bin[\\/]|(?:^|[\s/])(?:topic|sa
 const SKILL_RUN = /\b(?:node|python3?|bash|sh|pwsh|powershell)(?:\.exe)?\s+(?:"[^"]*|'[^']*|\S*)(?:\.claude[\\/]skills|skills[\\/]agentic)[\\/]/i;
 export function noTopicWork(tool, toolInput = {}, cwd = process.cwd(), policy = null) {
   if (tool === 'Agent' || tool === 'Task') return readOnlyAgent(policy, toolInput.subagent_type) ? null : 'starts a worker';
-  if (tool === 'Artifact' || /(^|__)html_preview$/.test(String(tool))) return 'shows a page to the operator';
+  if (isPageTool(tool)) return 'shows a page to the operator';
   if (FILE_TOOLS.includes(tool)) { const t = targetOf(tool, toolInput); return t ? `${tool} ${toPosix(path.resolve(cwd, gitBashPath(t)))}` : null; }
   if (tool !== 'Bash' && tool !== 'PowerShell') return null;
   const cmd = String(toolInput.command || '');
@@ -1901,17 +1902,14 @@ export function run(input) {
     if (why) return permissionOutput('deny', why);
   }
   // report-80357d47: a recorded artifact path published without url would get a new address (scripts/artifacts.mjs).
-  const republish = tool === 'Artifact' ? republishDeny(ctx, input) : null;
+  const republish = republishDeny(ctx, input);
   if (republish) return permissionOutput('deny', republish);
-  // Operator 2026-11-18 and 2026-12-04: a new page in a topic with pages is refused; it passes after a dialog with the operator.
-  if (tool === 'Artifact' && ctx.brainDir && ctx.thread) {
-    const st = readThreadState(ctx.brainDir, ctx.thread);
-    const asked = Array.isArray(st.new_artifact_asked) ? st.new_artifact_asked : [];
-    const fresh = newArtifactDeny(ctx, input, asked, { askedAt: st.new_artifact_at, answeredAt: st.dialog_answered_at });
-    if (fresh) {
-      updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, new_artifact_at: new Date().toISOString(), new_artifact_asked: [...new Set([...(Array.isArray(cur.new_artifact_asked) ? cur.new_artifact_asked : []), fresh.file])].slice(-20) }));
-      return permissionOutput('deny', fresh.reason);
-    }
+  // P-077 (operator 2026-12-19): a new page on claude.ai needs the operator's word to share it, on another account or beside
+  // the pages the topic has (operator 2026-12-04) also a dialog.
+  const cloud = cloudDeny(ctx, input, readThreadState(ctx.brainDir, ctx.thread), { account: foreignAccount, link: pageLink });
+  if (cloud) {
+    updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, new_artifact_at: new Date().toISOString(), new_artifact_asked: [...new Set([...(Array.isArray(cur.new_artifact_asked) ? cur.new_artifact_asked : []), cloud.key])].slice(-20) }));
+    return permissionOutput('deny', cloud.reason);
   }
 
   // P-061 (operator 2026-11-08): a question to the operator is asked in the dialog, so T3 shows the thread as "Awaiting Input";
@@ -2142,7 +2140,7 @@ export function run(input) {
     if (choice) return permissionOutput('deny', choice, out?.hookSpecificOutput?.additionalContext || null);
     // report-66152bdc: a page for the operator is built by the skill proposal; a session that did not load it is told
     // once. After the topic check: a thread without a topic takes one first.
-    if (ctx.brainDir && ctx.thread && (tool === 'Artifact' || /(^|__)html_preview$/.test(tool))) {
+    if (ctx.brainDir && ctx.thread && isPageTool(tool)) {
       const unread = proposalDeny(input, readThreadState(ctx.brainDir, ctx.thread));
       if (unread) {
         patchThreadState(ctx.brainDir, ctx.thread, { proposal_asked: input.session_id });
@@ -2444,7 +2442,7 @@ function pathChecks(input, ctx, cwd) {
  */
 export async function unreadableDeny(input) {
   const tool = String(input?.tool_name || '');
-  if (tool !== 'Artifact' && !/(^|__)html_preview$/.test(tool)) return null;
+  if (!isPageTool(tool)) return null;
   const [{ unreadablePage }, { shownFile }] = await Promise.all([import('../scripts/page-check.mjs'), import('../scripts/results.mjs')]);
   const why = unreadablePage(input, shownFile(input), (file) => fs.readFileSync(file, 'utf8'), `node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'page-check.mjs'))}`);
   return why ? permissionOutput('deny', why) : null;

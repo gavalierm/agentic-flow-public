@@ -30,7 +30,7 @@ Board ukáže, čo od teba agenti chcú, čo práve robia a čo vedia. Iba čít
 </tr>
 </table>
 
-Ďalej má board nástenku (odkazy medzi operátormi), zoznam tém, zápisky, poznanie s hľadaním, udalosti za 14 dní a sken disku. Spustenie: `node ~/.claude/skills/workflow/bin/board.mjs start` vypíše odkaz s tokenom. Stránka beží iba na tomto počítači; `board.mjs lan on` ju otvorí aj v lokálnej sieti.
+Ďalej má board nástenku (odkazy medzi operátormi), zoznam tém, zápisky, poznanie s hľadaním, udalosti za 14 dní a sken disku. Spustenie: `node ~/.claude/skills/workflow/bin/board.mjs start` vypíše odkaz s tokenom. Stránka beží iba na tomto počítači; `board.mjs lan on` ju otvorí aj v lokálnej sieti. Board otvára aj stránky, ktoré agent pripravil (report, návrh), v bežnom prehliadači; na claude.ai idú iba na pokyn „zdieľať“.
 
 ## Čo to je
 

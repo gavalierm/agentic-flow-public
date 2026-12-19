@@ -12,15 +12,17 @@
 //   board.mjs public [<https://…>|--clear]          the public address of the board (a tunnel): print, set or clear it
 //   board.mjs lan [on|off]                          the board also in the local network of the machine (plain http, the
 //                                                   token in the clear there; off by default): print, turn on or off
+//   board.mjs page <page.html>                      the address that opens an HTML page of this machine in the browser (P-077);
+//                                                   starts the board when none runs
 //   board.mjs link <file>[:<line>]                  the address of a rule file on the board (P-061: a cited rule opens
 //                                                   with one click, also from a dialog)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, fail, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
+import { parseArgs, fail } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
-import { boardLink, publicUrl, boardHost, lanLinks } from '../scripts/board/link.mjs';
+import { boardLink, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion } from '../scripts/board/link.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
@@ -29,10 +31,19 @@ const root = typeof args.root === 'string' ? args.root : null;
 const link = (cfg) => [`http://${BOARD_HOST}:${cfg.port}/?k=${cfg.token}`, ...lanLinks(cfg)].join('\n');
 /** How often a board under --follow-release looks at the version of the plugin (one small file). */
 const FOLLOW_MS = 60_000;
-const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
 /** The running board answers on its port with its token: a pid alone can be another process after a restart of the machine. */
 async function answers(cfg) {
   try { const r = await fetch(`http://${BOARD_HOST}:${cfg.port}/api/state?k=${cfg.token}`, { signal: AbortSignal.timeout(1500), headers: { 'if-none-match': '"-"' } }); return r.ok; } catch { return false; }
+}
+/** Starts the board in the background and waits until it answers; fails when it does not. */
+async function startBoard(cfg) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { detached: true, stdio: 'ignore' });
+  child.unref();
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (await answers(boardConfig())) return;
+  }
+  fail(`board: the server did not start on port ${cfg.port}; run \`board.mjs serve\` to see why`);
 }
 
 try {
@@ -41,26 +52,30 @@ try {
   if (cmd === 'serve') {
     const server = createBoardServer({ root, token: cfg.token, port: cfg.port, host: boardHost(cfg) });
     try { await server.listen(); } catch (err) { fail(`board: port ${cfg.port} of ${boardHost(cfg)} is not free (${err.code || err.message}); the board may already run (board.mjs url), or give --port <n>`); }
-    writeBoardConfig({ port: cfg.port, token: cfg.token, pid: process.pid });
+    writeBoardConfig({ port: cfg.port, token: cfg.token, pid: process.pid, version: args['follow-release'] ? 'follow' : flowVersion() });
     process.stdout.write(`${link(cfg)}\n`);
     const stop = () => server.close().then(() => process.exit(0));
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
     if (args['follow-release']) {
-      const version = () => readJson(path.join(PLUGIN_ROOT, 'package.json'), null)?.version;
-      const mine = version();
+      const mine = flowVersion();
       // An unreadable file (the switch of the version runs) is no other version: wait for the next look.
-      setInterval(() => { const now = version(); if (now && now !== mine) stop(); }, FOLLOW_MS).unref();
+      setInterval(() => { const now = flowVersion(); if (now && now !== mine) stop(); }, FOLLOW_MS).unref();
     }
   } else if (cmd === 'start') {
-    if (await answers(cfg)) { process.stdout.write(`${link(cfg)}\n`); process.exit(0); }
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { detached: true, stdio: 'ignore' });
-    child.unref();
-    for (let i = 0; i < 40; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      if (await answers(boardConfig())) { process.stdout.write(`${link(boardConfig())}\n`); process.exit(0); }
+    if (!(await answers(cfg))) await startBoard(cfg);
+    process.stdout.write(`${link(boardConfig())}\n`);
+    process.exit(0);
+  } else if (cmd === 'page') {
+    const file = path.resolve(String(args._[1] || ''));
+    if (!/\.html?$/i.test(file) || !fs.existsSync(file)) fail('usage: board.mjs page <page.html> (an existing HTML file)');
+    // A board with a public address is kept running by a service; another one may run the version before an update.
+    if (!cfg.url && !pageLink(file)) {
+      if ((await answers(cfg)) && alive(cfg.pid)) { process.kill(cfg.pid, 'SIGTERM'); for (let i = 0; i < 30 && alive(cfg.pid); i++) await new Promise((r) => setTimeout(r, 100)); }
+      await startBoard(cfg);
     }
-    fail(`board: the server did not start on port ${cfg.port}; run \`board.mjs serve\` to see why`);
+    process.stdout.write(`${pageLink(file) || fail('board: no address of the page; see `board.mjs url`')}\n`);
+    process.exit(0);
   } else if (cmd === 'url') {
     if (!(await answers(cfg))) fail('board: no board runs; start it with `board.mjs start`');
     process.stdout.write(`${link(cfg)}\n`);
@@ -102,7 +117,7 @@ try {
     const link = boardLink(path.resolve(m[1]), { line: Number(m[2]) || 0 });
     if (!link) fail('board: no public address of the board (board.mjs public https://<host>); in the text of a reply link the file by its absolute path');
     process.stdout.write(`${link}\n`);
-  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|lan|link (board.mjs --help); state file ${boardFile()}`);
+  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|lan|page|link (board.mjs --help); state file ${boardFile()}`);
 } catch (err) {
   fail(`board: ${err.message}`);
 }

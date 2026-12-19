@@ -785,7 +785,7 @@ function detailTopic(t) {
     + dSec(kv(facts), { title: 'Stav' })
     + (t.prompt ? dSec(promptBlock(t.brain, t.id), { title: 'Prvý prompt' }) : '')
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
-    + dLinks('Stránky a artefakty', t.artifacts.map((a) => `<a href="${esc(/^https?:\/\//.test(a.url) ? a.url : '#')}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(a.name)}</span></a>`))
+    + dLinks('Stránky a artefakty', t.artifacts.flatMap((a) => [[a.page, a.name, /^\/page\//], [a.url, `${a.name} (claude.ai)`, /^https?:\/\//]].filter(([href, , ok]) => ok.test(href || '')).map(([href, text]) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(text)}</span></a>`)))
     + dTexts(`Hotové${t.doneN > t.done.length ? ` (posledných ${t.done.length} z ${t.doneN})` : ''}`, t.done)
     + dLinks(`Poznanie z témy (${know.length})`, know.slice(0, 30).map(recLink))
     + dLinks(`Zápisky témy (${notes.length})`, notes.slice(0, 20).map(recLink))

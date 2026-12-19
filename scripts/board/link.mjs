@@ -4,12 +4,14 @@
 //     (`url`: the board behind a tunnel, set by `board.mjs public <url>`) and `lan` (`board.mjs lan on`: the board also
 //     answers on the addresses of the machine in its local network); a write keeps the keys it does not name;
 //   - a link names a file the page opens by its path (`#s=file:<path>[:<line>]`): the server opens it only when the path
-//     is the file of a record it lists (state.mjs refOf), so the link gives nothing the board does not show already.
+//     is the file of a record it lists (state.mjs refOf), so the link gives nothing the board does not show already;
+//   - a page the agent made for the operator opens at `/page/<signature>/<path>` (pageLink): the signature is made with the
+//     token of the board, so only the workflow can make a link, and a link opens its one file and nothing else.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { PLUGIN_ROOT, machineConfigDir, readJson, isInside } from '../util.mjs';
+import { PLUGIN_ROOT, machineConfigDir, readJson, isInside, toPosix } from '../util.mjs';
 import { dataPath } from '../layout.mjs';
 
 export const BOARD_PORT = 3791;
@@ -70,6 +72,32 @@ export function boardLink(file, { line = 0, url = boardUrl() } = {}) {
   if (!url || typeof file !== 'string' || !file) return null;
   const key = `file:${file}${Number(line) > 0 ? `:${Number(line)}` : ''}`;
   return `${url}/#s=${encodeURI(key).replace(/[&#+]/g, encodeURIComponent)}`;
+}
+
+export const PAGE_FILE_RE = /\.html?$/i;
+export const alive = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+/** The version of the workflow on disk; a board writes the one it runs (`version`), `follow` for --follow-release. */
+export const flowVersion = () => readJson(path.join(PLUGIN_ROOT, 'package.json'), null)?.version || null;
+
+/** The signature of a page: 132 bits of an HMAC of its path with the token of the board. */
+export const pageSig = (file, token) => crypto.createHmac('sha256', token).update(`page\0${toPosix(file)}`).digest('base64url').slice(0, 22);
+/** The path of a page on the board. `(`, `)` are encoded too: the address goes into a Markdown link. */
+export function pagePath(file, token) {
+  const p = toPosix(path.resolve(file));
+  return `/page/${pageSig(p, token)}${p.startsWith('/') ? '' : '/'}${encodeURI(p).replace(/[?#()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
+}
+/**
+ * The address that opens an HTML file of this machine in the browser of the operator (operator 2026-12-19: "have the
+ * artifacts locally, open them in the system browser without claude.ai"): under the public address of the board, else on
+ * 127.0.0.1 while a board of this version runs. Null when no board serves it (`board.mjs page <file>` starts one).
+ */
+export function pageLink(file, env = process.env) {
+  if (typeof file !== 'string' || !PAGE_FILE_RE.test(file)) return null;
+  const have = readJson(boardFile(env), null) || {};
+  if (typeof have.token !== 'string' || have.token.length < 32) return null;
+  const here = () => (alive(Number(have.pid)) && (have.version === 'follow' || have.version === flowVersion()) ? `http://${BOARD_HOST}:${Number(have.port) || BOARD_PORT}` : null);
+  const base = publicUrl(have.url) || here();
+  return base ? `${base}${pagePath(file, have.token)}` : null;
 }
 
 // An absolute path to a Markdown file, with its line: in a Markdown link, after a space or a quote. Not a part of a web
