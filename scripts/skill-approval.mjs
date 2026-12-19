@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git } from './util.mjs';
+import { git, escapeRe } from './util.mjs';
 import { machineName, sameMachine, readThreadState, approverOf } from './config.mjs';
 import { recordAuthors, foreignAuthor } from './authors.mjs';
 import { dataPath } from './layout.mjs';
@@ -46,6 +46,14 @@ export function stampedYes(brainDir, thread, right, name) {
   const from = (by) => !!by && (right.machines ? right.machines.includes(by.toLowerCase()) : !sameMachine(by));
   return fresh(readThreadState(brainDir, thread).stamped).reverse().find((s) => from(s.by) && named(s.text)) || null;
 }
+
+/**
+ * Whether a file of a skill holds the input of its user and not its behaviour (frontmatter `open_files`: names with `*`).
+ * Operator 2026-12-19: "to, čo je výstup, to schvaľujem. Ale to, čo je vstup, to znamená, aký produkt, aký dodávateľ, aká
+ * cena … neschvaľujem". Whoever works with the skill saves such a file without the approver; which files are open is a part
+ * of the skill, so a change of the list needs the approval (meaningDiff).
+ */
+export const isOpenFile = (patterns, file) => patterns.some((p) => new RegExp(`^${String(p).split('*').map(escapeRe).join('.*')}$`).test(file));
 
 /** What to do where the approver is not: the words of a refusal. */
 export function askApprover(right, name) {

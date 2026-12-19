@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PLUGIN_ROOT, readJson, escapeRe } from './util.mjs';
-import { parseFrontmatter } from './frontmatter.mjs';
+import { parseFrontmatter, asList } from './frontmatter.mjs';
 import { readSkills } from './records.mjs';
 import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix, PART_GUIDE, SKILL_GUIDE, skillPartOf } from './skills-sync.mjs';
 import { dataLayoutVersion, topicHome, layoutFor, layoutVersions } from './layout.mjs';
@@ -417,12 +417,13 @@ function testRotation(dir, text) {
 }
 
 /**
- * What a skill text says: its description, its commands and paths (code spans) and every sentence of the body without
+ * What a skill text says: its description, its open files, its commands and paths (code spans) and every sentence of the body without
  * markup, quotes, commas and letter case. A step keeps its number, so steps in another order are another text.
  */
 export function skillFacts(text) {
   const { data, body } = parseFrontmatter(text);
   const facts = new Set([`description:${String(data.description || '').replace(/\s+/g, ' ').trim()}`]);
+  for (const f of asList(data.open_files)) facts.add(`open file:${f}`);
   for (const m of body.matchAll(/`([^`\n]+)`/g)) facts.add(`code:${m[1].replace(/\s+/g, ' ').trim()}`);
   for (const line of body.split('\n')) {
     const plain = line.replace(/^\s*(\d+)[.)]\s+/, '$1 ').replace(/^\s*[-*+>#|]+\s+/, '').replace(/[*_`"'„“”‚‘’,()[\]|]/g, ' ').toLowerCase();

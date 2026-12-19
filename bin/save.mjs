@@ -14,7 +14,7 @@
 //   tracked in git; a new link that resolves to none of them is refused (scripts/links.mjs)
 //   save.mjs decision --remove D-XXXX [--repo [<repo>]] [--path <file>] --reason "operator <YYYY-MM-DD>: <why>"   only on an explicit operator order (P-008); --path when two decisions share the ID
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
-//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
+//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--open-files <name with *>[,..]] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
 //   save.mjs docs [--message "..."]   persona only: commits the files written directly into docs/ (P-024)
@@ -58,7 +58,7 @@ import { checkLinks, linkProblems, checkSources, sourceProblems } from '../scrip
 import { readDecisions, readSkills, nextDecisionId } from '../scripts/records.mjs';
 import { DECISION_REMOVED_ENV } from './brain-precommit.mjs';
 import { recordAuthors, foreignAuthor, localIdentity } from '../scripts/authors.mjs';
-import { skillApprover, stampedYes, askApprover, notOnlyFix } from '../scripts/skill-approval.mjs';
+import { skillApprover, stampedYes, askApprover, notOnlyFix, isOpenFile } from '../scripts/skill-approval.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
@@ -1061,15 +1061,15 @@ const fixLine = (name) => (args.fix !== undefined ? `tell the operator in your r
  * what it runs are saved only with their yes. `before` is the saved text, null for a new skill. A script is what the skill
  * does, so a change of one needs the same approval (`scripts`, changedScripts; operator 2026-12-07: an exception was saved
  * into the scripts of a skill with no yes of the approver). Who approves and what proves the yes: skill-approval.mjs
- * (`rel`: the SKILL.md of an existing brain skill; `files`: () => { before, after }, the changed files for the check that a
+ * (`rel`: the SKILL.md of an existing brain skill; `open`: changed files the skill leaves to its user; `files`: () => { before, after }, the changed files for the check that a
  * fix made where the approver is not is only a fix). Returns the commit note of the approval. Nobody to approve: P-005.
  */
-function requireSkillApproval(ctx, name, before, next, { scripts = [], rel = null, files = null } = {}) {
+function requireSkillApproval(ctx, name, before, next, { scripts = [], open = [], rel = null, files = null } = {}) {
   const fix = skillFix(ctx, name, before === null);
   const right = skillApprover(ctx.brainDir, ctx.policy, rel);
   if (!right) return fixNote(fix);
   const diff = before === null ? null : meaningDiff(before, next);
-  if (diff && !diff.length && !scripts.length) return fixNote(fix);
+  if (diff && !diff.length && !scripts.length) return fix ? fixNote(fix) : open.length ? `; open files of the skill, no approval: ${open.join(', ')}` : '';
   if (fix && right.here) return fixNote(fix);
   const given = typeof args.approved === 'string' && args.approved.trim().length >= 2;
   const stamp = !right.here ? stampedYes(ctx.brainDir, ctx.thread, right, name) : null;
@@ -1109,13 +1109,16 @@ function editedFiles(dir, oldText, next, files, removed) {
  * The scripts this call changes in what the skill does: a script of the call that is new or whose text differs from the
  * saved one, and a removed script. A test and a text file are not among them (a test changes no step of the skill, the
  * text has its own check of meaning), but the removal of a lasting test ("// keep:") is: it guards what the skill does
- * (operator 2026-12-19). The tests the test budget removes are no choice of the call; the commit names them.
+ * (operator 2026-12-19). The tests the test budget removes are no choice of the call; the commit names them. The files the
+ * saved skill leaves open to its user (isOpenFile) come back apart. Returns { scripts, open }.
  */
 function changedScripts(files, removed, skillDir) {
   const changed = files.filter((f) => !f.doc).filter((f) => { const next = readText(path.resolve(String(f.src)), null); return next !== null && !isTestFile(f.base, next) && next !== readText(path.join(skillDir, f.base), null); }).map((f) => f.base);
   const lasting = (text) => { const h = testHeader(text); return Boolean(h.keep || h.guarded); };
   const gone = removed.filter((b) => { const text = readText(path.join(skillDir, b), '') || ''; return !SKILL_DOC.test(b) && (!isTestFile(b, text) || lasting(text)); });
-  return [...changed, ...gone];
+  const patterns = asList(parseFrontmatter(readText(path.join(skillDir, 'SKILL.md'), '') || '').data.open_files);
+  const all = [...changed, ...gone];
+  return { scripts: all.filter((b) => !isOpenFile(patterns, b)), open: all.filter((b) => isOpenFile(patterns, b)) };
 }
 /** --remove-script and --remove-doc of this call: the file names. */
 const removeListArg = () => [...asList(args['remove-script']), ...asList(args['remove-doc'])].map((x) => path.basename(String(x)));
@@ -1188,7 +1191,9 @@ function saveSkill(ctx) {
   // --part-of <root>: the skill is a part of the skill system <root> (skills-sync.mjs PART_GUIDE); "" makes it a skill of
   // its own again. Alone it changes only that field.
   const partOf = args['part-of'] === undefined ? undefined : args['part-of'] === true ? '' : String(args['part-of']).trim();
-  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || removeList.length > 0 || Boolean(args.description) || partOf !== undefined);
+  // --open-files <name with *>[,..]: the files that are the input of the skill's user (isOpenFile); "" closes them again.
+  const openFiles = args['open-files'] === undefined ? undefined : asList(args['open-files'] === true ? '' : args['open-files']);
+  const scriptOnly = sed === null && args.content === undefined && !args.replace && (files.length > 0 || removeList.length > 0 || Boolean(args.description) || partOf !== undefined || openFiles !== undefined);
   if (sed === null && args.content === undefined && !scriptOnly) fail('--content required (or --sed s/<pattern>/<replacement>/ to edit an existing skill, or --script / --doc / --remove-script / --description alone to change its files or description)');
   const skills = readSkills(ctx.brainDir);
   const hit = skills.find((s) => s.skillName === name || s.aliases.map(normalizeKey).includes(normalizeKey(name)))
@@ -1226,6 +1231,7 @@ function saveSkill(ctx) {
     const data = { ...parsed.data, aliases: [...new Set([...asList(parsed.data.aliases), ...asList(args.aliases)])], updated: today() };
     if (args.description) data.description = args.description;
     if (partOf) data.part_of = partOf; else if (partOf === '') delete data.part_of;
+    if (openFiles?.length) data.open_files = openFiles; else if (openFiles) delete data.open_files;
     // --replace: the refactored whole body replaces the old one; --sed: in-place edit, frontmatter kept.
     if (sed === null && !args.replace && !scriptOnly) requireRefactor(hit.skillName, rel, parsed.body);
     const body = scriptOnly ? parsed.body : sed !== null ? sed.reduce((b, e) => applySed(b, e), parsed.body) : `${String(args.content).trim()}\n`;
@@ -1241,7 +1247,7 @@ function saveSkill(ctx) {
       if (diff.length && !approved && args.fix === undefined) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its text (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
     }
     // The approver of the brain also covers a skill of the operator: its text passed P-032 above, its scripts are checked here.
-    approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, { scripts: changedScripts(files, removeList, absDir), rel, files: () => editedFiles(absDir, oldText, next, files, removeList) });
+    approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, { ...changedScripts(files, removeList, absDir), rel, files: () => editedFiles(absDir, oldText, next, files, removeList) });
     ops.push({ path: rel, content: next });
     if ((args.description && String(args.description).trim() !== String(parsed.data.description || '').trim()) || Object.keys(pendingDocs).some((b) => !fs.existsSync(path.join(absDir, b)))) widened = { description: data.description, body: wholeNext };
   } else {
@@ -1250,7 +1256,7 @@ function saveSkill(ctx) {
     if (scriptOnly) fail(`--${files.length ? 'script or --doc' : 'description'} alone: skill ${name} does not exist; a new skill needs --content`);
     if (!args.description) fail('new skill needs --description "Použi, keď ..." (trigger, P-003)');
     rel = dataRel(ctx.brainDir, 'skills', AGENTIC_OWNER, name, 'SKILL.md');
-    const data = { name, description: args.description, origin, aliases: asList(args.aliases), ...(partOf ? { part_of: partOf } : {}), created: today() };
+    const data = { name, description: args.description, origin, aliases: asList(args.aliases), ...(partOf ? { part_of: partOf } : {}), ...(openFiles?.length ? { open_files: openFiles } : {}), created: today() };
     ops.push({ path: rel, content: serializeFrontmatter(data, String(args.content)) });
     approval = requireSkillApproval(ctx, name, null, withDocs(ops[0].content, pendingDocs));
   }
@@ -1366,7 +1372,7 @@ function saveRepoSkill(ctx, repo, name) {
   }
   const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
   const fullText = withDocs(text, skillDocs(dirAbs, { pending: pendingDocs, removed: removeList }));
-  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, { scripts: changedScripts(files, removeList, dirAbs), files: () => editedFiles(dirAbs, oldText, text, files, removeList) });
+  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, { ...changedScripts(files, removeList, dirAbs), files: () => editedFiles(dirAbs, oldText, text, files, removeList) });
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();

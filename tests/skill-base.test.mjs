@@ -210,6 +210,20 @@ test('off the machine of the approver: their dialog is no yes, a stamped message
     assert.match(fix('krok jeden zahodil kód výrobku').out, /did not run \(judge off/, 'no check, no save');
     r = fix('krok jeden zahodil kód výrobku', passes);
     assert.equal(r.status, 0, r.out);
+    // Operator 2026-12-19: the approver approves what the skill does, its input (a supplier, a price) its user. The files the
+    // skill leaves open are saved without the yes; the list itself and every other file are not.
+    const supplier = path.join(fx.root, 'lib-supplier-demo.mjs');
+    fs.writeFileSync(supplier, '// Číta stránku dodávateľa demo.\nexport const demo = 1;\n');
+    const list = ['--open-files', 'lib-supplier-*.mjs'];
+    assert.match(save(['--script', supplier]).out, /what the skill runs \(lib-supplier-demo\.mjs\)/);
+    assert.match(save(list).out, /added open file:lib-supplier-\*\.mjs/, 'the user of the skill does not open it');
+    assert.equal(save([...list, '--approved', 'áno'], at('jana-pc')).status, 0);
+    r = save(['--script', supplier]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /open files of the skill, no approval: lib-supplier-demo\.mjs/);
+    const other = path.join(fx.root, 'send-price.mjs');
+    fs.writeFileSync(other, '// Pošle cenu do obchodu.\nexport const send = 1;\n');
+    assert.match(save(['--script', `${supplier},${other}`]).out, /what the skill runs \(send-price\.mjs\)/);
     // the other ways to the same file and to the policy
     assert.match(fx.run('save.mjs', ['skill', 'sa-far', '--remove', '--reason', 'netreba'], at('other-pc')).out, /its removal needs the approval of Jana/);
     assert.match(fx.run('brain.mjs', ['write', 'skills/agentic/sa-far/SKILL.md', '--message', 'x', '--content', 'x'], at('other-pc')).out, /only by save\.mjs skill/);
