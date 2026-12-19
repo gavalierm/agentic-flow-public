@@ -47,7 +47,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { replyEndLine } from '../scripts/topic-turn.mjs';
-import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy } from '../scripts/config.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText, conflictText } from '../scripts/brain.mjs';
@@ -58,6 +58,7 @@ import { checkLinks, linkProblems, checkSources, sourceProblems } from '../scrip
 import { readDecisions, readSkills, nextDecisionId } from '../scripts/records.mjs';
 import { DECISION_REMOVED_ENV } from './brain-precommit.mjs';
 import { recordAuthors, foreignAuthor, localIdentity } from '../scripts/authors.mjs';
+import { skillApprover, stampedYes, askApprover, notOnlyFix } from '../scripts/skill-approval.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
 import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
@@ -82,7 +83,7 @@ import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
 import { skillTestGate } from '../scripts/skill-tests.mjs';
-import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile } from '../scripts/test-header.mjs';
+import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile, header as testHeader } from '../scripts/test-header.mjs';
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
 import { personRedirect, requireOperatorRepo, operatorRepo, operatorProfile, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
@@ -973,6 +974,7 @@ function removeSkill(ctx, name) {
   const hit = readSkills(ctx.brainDir).find((s) => s.skillName === name);
   if (!hit) fail(`skill ${name} does not exist`);
   if (hit.owner === 'operator') fail(`skill ${name} belongs to the operator (skills/operator); propose the removal instead (P-032)`);
+  requireApprover(ctx, ctx.brainDir, ctx.policy, name, 'its removal', hit.path);
   const dir = path.dirname(hit.path);
   const files = fs.readdirSync(path.join(ctx.brainDir, dir), { recursive: true }).map(String)
     .filter((f) => fs.statSync(path.join(ctx.brainDir, dir, f)).isFile()).map((f) => path.posix.join(dir, f.split(path.sep).join('/')));
@@ -1028,7 +1030,6 @@ function approvedSave(ctx, what) {
   if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047); the approver answers in a dialog of this turn or in a message with the stamp of an operator (comms send --stamp)`);
   return approved;
 }
-const skillApprover = (ctx) => String(ctx.policy?.skills?.approver || '').trim();
 /**
  * --fix bug|supplier (operator 2026-12-13, decision of a project brain: "vyslovene chyby (teda bugy a nie feature alebo
  * modifikacie alebo vynimky) tie netreba schvalovat a mozu sa hned adaptovat. Bugy okamzite, ostatne akekolvek zmeny na
@@ -1056,33 +1057,64 @@ const fixNote = (fix) => (fix ? `; fix ${fix.kind} without approval (${fix.reaso
 const fixLine = (name) => (args.fix !== undefined ? `tell the operator in your reply: skill ${name} saved without approval as a fix (${args.fix}): ${String(args.reason).trim()} (${FIX_RULE})` : '');
 /**
  * Brain policy skills.approver (mail 20261130T220530669Z: the operator of a project named one person who creates and
- * approves skills, and P-003 and P-005 made the agent create them alone): a new skill and a change of a skill's meaning
- * are saved only with --approved; a cosmetic edit passes. `before` is the saved text, null for a new skill. A script
- * is what the skill does, so a change of one needs the same approval (`scripts`, changedScripts; operator 2026-12-07:
- * an exception was saved into the scripts of a skill with no yes of the approver). Returns the commit note of the
- * approval. An empty policy value keeps P-005 (no approval).
+ * approves skills, and P-003 and P-005 made the agent create them alone): a new skill, every change of its text and of
+ * what it runs are saved only with their yes. `before` is the saved text, null for a new skill. A script is what the skill
+ * does, so a change of one needs the same approval (`scripts`, changedScripts; operator 2026-12-07: an exception was saved
+ * into the scripts of a skill with no yes of the approver). Who approves and what proves the yes: skill-approval.mjs
+ * (`rel`: the SKILL.md of an existing brain skill; `files`: () => { before, after }, the changed files for the check that a
+ * fix made where the approver is not is only a fix). Returns the commit note of the approval. Nobody to approve: P-005.
  */
-function requireSkillApproval(ctx, name, before, next, scripts = []) {
+function requireSkillApproval(ctx, name, before, next, { scripts = [], rel = null, files = null } = {}) {
   const fix = skillFix(ctx, name, before === null);
-  const who = skillApprover(ctx);
-  if (!who) return fixNote(fix);
+  const right = skillApprover(ctx.brainDir, ctx.policy, rel);
+  if (!right) return fixNote(fix);
   const diff = before === null ? null : meaningDiff(before, next);
-  if ((diff && !diff.length && !scripts.length) || fix) return fixNote(fix);
-  const why = diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; ');
+  if (diff && !diff.length && !scripts.length) return fixNote(fix);
+  if (fix && right.here) return fixNote(fix);
+  const given = typeof args.approved === 'string' && args.approved.trim().length >= 2;
+  const stamp = !right.here ? stampedYes(ctx.brainDir, ctx.thread, right, name) : null;
+  const note = (by) => `; approved by ${right.who}${by}: ${String(args.approved).trim().slice(0, 120)}`;
+  if (given && stamp) return note(` (message ${stamp.id})`);
+  const more = fix ? notOnlyFix(ctx, { who: right.who, ...fix, ...files() }) : null;
+  if (fix && !more) return fixNote(fix);
+  if (right.here && approvedSave(ctx, 'a skill cannot be approved')) return note('');
+  const why = more || (diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its text (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; '));
   // report-b75ba47e: the refusal named only --approved, so threads asked the operator for the approval of a bug fix.
-  const fixWay = before === null ? '' : `A fix needs no approval: an edit that fixes a bug (the skill did something it should not) saves again with --fix bug --reason "<what the skill did that it should not>"; one that adapts the skill to a supplier change the operator confirmed, with --fix supplier --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words>" (${FIX_RULE}). `;
-  if (!approvedSave(ctx, 'a skill cannot be approved')) fail(`skill ${name}: this brain saves a skill only with the approval of ${who} (policy skills.approver); ${why}. ${fixWay}Approval: give ${who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>". Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
-  return `; approved by ${who}: ${String(args.approved).trim().slice(0, 120)}`;
+  const fixWay = before === null || fix ? '' : `A fix needs no approval: an edit that fixes a bug (the skill did something it should not) saves again with --fix bug --reason "<what the skill did that it should not>"; one that adapts the skill to a supplier change the operator confirmed, with --fix supplier --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words>" (${FIX_RULE}). `;
+  const ask = right.here ? `Approval: give ${right.who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>"` : askApprover(right, name);
+  fail(`skill ${name}: this brain saves a skill only with the approval of ${right.who} (${right.machines ? 'policy skills.approver' : 'the author of the skill'}); ${why}. ${fixWay}${ask}. Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
+}
+
+/**
+ * A skill removed (--remove, share --retire) or copied into another brain (share): on the machine of the approver the call
+ * is their yes, elsewhere their stamped message. brainDir, policy: the brain that changes.
+ */
+function requireApprover(ctx, brainDir, policy, name, what, rel = null) {
+  const right = skillApprover(brainDir, policy, rel);
+  if (!right || right.here || stampedYes(ctx.brainDir, ctx.thread, right, name)) return;
+  fail(`skill ${name}: ${what} needs the approval of ${right.who}; nothing written. ${askApprover(right, name)}`);
+}
+
+/** The changed files of an edit, before and after, without the tests: what notOnlyFix reads. */
+function editedFiles(dir, oldText, next, files, removed) {
+  const old = (b) => readText(path.join(dir, b), null);
+  const code = files.map((f) => [f.base, readText(path.resolve(String(f.src)), null)]).filter(([b, text]) => !isTestFile(b, text || ''));
+  return {
+    before: { 'SKILL.md': oldText, ...Object.fromEntries([...code.map(([b]) => b), ...removed].map((b) => [b, old(b)])) },
+    after: { 'SKILL.md': next, ...Object.fromEntries(code) },
+  };
 }
 
 /**
  * The scripts this call changes in what the skill does: a script of the call that is new or whose text differs from the
  * saved one, and a removed script. A test and a text file are not among them (a test changes no step of the skill, the
- * text has its own check of meaning).
+ * text has its own check of meaning), but the removal of a lasting test ("// keep:") is: it guards what the skill does
+ * (operator 2026-12-19). The tests the test budget removes are no choice of the call; the commit names them.
  */
 function changedScripts(files, removed, skillDir) {
   const changed = files.filter((f) => !f.doc).filter((f) => { const next = readText(path.resolve(String(f.src)), null); return next !== null && !isTestFile(f.base, next) && next !== readText(path.join(skillDir, f.base), null); }).map((f) => f.base);
-  const gone = removed.filter((b) => !SKILL_DOC.test(b) && !isTestFile(b, readText(path.join(skillDir, b), '') || ''));
+  const lasting = (text) => { const h = testHeader(text); return Boolean(h.keep || h.guarded); };
+  const gone = removed.filter((b) => { const text = readText(path.join(skillDir, b), '') || ''; return !SKILL_DOC.test(b) && (!isTestFile(b, text) || lasting(text)); });
   return [...changed, ...gone];
 }
 /** --remove-script and --remove-doc of this call: the file names. */
@@ -1164,7 +1196,7 @@ function saveSkill(ctx) {
   // A new skill of a thread that works in one repo goes into that repo (operator 2026-12-08). Only the sessions of its
   // store deploy a skill, so the default is strict: the text must name the repo or a file of it. A part of a skill
   // system (--part-of: repo skills have no parts) and a skill of the operator (P-032) stay in the brain.
-  if (!hit && args.content !== undefined && sed === null && partOf === undefined && !(args.approved !== undefined && !skillApprover(ctx))) {
+  if (!hit && args.content !== undefined && sed === null && partOf === undefined && !(args.approved !== undefined && !approverOf(ctx.policy))) {
     const own = newRecordRepo(ctx, projectRepo(ctx), 'skill', [name, args.description, args.content], { strict: true });
     if (own) return saveRepoSkill(ctx, own, name);
   }
@@ -1198,18 +1230,18 @@ function saveSkill(ctx) {
     if (sed === null && !args.replace && !scriptOnly) requireRefactor(hit.skillName, rel, parsed.body);
     const body = scriptOnly ? parsed.body : sed !== null ? sed.reduce((b, e) => applySed(b, e), parsed.body) : `${String(args.content).trim()}\n`;
     const next = serializeFrontmatter(data, body);
-    // P-032 (operator 2026-11-07): an operator skill changes without approval only when its meaning stays (cosmetic
-    // edit, refactor); a change of meaning is reported to the operator and saved with --approved after their yes.
-    // The meaning of a skill is its body with its text files: a part moved into a text file is not lost.
+    // P-032 (operator 2026-11-07): an operator skill changes without approval only by a cosmetic edit (markup, moved
+    // lines); another change of its text is reported to the operator and saved with --approved after their yes.
+    // The text of a skill is its body with its text files: a part moved into a text file is not lost.
     const absDir = path.join(ctx.brainDir, dir);
     const [wholeBefore, wholeNext] = [withDocs(oldText, skillDocs(absDir)), withDocs(next, skillDocs(absDir, { pending: pendingDocs, removed: removeList }))];
     if (hit.owner === 'operator') {
       const diff = meaningDiff(wholeBefore, wholeNext);
-      const approved = approvedSave(ctx, 'an operator skill cannot change meaning');
-      if (diff.length && !approved && args.fix === undefined) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its meaning (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
+      const approved = approvedSave(ctx, 'an operator skill cannot change');
+      if (diff.length && !approved && args.fix === undefined) fail(`skill ${hit.skillName} belongs to the operator: this edit changes its text (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''}). Show the operator the change and why; after their yes save it again with --approved "<their words>" (P-032)`);
     }
     // The approver of the brain also covers a skill of the operator: its text passed P-032 above, its scripts are checked here.
-    approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, changedScripts(files, removeList, absDir));
+    approval = requireSkillApproval(ctx, hit.skillName, wholeBefore, wholeNext, { scripts: changedScripts(files, removeList, absDir), rel, files: () => editedFiles(absDir, oldText, next, files, removeList) });
     ops.push({ path: rel, content: next });
     if ((args.description && String(args.description).trim() !== String(parsed.data.description || '').trim()) || Object.keys(pendingDocs).some((b) => !fs.existsSync(path.join(absDir, b)))) widened = { description: data.description, body: wholeNext };
   } else {
@@ -1284,7 +1316,7 @@ function saveSkill(ctx) {
 
 /** Skill of one repo (`<repo>/agentic/skills/<name>/`): agentic only, one name per domain (skills-sync deploys both). */
 function saveRepoSkill(ctx, repo, name) {
-  if (args.approved !== undefined && !skillApprover(ctx)) fail('skills of a repo are agentic only; operator skills stay in brain (P-032)');
+  if (args.approved !== undefined && !approverOf(ctx.policy)) fail('skills of a repo are agentic only; operator skills stay in brain (P-032)');
   if (workflowSkillNames().includes(name)) fail(`"${name}" is a workflow skill name; choose another (P-024)`);
   const inBrain = readSkills(ctx.brainDir).find((sk) => sk.skillName === name);
   if (inBrain) fail(`skill ${name} exists in brain (${inBrain.path}): one skill name per domain; move it: save.mjs move ${path.posix.dirname(inBrain.path)} --repo ${repo}`);
@@ -1299,6 +1331,7 @@ function saveRepoSkill(ctx, repo, name) {
   if (args.remove) {
     if (!hit) fail(`skill ${name} does not exist in repo ${repo}`);
     if (!args.reason) fail('--remove needs --reason "superseded by workflow:<skill> | P-XXX | ..."');
+    requireApprover(ctx, ctx.brainDir, ctx.policy, name, 'its removal');
     const files = fs.existsSync(dirAbs) ? fs.readdirSync(dirAbs, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dirAbs, f)).isFile()) : [];
     out(formatRepoWrite(repoWrite(ctx, repo, { ops: files.map((f) => ({ path: dataRel(kdir, 'skills', name, toPosixPath(f)), remove: true })), message: `remove skill ${name}: ${args.reason}` })));
     const notDeployed = deploySkills(ctx);
@@ -1333,7 +1366,7 @@ function saveRepoSkill(ctx, repo, name) {
   }
   const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
   const fullText = withDocs(text, skillDocs(dirAbs, { pending: pendingDocs, removed: removeList }));
-  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, changedScripts(files, removeList, dirAbs));
+  const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, { scripts: changedScripts(files, removeList, dirAbs), files: () => editedFiles(dirAbs, oldText, text, files, removeList) });
   const ops = [{ path: rel, content: text }];
   const scripts = [];
   const runners = new Map();
@@ -1884,6 +1917,7 @@ function retireShared(ctx, names, to) {
   for (const name of names) {
     const destRel = dataRel(to, 'skills', AGENTIC_OWNER, name);
     if (!fs.existsSync(path.join(to, destRel, 'SKILL.md'))) fail(`save.mjs share --retire: no agentic skill ${name} in ${toPosixPath(to)} (skills/${AGENTIC_OWNER}/; a skill of the operator is not retired from here, P-032); nothing written`);
+    requireApprover(ctx, to, loadPolicy(to), name, `its removal in ${toPosixPath(to)}`, `${destRel}/SKILL.md`);
     dirs.push(path.join(to, destRel));
     for (const f of skillFiles(path.join(to, destRel))) ops.push({ path: `${destRel}/${f}`, remove: true });
   }
@@ -1916,6 +1950,7 @@ function saveShare(ctx) {
     if (!fs.existsSync(path.join(src, 'SKILL.md'))) fail(`save.mjs share: no agentic skill ${name} in this brain (${toPosixPath(src)}); save it first (save.mjs skill)`);
     if (git(['status', '--porcelain', '--', rel], { cwd: ctx.brainDir }).stdout.trim()) fail(`save.mjs share: ${rel} has changes not saved in this brain; the saved state is shared (save.mjs skill first)`);
     const destRel = dataRel(to, 'skills', AGENTIC_OWNER, name);
+    requireApprover(ctx, to, loadPolicy(to), name, `its copy into ${toPosixPath(to)}`, `${destRel}/SKILL.md`);
     const files = skillFiles(src);
     for (const f of files) {
       const buf = fs.readFileSync(path.join(src, f));

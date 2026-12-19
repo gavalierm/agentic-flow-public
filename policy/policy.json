@@ -134,7 +134,8 @@
     ]
   },
   "skills": {
-    "approver": ""
+    "approver": "",
+    "approver_machine": []
   },
   "thread_title": {
     "command": "t3 thread show --json"

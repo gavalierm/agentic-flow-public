@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setup, startComms, commsClient } from './helpers.mjs';
+import { setup, startComms, commsClient, cleanEnv } from './helpers.mjs';
+import { machineName } from '../scripts/config.mjs';
 import { dialogApproval, handStamp } from '../scripts/bypass.mjs';
 import { trustedStamp } from '../scripts/comms.mjs';
 
@@ -50,6 +51,7 @@ test('the stamp: only a dialog whose chosen option shows the whole text; the rec
     assert.equal(st.turn_source, 'wake');
     assert.ok(st.stamp_at >= st.turn_started_at, JSON.stringify(st));
     assert.ok(st.dialog_lifts.some((l) => l.text.includes(TEXT)), 'the targets the text names are open (P-018)');
+    assert.deepEqual(st.stamped.map((m) => [m.id, m.by, m.text]), [[id, machineName(cleanEnv()), TEXT]], 'the proof of a yes of the approver of skills (skill-approval.mjs)');
     // A stamp of another brain stays data; a stamp written by hand never reaches the client.
     assert.equal(trustedStamp({ stamp: { maintainer: false }, from_brain: 'other' }, 'mine'), false);
     assert.equal(trustedStamp({ stamp: { maintainer: true }, from_brain: 'other' }, 'mine'), true);

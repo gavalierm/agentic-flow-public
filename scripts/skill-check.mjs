@@ -417,32 +417,31 @@ function testRotation(dir, text) {
 }
 
 /**
- * Facts of a skill text whose change changes its meaning: commands and paths (code spans), principle and skill
- * references, "nie" lines, numbers with units. A cosmetic edit or refactor keeps them all (operator 2026-11-07:
- * an operator skill changes without approval only when the meaning stays).
+ * What a skill text says: its description, its commands and paths (code spans) and every sentence of the body without
+ * markup, quotes, commas and letter case. A step keeps its number, so steps in another order are another text.
  */
 export function skillFacts(text) {
   const { data, body } = parseFrontmatter(text);
-  const facts = new Set();
-  const norm = (s) => s.replace(/\s+/g, ' ').trim();
-  for (const m of body.matchAll(/`([^`\n]+)`/g)) facts.add(`code:${norm(m[1])}`);
-  for (const m of body.matchAll(/\bP-\d{3}\b|\bworkflow:[a-z][a-z0-9-]*/g)) facts.add(`ref:${m[0]}`);
-  for (const l of body.split('\n')) if (/^\s*nie\s/i.test(l)) facts.add(`nie:${norm(l).replace(/[.;]$/, '')}`);
-  for (const m of body.matchAll(/\b\d+(?:[.,]\d+)?\s?(?:s|ms|min|h|KB|MB|%|×|x)\b/g)) facts.add(`num:${norm(m[0])}`);
-  facts.add(`description:${norm(String(data.description || ''))}`);
+  const facts = new Set([`description:${String(data.description || '').replace(/\s+/g, ' ').trim()}`]);
+  for (const m of body.matchAll(/`([^`\n]+)`/g)) facts.add(`code:${m[1].replace(/\s+/g, ' ').trim()}`);
+  for (const line of body.split('\n')) {
+    const plain = line.replace(/^\s*(\d+)[.)]\s+/, '$1 ').replace(/^\s*[-*+>#|]+\s+/, '').replace(/[*_`"'„“”‚‘’,()[\]|]/g, ' ').toLowerCase();
+    for (const s of plain.split(/[.;:!?…]+(?=\s|$)|\s[–—-]\s/)) if (/[\p{L}\p{N}]/u.test(s)) facts.add(`text:${s.replace(/\s+/g, ' ').trim()}`);
+  }
   return facts;
 }
 
-/** What an edit lost or added ([] = meaning kept). The case of a domain folder (~/agentic/alice -> Alice) is not meaning. */
+/**
+ * What an edit lost or added ([] = the text says the same). Every other word is a change (operator 2026-12-13: "ostatne
+ * akekolvek zmeny na schvalenie"): until 2026-12-19 only commands, numbers, "nie" lines and a growth over 15 % counted, and
+ * a new rule written as a plain sentence passed as a rewording. Markup, spaces, moved lines and the case of a domain
+ * folder (~/agentic/alice -> Alice) are no change.
+ */
 export function meaningDiff(before, after) {
   const fix = (f) => f.replace(/agentic\/([A-Za-z])/g, (m, c) => `agentic/${c.toLowerCase()}`);
   const a = new Set([...skillFacts(before)].map(fix));
   const b = new Set([...skillFacts(after)].map(fix));
-  const diff = [...[...a].filter((f) => !b.has(f)).map((f) => `lost ${f}`), ...[...b].filter((f) => !a.has(f)).map((f) => `added ${f}`)];
-  // Rewording keeps the length; new sentences are new meaning.
-  const words = (t) => parseFrontmatter(t).body.split(/\s+/).filter(Boolean).length;
-  if (words(after) > words(before) * 1.15 + 10) diff.push(`added text (${words(before)} -> ${words(after)} words)`);
-  return diff;
+  return [...[...a].filter((f) => !b.has(f)).map((f) => `lost ${f}`), ...[...b].filter((f) => !a.has(f)).map((f) => `added ${f}`)].map((f) => (f.length > 160 ? `${f.slice(0, 160)}…` : f));
 }
 
 export function formatFindings(results) {

@@ -43,12 +43,20 @@ test('skill --replace over a commit of another thread is refused until --base na
   } finally { fx.cleanup?.(); }
 });
 
+/** The brain names an approver of skills; the policy of skills counts only as committed (RIGHTS_SECTIONS). */
+function withApprover(fx) {
+  fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ skills: { approver: 'Jana', approver_machine: 'jana-pc' } })}\n`);
+  fx.git(fx.brain, 'add', 'policy.json');
+  fx.git(fx.brain, 'commit', '-qm', 'policy', '--no-verify');
+}
+
 // Brain policy skills.approver (mail 2026-11-30: the operator of a project named one person who approves skills).
-test('with policy skills.approver a new skill and a change of meaning need --approved; a rewording passes', () => {
+test('with policy skills.approver a new skill and every change of the text need --approved; markup and moved lines pass', () => {
   const fx = setup({ thread: 'sa1', remote: false });
   try {
-    fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ skills: { approver: 'Jana' } })}\n`);
-    const save = (extra) => fx.run('save.mjs', ['skill', 'sa-demo', '--origin', 'routine', ...extra]);
+    withApprover(fx);
+    const here = { env: { WORKFLOW_MACHINE_ID: 'jana-pc' } };
+    const save = (extra) => fx.run('save.mjs', ['skill', 'sa-demo', '--origin', 'routine', ...extra], here);
     const fresh = ['--description', 'Použi, keď skúšaš schválenie skillu.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'];
     let r = save(fresh);
     assert.notEqual(r.status, 0, r.out);
@@ -59,8 +67,12 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     assert.equal(r.status, 0, r.out);
     r = save(['--sed', 's/zabudne krok/stratia dáta/']);
     assert.notEqual(r.status, 0, r.out);
-    assert.match(r.out, /changes its meaning[\s\S]*--fix bug --reason/, 'report-b75ba47e: the refusal names the fix way');
-    assert.equal(save(['--sed', 's/Urob krok jeden/Sprav krok jeden/']).status, 0, 'rewording keeps the meaning');
+    assert.match(r.out, /changes its text[\s\S]*--fix bug --reason/, 'report-b75ba47e: the refusal names the fix way');
+    // Operator 2026-12-19: a new rule in a plain sentence passed as a rewording, so every other word needs the yes.
+    r = save(['--sed', 's/Urob krok jeden\\./Urob krok jeden. Krok dva sa nespomína./']);
+    assert.match(r.out, /added text:krok dva sa nespomína/);
+    assert.equal(save(['--sed', 's/Urob krok jeden/**Urob** krok jeden/']).status, 0, 'markup is no change');
+    assert.equal(save(['--sed', 's/\\*\\*Urob\\*\\* krok jeden/Sprav krok jeden/', '--approved', 'áno, preformuluj']).status, 0, 'a rewording with the yes');
     // A script is what the skill does (operator 2026-12-07): a new one, a changed one and a removed one need the yes too.
     const script = path.join(fx.root ?? fx.brain, 'print-step.mjs');
     const withScript = (text, extra = []) => { fs.writeFileSync(script, text); return save(['--sed', 's/Sprav krok jeden[^\n]*/Sprav krok jeden: print-step.mjs/', '--script', script, ...extra]); };
@@ -88,7 +100,7 @@ test('with policy skills.approver a new skill and a change of meaning need --app
     assert.match(save(['--script', script, '--fix', 'supplier', '--reason', 'dodávateľ zmenil formát']).out, /operator <YYYY-MM-DD>/);
     assert.equal(save(['--script', script, '--fix', 'supplier', '--reason', 'dodávateľ zmenil formát; operator 2026-12-13: áno, prispôsob']).status, 0);
     assert.match(save(['--script', script, '--fix', 'feature', '--reason', 'nová možnosť pre operátora']).out, /--fix feature: bug .* \| supplier/);
-    r = fx.run('save.mjs', ['skill', 'sa-new', '--origin', 'error', '--fix', 'bug', '--reason', 'nový skill nie je oprava chyby', ...fresh]);
+    r = fx.run('save.mjs', ['skill', 'sa-new', '--origin', 'error', '--fix', 'bug', '--reason', 'nový skill nie je oprava chyby', ...fresh], here);
     assert.match(r.out, /a new skill is no fix/);
   } finally { fx.cleanup?.(); }
 });
@@ -146,9 +158,9 @@ test('--approved in a turn started by a message: refused, accepted after a stamp
   const { threadStateFile } = await import('../scripts/config.mjs');
   const fx = setup({ thread: 'sa2', remote: false });
   try {
-    fs.writeFileSync(path.join(fx.brain, 'policy.json'), `${JSON.stringify({ skills: { approver: 'Jana' } })}\n`);
+    withApprover(fx);
     const state = (extra) => { const f = threadStateFile(fx.brain, 'sa2'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa2', turn_source: 'wake', turn_started_at: '2026-12-15T18:00:00.000Z', ...extra })); };
-    const save = () => fx.run('save.mjs', ['skill', 'sa-wake', '--origin', 'routine', '--description', 'Použi, keď skúšaš schválenie pečiatkou.', '--content', 'Urob krok.\n\nnie ručne, lebo sa zabudne krok', '--approved', 'Jana 2026-12-15: schvaľujem']);
+    const save = () => fx.run('save.mjs', ['skill', 'sa-wake', '--origin', 'routine', '--description', 'Použi, keď skúšaš schválenie pečiatkou.', '--content', 'Urob krok.\n\nnie ručne, lebo sa zabudne krok', '--approved', 'Jana 2026-12-15: schvaľujem'], { env: { WORKFLOW_MACHINE_ID: 'jana-pc' } });
     state({});
     let r = save();
     assert.notEqual(r.status, 0, r.out);
@@ -156,6 +168,73 @@ test('--approved in a turn started by a message: refused, accepted after a stamp
     state({ stamp_at: '2026-12-15T18:01:00.000Z' });
     r = save();
     assert.equal(r.status, 0, r.out);
+  } finally { fx.cleanup?.(); }
+});
+
+// Operator 2026-12-19: on another machine a dialog "approved by <approver>" was answered by that machine's operator and the
+// save named the approver. There only a stamped message of the approver's machine that names the skill is their yes.
+test('off the machine of the approver: their dialog is no yes, a stamped message of their machine is; a fix is checked; the policy stays', async () => {
+  const { threadStateFile } = await import('../scripts/config.mjs');
+  const fx = setup({ thread: 'sa3', remote: false });
+  try {
+    withApprover(fx);
+    const now = new Date().toISOString();
+    const state = (stamped = []) => { const f = threadStateFile(fx.brain, 'sa3'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa3', turn_source: 'operator', turn_started_at: '2026-12-15T18:00:00.000Z', dialog_answered_at: now, dialog_lifts: [{ at: now, text: 'Zmeniť skills.approver „Jana“ „Peter“ skills.approver_machine „jana-pc“ „other-pc“?\nZmeniť' }], stamped })); };
+    const at = (machine, judge) => ({ env: { WORKFLOW_MACHINE_ID: machine, ...(judge ? { WORKFLOW_OVERLAP_JUDGE: 'on', WORKFLOW_OVERLAP_JUDGE_CMD: `cat > ${path.join(fx.root, 'asked.txt')}; echo '${JSON.stringify({ overlaps: [], ...judge })}'` } : {}) } });
+    const save = (extra, opts = at('other-pc')) => fx.run('save.mjs', ['skill', 'sa-far', '--origin', 'routine', ...extra], opts);
+    const fresh = ['--description', 'Použi, keď skúšaš schválenie na inom stroji.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'];
+    state();
+    let r = save([...fresh, '--approved', 'Jana to schválila']);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /approval of Jana[\s\S]*a dialog or a word of the operator of this machine \(other-pc\) is not their yes[\s\S]*--maintainer/);
+    // a stamp of the own machine, one that names another skill and one of yesterday prove nothing
+    const msg = (extra) => ({ id: 'm1', by: 'jana-pc', at: now, text: 'Súhlasím so skillom sa-far v tomto znení.', ...extra });
+    for (const bad of [{ by: 'other-pc' }, { text: 'Súhlasím so skillom sa-far-two.' }, { at: new Date(Date.now() - 25 * 3600000).toISOString() }]) {
+      state([msg(bad)]);
+      assert.notEqual(save([...fresh, '--approved', 'súhlasím']).status, 0, JSON.stringify(bad));
+    }
+    state([msg({})]);
+    r = save([...fresh, '--approved', 'súhlasím']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(fx.git(fx.brain, 'log', '-1', '--format=%s'), /approved by Jana \(message m1\): súhlasím/);
+    // a fix: the judge holds what is more than a fix; a decision this account has just saved is a new request, not a bug
+    state();
+    const fix = (reason, opts) => save(['--sed', 's/krok jeden/krok jeden aj s kódom/', '--fix', 'bug', '--reason', reason], opts);
+    r = fix('krok jeden zahodil kód výrobku', at('other-pc', { allowed: false, why: 'B: zahodený údaj' }));
+    assert.match(r.out, /this is more than a fix: B: zahodený údaj[\s\S]*not their yes/);
+    assert.match(fs.readFileSync(path.join(fx.root, 'asked.txt'), 'utf8'), /\n-Urob krok jeden\.\n\+Urob krok jeden aj s kódom\./);
+    fs.mkdirSync(path.join(fx.brain, 'decisions'), { recursive: true });
+    fs.writeFileSync(path.join(fx.brain, 'decisions', 'd-0007-kod.md'), `---\nkey: D-0007\nid: D-0007\ntitle: "Kód"\nstatus: valid\norigin: operator\ncreated: ${now.slice(0, 10)}\n---\n**Rozhodnuté:** kód\n`);
+    const passes = at('other-pc', { allowed: true, why: 'oprava' });
+    assert.match(fix('krok jeden nezapísal kód podľa D-0007', passes).out, /D-0007 was saved on this machine in the last 14 days/);
+    assert.match(fix('krok jeden zahodil kód výrobku').out, /did not run \(judge off/, 'no check, no save');
+    r = fix('krok jeden zahodil kód výrobku', passes);
+    assert.equal(r.status, 0, r.out);
+    // the other ways to the same file and to the policy
+    assert.match(fx.run('save.mjs', ['skill', 'sa-far', '--remove', '--reason', 'netreba'], at('other-pc')).out, /its removal needs the approval of Jana/);
+    assert.match(fx.run('brain.mjs', ['write', 'skills/agentic/sa-far/SKILL.md', '--message', 'x', '--content', 'x'], at('other-pc')).out, /only by save\.mjs skill/);
+    const approver = (machine) => fx.run('brain.mjs', ['approver', 'Peter', '--machine', 'other-pc'], at(machine));
+    assert.match(approver('other-pc').out, /only a thread on jana-pc changes it/, 'a yes in a dialog of the other machine does not hand the approval over');
+    r = approver('jana-pc');
+    assert.equal(r.status, 0, r.out);
+    assert.match(fx.run('brain.mjs', ['approver'], at('jana-pc')).out, /approver of skills: Peter on other-pc/);
+  } finally { fx.cleanup?.(); }
+});
+
+// Operator 2026-12-19: without an approver in the policy the author of a skill approves its changes.
+test('without a policy approver an edit of a skill of another operator needs their yes; own skills and a brain of one machine do not', () => {
+  const fx = setup({ thread: 'sa4', remote: false });
+  try {
+    const save = (extra, opts) => fx.run('save.mjs', ['skill', 'sa-author', '--origin', 'routine', ...extra], opts);
+    const other = { env: { GIT_AUTHOR_NAME: 'Jana', GIT_AUTHOR_EMAIL: 'jana@t' } };
+    let r = save(['--description', 'Použi, keď skúšaš autora skillu.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'], other);
+    assert.equal(r.status, 0, r.out);
+    for (const m of ['a-pc', 'b-pc']) fs.rmSync(path.join(fx.brain, 'logs', m), { recursive: true, force: true });
+    assert.equal(save(['--sed', 's/krok jeden/krok prvý/']).status, 0, 'one machine: another git name is the same person');
+    for (const m of ['a-pc', 'b-pc']) fs.mkdirSync(path.join(fx.brain, 'logs', m), { recursive: true });
+    r = save(['--sed', 's/krok prvý/krok druhý/']);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /approval of Jana \(the author of the skill\)/);
   } finally { fx.cleanup?.(); }
 });
 

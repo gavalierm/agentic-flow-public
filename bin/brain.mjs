@@ -9,14 +9,16 @@
 //                                                       thread is set on the mail server, instance.json maintainer.thread)
 //   brain.mjs supervisor [--persona <name>|none] [--comms <project>/<topic>|@<persona>/main|none]   who the supervisor is
 //                                            (the sender of its mail) and its mail address (policy supervisor, plan O5)
+//   brain.mjs approver [<name> --machine <id>[,<id>] | none]   who approves skills and on which machines they answer
+//                                            (policy skills.approver, skills.approver_machine; P-005)
 //   brain.mjs resolve <file> --keep local|remote   settle a disagreement the sync could not settle by itself (P-040)
 //   brain.mjs freeze [on --until <version> --reason "<why>" [--allow <topic>,..] [--repos <repo>,..] | off | allow <topic>,..]
 //                                            freeze of the workflow and the mail during a rebuild (policy freeze, P-074,
 //                                            agent-alice/D-0092): no new code topic outside the allowed (reports are still taken in)
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, readStdin, fail } from '../scripts/util.mjs';
-import { loadContext, loadPolicy, foreignProjectCwd, isWakeTurn, readThreadState } from '../scripts/config.mjs';
+import { parseArgs, readStdin, fail, isInside } from '../scripts/util.mjs';
+import { loadContext, loadPolicy, foreignProjectCwd, isWakeTurn, readThreadState, approverOf, machineName } from '../scripts/config.mjs';
 import { turnLifts } from '../scripts/bypass.mjs';
 import { maintainerOf, repoSlug } from '../scripts/report.mjs';
 import { supervisorOf, parseAddress } from '../scripts/comms.mjs';
@@ -33,6 +35,18 @@ try {
   // write and remove from another project's dir or brain would land in the session's brain (exported WORKFLOW_PROJECT_DIR).
   const foreign = (cmd === 'write' || cmd === 'remove') ? foreignProjectCwd(ctx, args.project) : null;
   if (foreign) fail(foreign);
+  // The policy as its file holds it, and its one writer, for the setters below (a hand edit of policy.json is refused).
+  const policyFile = () => {
+    if (!ctx.brainDir) fail('brain unavailable');
+    const file = dataPath(ctx.brainDir, 'policy');
+    try { return (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'))) || {}; } catch (err) { return fail(`${dataRel(ctx.brainDir, 'policy')} is not valid JSON (${err.message}); fix it first`); }
+  };
+  const writePolicy = (next, message) => {
+    const rel = dataRel(ctx.brainDir, 'policy');
+    return formatWriteResult(brainWrite({ brainDir: ctx.brainDir, thread: ctx.thread, policy: loadPolicy(ctx.brainDir) }, { ops: [{ path: rel, content: `${JSON.stringify(next, null, 2)}\n` }], message }), [rel]);
+  };
+  // Where a person approves skills, a skill is written only by save.mjs skill, which checks their yes (P-005).
+  if ((cmd === 'write' || cmd === 'remove') && target && ctx.brainDir && approverOf(ctx.policy) && isInside(dataPath(ctx.brainDir, 'skills'), path.resolve(ctx.brainDir, target))) fail(`${target}: ${approverOf(ctx.policy).who} approves skills in this brain, so a skill is written and removed only by save.mjs skill; nothing written`);
   if (cmd === 'write') {
     if (!target) fail('usage: brain.mjs write <path> --message "..." --content "..."');
     let content = args.content;
@@ -95,11 +109,7 @@ try {
     // flow-public#21: policy.maintainer (the issue repo of error.mjs report) had no writer; a hand edit of policy.json is
     // refused (P-013, P-040). `none` turns issues off (a report the maintainer thread cannot take is kept as a draft for
     // the operator, spec 7.5). The maintainer's thread is no brain setting: instance.json maintainer.thread of the mail server.
-    const file = dataPath(ctx.brainDir || '', 'policy');
-    const rel = dataRel(ctx.brainDir || '', 'policy');
-    if (!ctx.brainDir) fail('brain unavailable');
-    let policy = {};
-    try { if (fs.existsSync(file)) policy = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (err) { fail(`${rel} is not valid JSON (${err.message}); fix it first`); }
+    const policy = policyFile();
     const show = (m) => `maintainer thread: set on the mail server (instance.json maintainer.thread); repo ${m.repo ?? 'none'}`;
     if (args.comms !== undefined) fail('brain.mjs maintainer --comms is gone: the maintainer is a T3 thread set on the mail server (instance.json maintainer.thread); only --repo <github url>|none is a brain setting');
     if (args.repo === undefined) { process.stdout.write(`${show(maintainerOf(policy))}\n`); process.exit(0); }
@@ -114,18 +124,10 @@ try {
       else if (key === 'repo' && !repoSlug(v)) fail(`--repo ${v}: expected a github.com repository URL, or none`);
       else next[key] = v;
     }
-    const res = brainWrite({ brainDir: ctx.brainDir, thread: ctx.thread, policy: loadPolicy(ctx.brainDir) }, {
-      ops: [{ path: rel, content: `${JSON.stringify({ ...policy, maintainer: next }, null, 2)}\n` }],
-      message: `maintainer: ${show(maintainerOf({ maintainer: next }))}`,
-    });
-    process.stdout.write(`${formatWriteResult(res, [rel])}\n${show(maintainerOf({ maintainer: next }))}\n`);
+    process.stdout.write(`${writePolicy({ ...policy, maintainer: next }, `maintainer: ${show(maintainerOf({ maintainer: next }))}`)}\n${show(maintainerOf({ maintainer: next }))}\n`);
   } else if (cmd === 'supervisor') {
     // Plan O5: policy.supervisor {persona, comms}, written like the maintainer (a hand edit of policy.json is refused).
-    if (!ctx.brainDir) fail('brain unavailable');
-    const file = dataPath(ctx.brainDir, 'policy');
-    const rel = dataRel(ctx.brainDir, 'policy');
-    let policy = {};
-    try { if (fs.existsSync(file)) policy = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (err) { fail(`${rel} is not valid JSON (${err.message}); fix it first`); }
+    const policy = policyFile();
     const show = (v) => `supervisor persona ${v.persona ?? 'none'}; comms ${v.comms ?? 'none'}`;
     if (args.persona === undefined && args.comms === undefined) { process.stdout.write(`${show(supervisorOf(ctx.policy))}\n`); process.exit(0); }
     if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('the supervisor setting cannot change in a turn started by a message (P-047)');
@@ -139,18 +141,20 @@ try {
       else if (key === 'comms' && !(String(v).includes('/') && parseAddress(v, null)?.topic) && !parseAddress(v, null)?.persona) fail(`--comms ${v}: expected [<brain>[@<machine>]:]<project>/<topic> or @<persona>/main of the supervisor, or none`);
       else next[key] = v;
     }
-    const res = brainWrite({ brainDir: ctx.brainDir, thread: ctx.thread, policy: loadPolicy(ctx.brainDir) }, {
-      ops: [{ path: rel, content: `${JSON.stringify({ ...policy, supervisor: next }, null, 2)}\n` }],
-      message: `supervisor: ${show(supervisorOf({ supervisor: next }))}`,
-    });
-    process.stdout.write(`${formatWriteResult(res, [rel])}\n${show(supervisorOf(loadPolicy(ctx.brainDir)))}\n`);
+    process.stdout.write(`${writePolicy({ ...policy, supervisor: next }, `supervisor: ${show(supervisorOf({ supervisor: next }))}`)}\n${show(supervisorOf(loadPolicy(ctx.brainDir)))}\n`);
+  } else if (cmd === 'approver') {
+    // Operator 2026-12-19: the name alone proved nothing, so the policy also says where the approver answers.
+    const policy = policyFile();
+    const show = (p) => { const a = approverOf(p); return a ? `approver of skills: ${a.who} on ${a.machines.join(', ') || 'no machine (no yes can be checked)'}` : 'approver of skills: none (the agent saves skills, P-005)'; };
+    if (!target) { process.stdout.write(`${show(policy)}\n`); process.exit(0); }
+    if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('the approver of skills cannot change in a turn started by a message (P-047)');
+    const ids = typeof args.machine === 'string' ? args.machine.split(',').map((m) => m.trim()).filter(Boolean) : [];
+    if (target !== 'none' && !ids.length) fail(`usage: brain.mjs approver [<name> --machine <id>[,<id>] | none]  (the machines on which the approver answers; this one is ${machineName()})`);
+    const next = { ...policy, skills: { ...policy.skills, approver: target === 'none' ? '' : target, approver_machine: target === 'none' ? [] : ids } };
+    process.stdout.write(`${writePolicy(next, show(next))}\n${show(next)}\n`);
   } else if (cmd === 'freeze') {
     // P-074 (agent-alice/D-0092): one command turns the freeze on or off; the policy key is what the code reads.
-    if (!ctx.brainDir) fail('brain unavailable');
-    const file = dataPath(ctx.brainDir, 'policy');
-    const rel = dataRel(ctx.brainDir, 'policy');
-    let policy = {};
-    try { if (fs.existsSync(file)) policy = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (err) { fail(`${rel} is not valid JSON (${err.message}); fix it first`); }
+    const policy = policyFile();
     const now = freezeOf(policy);
     if (!target || target === 'status') { process.stdout.write(`${freezeLine(now)}\n`); process.exit(0); }
     if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('the freeze cannot change in a turn started by a message (P-047)');
@@ -176,16 +180,12 @@ try {
       fail('usage: brain.mjs freeze [status | on --until <version> --reason "<why>" [--allow <topic>,..] [--repos <repo>,..] | off | allow <topic>,..]');
     }
     const after = freezeOf(next);
-    const res = brainWrite({ brainDir: ctx.brainDir, thread: ctx.thread, policy: loadPolicy(ctx.brainDir) }, {
-      ops: [{ path: rel, content: `${JSON.stringify(next, null, 2)}\n` }],
-      message: after ? `freeze on until ${after.until} (allowed: ${after.allow.join(', ') || 'none'})` : 'freeze off',
-    });
-    process.stdout.write(`${formatWriteResult(res, [rel])}\n${freezeLine(after)}\n`);
+    process.stdout.write(`${writePolicy(next, after ? `freeze on until ${after.until} (allowed: ${after.allow.join(', ') || 'none'})` : 'freeze off')}\n${freezeLine(after)}\n`);
   } else if (cmd === 'status') {
     const frozen = freezeOf(ctx.policy);
     process.stdout.write(`brain ${ctx.brainDir}\nunpushed: ${unpushedCount(ctx.brainDir)}\n${frozen ? `${freezeLine(frozen)}\n` : ''}`);
   } else {
-    fail('usage: brain.mjs write|remove|sync|resolve|pin|maintainer|supervisor|freeze|status');
+    fail('usage: brain.mjs write|remove|sync|resolve|pin|maintainer|supervisor|approver|freeze|status');
   }
 } catch (err) {
   fail(err.message);

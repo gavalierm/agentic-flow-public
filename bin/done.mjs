@@ -26,7 +26,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
-import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
+import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout, approverOf } from '../scripts/config.mjs';
+import { askApprover } from '../scripts/skill-approval.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
 import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.mjs';
@@ -119,13 +120,13 @@ function doneUnit(ctx, id) {
   const p = recordNames(ctx, 'procedures.log', procedures, { thread: ctx.thread });
   const d = recordNames(ctx, 'derivations.log', derivations, { thread: ctx.thread });
   ops.push(p.op, d.op);
-  const approver = String(ctx.policy?.skills?.approver || '').trim();
+  const approver = approverOf(ctx.policy);
   for (const [name, n] of p.counts) {
     if (n >= ctx.policy.thresholds.procedure_repeats && procedures.includes(name)) {
       notes.push(rejectedProposal(ctx.brainDir, name)
         ? `procedure ${name} ${n}x: skill was rejected earlier, no new proposal (P-005)`
         : approver
-          ? `procedure ${name} ${n}x: this brain saves a skill only with the approval of ${approver} (policy skills.approver): give them the proposal (name, trigger, steps); after their yes save skill <name> --origin routine --from-procedure ${name} --approved "<their words>"`
+          ? `procedure ${name} ${n}x: this brain saves a skill only with the approval of ${approver.who} (policy skills.approver): ${approver.here ? 'give them the proposal (name, trigger, steps)' : askApprover(approver, '<name>')}; after their yes save skill <name> --origin routine --from-procedure ${name} --approved "<their words>"`
           : `procedure ${name} ${n}x: create the skill yourself, no operator approval (name, trigger, steps, script): save skill <name> --origin routine --from-procedure ${name} (P-005)`);
     }
   }

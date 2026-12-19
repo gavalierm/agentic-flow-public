@@ -122,12 +122,12 @@ export function policyIgnoredLine(ignored) {
 
 /**
  * Policy sections that set what an agent may do: the write boundary and its exceptions, the deny, ask and tool lists of
- * the harness, the limits of a destructive change and the release whose hooks enforce all of it. An agent changes none of them by its own decision, in either direction (operator 2026-11-22: an
+ * the harness, the limits of a destructive change, the release whose hooks enforce all of it and who approves skills. An agent changes none of them by its own decision, in either direction (operator 2026-11-22: an
  * agent with the home folder in domain.allow_outside could rewrite its own policy, and one removed the entry itself and
  * cut its own access). The brain writer asks for the operator's yes (rightsRefusal); the project layer is not concerned,
  * it only tightens (POLICY_KEY_CLASSES).
  */
-export const RIGHTS_SECTIONS = Object.freeze(['domain', 'harness', 'destructive', 'workflow_version']);
+export const RIGHTS_SECTIONS = Object.freeze(['domain', 'harness', 'destructive', 'workflow_version', 'skills']);
 
 const shown = (e) => (typeof e === 'string' ? e : JSON.stringify(e));
 
@@ -149,6 +149,17 @@ export function rightsChanges(before, after) {
   };
   for (const k of RIGHTS_SECTIONS) walk(isObj(before) ? before[k] : undefined, isObj(after) ? after[k] : undefined, k);
   return out;
+}
+
+/**
+ * Who approves skills is changed only on a machine of the approver the brain has (operator 2026-12-19): a yes of the
+ * operator of another machine, also at a terminal, would hand the approval over. `approver`: approverOf of the policy as
+ * committed. Returns the refusal, or null (also while the policy names no machine yet).
+ */
+export function approverRefusal(changes, approver) {
+  const keys = changes.map((c) => c.key).filter((k) => k.startsWith('skills'));
+  if (!approver?.machines.length || approver.here || !keys.length) return null;
+  return `policy ${keys.join(', ')}: ${approver.who} approves skills here, so only a thread on ${approver.machines.join(', ')} changes it (brain.mjs approver); nothing written`;
 }
 
 /** One line of the changes, the text the dialog shows the operator. */

@@ -30,6 +30,7 @@ import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine 
 import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, withLift } from '../scripts/bypass.mjs';
+import { keepStamped } from '../scripts/skill-approval.mjs';
 import { commsSettings, runClient, onceArgs, mailQueries, queryArgs, mailCount, formatMail, registerTopic, parseAddress, formatAddress, addressArgs, resolvedNote, ambiguousLine, topicProject, isMainTopic, categoryLabel, LEVELS, FORWARD_HEAD, dropNoticesCache, readObligations, ageText, supervisorOf, fromSupervisor, trustedStamp, threadMailBrain, machineMailFile } from '../scripts/comms.mjs';
 import { readTopic, mailboxTopics, heldTopics, heldBy, topicMailProject } from '../scripts/topic.mjs';
 import { brainName, brainIdOrNull } from '../scripts/brain-id.mjs';
@@ -207,10 +208,11 @@ function cmdReceive(ctx) {
     out('--- end ---');
   }
   // The stamp counts as the operator's answer in a dialog of this turn (dialogAnsweredInTurn) and opens the targets the
-  // text names (P-018 lifts), as the dialog in the sender's thread did.
+  // text names (P-018 lifts), as the dialog in the sender's thread did. It is also the proof that the approver of skills on
+  // the sender's machine said yes (scripts/skill-approval.mjs).
   if (stamped.length && ctx.brainDir && ctx.thread && !inSubagent()) {
     const at = new Date().toISOString();
-    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...stamped.reduce((s, m) => withLift(s, String(m.text || ''), m.stamp.answer, at), st), stamp_at: at }));
+    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...stamped.reduce((s, m) => keepStamped(withLift(s, String(m.text || ''), m.stamp.answer, at), m, at), st), stamp_at: at }));
   }
   if (failed) {
     out(`the pickup stopped here: the ${messages.length} message(s) above are picked (their bodies are above), the other mailboxes were not read: run comms receive again`);

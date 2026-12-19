@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
-import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, readThreadState } from './config.mjs';
-import { rightsChanges, rightsRefusal } from './policy-layers.mjs';
+import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, approverOf, readThreadState } from './config.mjs';
+import { rightsChanges, rightsRefusal, approverRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
 import { checkBrainFile } from './brain-checks.mjs';
 import { withLock as dirLock, stamp, live } from './lock.mjs';
@@ -836,8 +836,6 @@ function snapshot(brainDir, ops) {
  * same command in a terminal.
  */
 function policyRightsRefusal({ brainDir, thread, lifts }, ops) {
-  // A person at a terminal is the operator: a tool call of an agent has no terminal on its input and output.
-  if (process.stdin.isTTY && process.stdout.isTTY) return null;
   const rel = dataRel(brainDir, 'policy');
   const is = (p) => !!p && toPosix(p).replace(/^\.\//, '') === rel;
   const op = ops.find((o) => is(o.path) || is(o.from) || is(o.to));
@@ -850,7 +848,11 @@ function policyRightsRefusal({ brainDir, thread, lifts }, ops) {
     if (is(op.to)) after = parse(fs.readFileSync(path.join(brainDir, op.from), 'utf8'));
     else if (!op.remove && !op.from) after = parse(String(op.content ?? ''));
   } catch (err) { return `${rel}: the policy is written whole, as one valid JSON object (${err.message}); nothing written`; }
-  return rightsRefusal(rightsChanges(policyOver(before), policyOver(after)), lifts ?? (thread ? turnLifts(readThreadState(brainDir, thread)) : []));
+  const changes = rightsChanges(policyOver(before), policyOver(after));
+  const approver = approverRefusal(changes, approverOf(policyOver(before)));
+  // A person at a terminal is the operator: a tool call of an agent has no terminal on its input and output.
+  if (approver || (process.stdin.isTTY && process.stdout.isTTY)) return approver;
+  return rightsRefusal(changes, lifts ?? (thread ? turnLifts(readThreadState(brainDir, thread)) : []));
 }
 
 export function brainWrite(ctx, opts) {

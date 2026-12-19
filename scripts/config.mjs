@@ -423,6 +423,17 @@ export function sameMachine(name, env = process.env) {
   return !name || safeMachine(name) === machineName(env);
 }
 
+/**
+ * Who approves skills (policy skills.approver) and on which machines they answer (skills.approver_machine, one id or a
+ * list): { who, machines, here } (here: this is one of them), or null without an approver (P-005).
+ */
+export function approverOf(policy) {
+  const who = String(policy?.skills?.approver || '').trim();
+  if (!who) return null;
+  const machines = [].concat(policy.skills.approver_machine ?? []).filter(Boolean).map(safeMachine);
+  return { who, machines, here: machines.some((m) => sameMachine(m)) };
+}
+
 const safeMachine = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[.-]+/, '') || 'machine';
 
 // A thread id can hold characters Windows forbids in file names (`mcp:launch:…`, `thread:delegated-task:…`); the file
