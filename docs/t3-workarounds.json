@@ -17,39 +17,16 @@
       "depends_on": [
         "`t3 thread show --json <thread>` prints {\"thread\":{\"threadId\",\"title\",\"archived\"}}",
         "`t3 thread show --json <missing thread>` exits non-zero naming it gone (0.1.10: \"Thread <id> is no longer available.\"): scripts/thread-title.mjs THREAD_GONE; the limit of automatic topics leaves those holders out",
-        "`t3 thread start --json --title <title>` prints the new thread's id"
+        "`t3 thread start --json --title <title> --provider <instance id> --model <slug> --option effort=<value>` starts the thread of a topic class and prints its id"
       ],
       "auto": [
         "cli-show",
-        "cli-gone"
+        "cli-gone",
+        "cli-start"
       ],
       "pilot": "pilot: `topic create` from a thread holding a topic opens a new T3 thread titled by the topic",
       "remove_when": "hooks can rename threads (no CLI dependency)",
-      "verified": "2026-11-17, T3 0.1.10: `t3 thread start --title` opened a thread with that title, `thread show --json` printed title and archived, a missing thread answered \"is no longer available\" with exit 1. 2026-11-25, T3 0.1.12 (pilot): `topic create --new-thread` from a thread holding a topic opened a thread titled by the topic, `thread show --json` printed that title. 2026-11-27, T3 0.1.13 (pilot): the same result as on 0.1.12. 2026-12-05, T3 0.1.14 (pilot): the same result. 2026-12-08, T3 0.1.15 (pilot): the same result. 2026-12-13, T3 0.1.16 (pilot): the same result. The check FAIL on 0.1.16 (alice report-3d1e56e8, report-a13a9683) was the check's own: it read the thread id from the newest provider log name, and events.mcp-launch-<hash>.log is thread mcp:launch:<hash>; it now reads providerSessionId"
-    },
-    {
-      "id": "t3-cli-effort",
-      "title": "`t3 thread start` sets provider and model of a topic class (D-0021) but has no --effort; topic create/thread print a line to set the effort with t3_thread_configure",
-      "upstream": {
-        "repo": "pingdotgg/t3code",
-        "issue": 29863,
-        "discussion": 38110,
-        "fix_pr": null,
-        "state": "issue closed as not planned 2026-11-17 (feature requests go to Discussions); the request lives in discussion 38110, point 1"
-      },
-      "files": [
-        "scripts/topic.mjs"
-      ],
-      "depends_on": [
-        "`t3 thread start` takes `--provider <instance id>` with `--model <slug>`",
-        "t3_thread_configure takes threadId and modelSelection {instanceId, model, options: [{id: \"effort\", value}]}"
-      ],
-      "auto": [
-        "cli-effort"
-      ],
-      "pilot": null,
-      "remove_when": "`t3 thread start` takes --effort (the automatic check cli-effort then says REMOVE); upstream closed the request as not planned, so the workaround is expected to stay",
-      "verified": "2026-11-17, T3 0.1.10: `t3 thread start --help` lists --title, --provider, --model, --worktree, --branch, --wait, --json and no --effort"
+      "verified": "2026-11-17, T3 0.1.10: `t3 thread start --title` opened a thread with that title, `thread show --json` printed title and archived, a missing thread answered \"is no longer available\" with exit 1. 2026-11-25, T3 0.1.12 (pilot): `topic create --new-thread` from a thread holding a topic opened a thread titled by the topic, `thread show --json` printed that title. 2026-11-27, T3 0.1.13 (pilot): the same result as on 0.1.12. 2026-12-05, T3 0.1.14 (pilot): the same result. 2026-12-08, T3 0.1.15 (pilot): the same result. 2026-12-13, T3 0.1.16 (pilot): the same result. The check FAIL on 0.1.16 (alice report-3d1e56e8, report-a13a9683) was the check's own: it read the thread id from the newest provider log name, and events.mcp-launch-<hash>.log is thread mcp:launch:<hash>; it now reads providerSessionId. 2026-12-19, T3 0.1.16 (pilot pilot-0511-effort, alice report-fd5dfbdf): `topic thread` of a topic of class ops started the thread with `--option effort=medium`; `t3 thread configure --json` showed the option and the Claude process ran with --effort=medium. The flag is in the CLI from 0.1.12; the workaround t3-cli-effort (a line for t3_thread_configure) is removed"
     },
     {
       "id": "t3-stale-session",

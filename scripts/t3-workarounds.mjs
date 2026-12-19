@@ -77,14 +77,17 @@ export function checkCliGone(t3Bin, run = spawnSync) {
   return ['FAIL', `${t3Bin} thread show of a missing thread: exit ${r.status}, "${text.split('\n')[0].slice(0, 80)}" does not match THREAD_GONE (thread-title.mjs)`];
 }
 
-/** `t3 thread start --help`: --effort listed means the t3_thread_configure line can go (T3 issue #29863). */
-export function checkCliEffort(t3Bin, run = spawnSync) {
+/** The flags topic.mjs startTopicThread passes to `t3 thread start`. */
+export const START_FLAGS = ['--json', '--title', '--provider', '--model', '--option'];
+
+/** `t3 thread start --help` must list every flag the flow passes; an unknown one starts no thread. */
+export function checkCliStart(t3Bin, run = spawnSync) {
   const r = run(t3Bin, ['thread', 'start', '--help'], { encoding: 'utf8', timeout: 15000 });
   if (r.error || r.status !== 0) return ['FAIL', `${t3Bin} thread start --help: ${(r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]}`];
   const help = `${r.stdout || ''}${r.stderr || ''}`;
-  if (!/--provider\b/.test(help) || !/--model\b/.test(help)) return ['FAIL', `${t3Bin} thread start --help lists no --provider/--model (topic.mjs passes them)`];
-  if (/--effort\b/.test(help)) return ['REMOVE', `${t3Bin} thread start takes --effort: pass it from the class in topic.mjs and drop the t3_thread_configure line`];
-  return ['OK', `${t3Bin} thread start has --provider and --model, no --effort; the t3_thread_configure line stays`];
+  const missing = START_FLAGS.filter((f) => !new RegExp(`${f}\\b`).test(help));
+  if (missing.length) return ['FAIL', `${t3Bin} thread start --help lists no ${missing.join(', ')} (topic.mjs passes it)`];
+  return ['OK', `${t3Bin} thread start has ${START_FLAGS.join(', ')}`];
 }
 
 /** The installed T3 against the version that fixed the bug (`fixed_in`): the workaround code turns itself off from it. */
@@ -122,7 +125,7 @@ export async function checkAll({ t3Home = serverHome(), t3Bin = 't3', thread, up
       if (a === 'upstream') add(w.id, upstream ? await checkUpstream(w.upstream, fetchImpl) : ['PENDING', 'upstream check skipped']);
       else if (a === 'cli-show') add(w.id, checkCliShow(t3Bin, thread ?? newestThread(t3Home), run));
       else if (a === 'cli-gone') add(w.id, checkCliGone(t3Bin, run));
-      else if (a === 'cli-effort') add(w.id, checkCliEffort(t3Bin, run));
+      else if (a === 'cli-start') add(w.id, checkCliStart(t3Bin, run));
       else if (a === 'fixed-in') add(w.id, checkFixedIn(w, rt.version));
       else add(w.id, ['FAIL', `unknown automatic check "${a}"`]);
     }

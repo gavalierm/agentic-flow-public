@@ -366,24 +366,22 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   });
   // The first prompt went into this topic: the next topic of this thread starts from the prompts after it.
   if (prompt) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, topic_prompt: { ...(cur.topic_prompt || {}), first: null } }));
-  const out = { topic, write: res, claim: null, copy: null, thread: null, effortNote: null, overlap: overlap.lines };
-  let model = null;
+  const out = { topic, write: res, claim: null, copy: null, thread: null, overlap: overlap.lines };
+  let started = null;
   if (newThread && !forThread) {
     // P-036: a new topic gets its own T3 thread titled by the topic; its first message shows what the topic holds, so the
     // operator does not have to prompt it (alice 2026-11-02). Failure keeps the topic free and says why.
     // The code copy first: the thread's first message names it and the thread may look before the assignment below.
     if (kind === 'code' && copy) out.copy = ensureCodeCopy(ctx, id);
-    const started = startTopicThread(ctx, topic, run, { task });
+    started = startTopicThread(ctx, topic, run, { task });
     if (!started.ok) { out.claim = { ok: false, reason: `topic ${id} created, but no thread was started (${started.reason}); ${started.fallback}; or claim it here with topic.mjs claim ${id}` }; return out; }
     out.thread = started.thread;
-    out.effortNote = started.effortNote;
-    model = started.model;
     forThread = started.thread;
   }
   if (forThread) {
     // Topic for a new thread (P-037): the new thread holds it from its first turn, so its status block shows the topic
     // instead of `Téma: žiadna` (Bob 2026-11-01: topic beszel created for a new thread that then asked for a topic).
-    out.claim = assignTopic(ctx, id, String(forThread), { mode, model });
+    out.claim = assignTopic(ctx, id, String(forThread), { mode, model: started?.model, effort: started?.effort });
     if (kind === 'code' && copy && !out.copy) out.copy = ensureCodeCopy(ctx, id);
     return out;
   }
@@ -510,18 +508,9 @@ export function classThread(ctx, topic) {
 }
 
 /**
- * T3-WORKAROUND(t3-cli-effort) `t3 thread start` has --provider and --model but no --effort (T3 issue #29863): one line
- * telling the agent to set the class's effort on the new thread with the T3 tool t3_thread_configure; null when nothing to set.
- */
-export function effortNote(topic, sel, thread) {
-  if (!sel?.effort || !sel.provider || !sel.model || !thread) return null;
-  const modelSelection = { instanceId: sel.provider, model: sel.model, options: [{ id: 'effort', value: sel.effort }] };
-  return `effort: class ${topic.class} wants effort ${sel.effort}, the T3 CLI cannot set it (T3 issue #29863): set it now with the T3 tool t3_thread_configure, threadId ${thread}, modelSelection ${JSON.stringify(modelSelection)}`;
-}
-
-/**
  * T3-WORKAROUND(t3-cli-title) Start a T3 thread for the topic via `topics.thread_start_command` (default `t3 thread start --json`); returns its id.
- * The class's provider and model go along (`--provider <id> --model <slug>`); `model` in the result is the one passed, else null.
+ * The class's provider, model and effort go along (`--provider <id> --model <slug> --option effort=<value>`); `model` and
+ * `effort` in the result are the ones passed, else null.
  */
 export function startTopicThread(ctx, topic, run = spawnSync, { task = null, platform } = {}) {
   const cmd = String(ctx.policy?.topics?.thread_start_command || '').trim().split(/\s+/).filter(Boolean);
@@ -534,9 +523,11 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
     return { ok: false, reason, fallback };
   };
   if (!cmd.length) return failed('topics.thread_start_command not set');
-  // `--provider` only with `--model` (t3 thread start --help: "Provider instance id. Pass with --model").
+  // `--provider` only with `--model`, `--option` only with both (t3 thread start --help); the check cli-start guards the flags.
   const sel = classThread(ctx, topic);
-  const modelArgs = sel?.model ? [...(sel.provider ? ['--provider', sel.provider] : []), '--model', sel.model] : [];
+  const model = sel?.model || null;
+  const effort = (model && sel.provider && sel.effort) || null;
+  const modelArgs = model ? [...(sel.provider ? ['--provider', sel.provider] : []), '--model', model, ...(effort ? ['--option', `effort=${effort}`] : [])] : [];
   const t = spawnTarget(cmd[0], [...cmd.slice(1), '--title', topicTitle(topic), ...modelArgs, ctx.projectDir, '-'], { platform });
   const r = run(t.file, t.args, { encoding: 'utf8', input, timeout: 30000, shell: t.shell });
   if (r.error || r.status !== 0) return failed((r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]);
@@ -546,7 +537,7 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
     thread = d?.threadId ?? d?.thread?.threadId ?? d?.thread?.id ?? d?.id ?? null;
   } catch { thread = String(r.stdout || '').trim().split(/\s+/)[0] || null; }
   if (!thread || !/^[A-Za-z0-9._:-]{1,200}$/.test(thread)) return failed(`no thread id in output of ${cmd.join(' ')}`);
-  return { ok: true, thread, model: modelArgs.length ? sel.model : null, effortNote: modelArgs.length ? effortNote(topic, sel, thread) : null };
+  return { ok: true, thread, model, effort };
 }
 
 /**
@@ -592,18 +583,18 @@ export function startThreadForTopic(ctx, id, { task = null, mode, run, forThread
   if (forThread) return { ok: true, thread: String(forThread), claim: assignTopic(ctx, id, String(forThread), { mode }) };
   const started = startTopicThread(ctx, topic, run, { task });
   if (!started.ok) return { ok: false, reason: `no thread was started (${started.reason}); ${started.fallback}` };
-  const claim = assignTopic(ctx, id, started.thread, { mode, model: started.model });
-  return { ok: true, thread: started.thread, claim, effortNote: started.effortNote };
+  const claim = assignTopic(ctx, id, started.thread, { mode, model: started.model, effort: started.effort });
+  return { ok: true, thread: started.thread, claim };
 }
 
 /**
  * Holder of a just-created topic is another (new) thread; the topic has no holder yet, so no takeover is possible.
- * `model` is the one passed to the T3 CLI (else null); `effort` stays null while the CLI cannot set it (T3 issue #29863).
+ * `model` and `effort` are the ones passed to the T3 CLI, else null.
  */
-function assignTopic(ctx, id, thread, { mode, model = null } = {}) {
+function assignTopic(ctx, id, thread, { mode, model = null, effort = null } = {}) {
   if (!/^[A-Za-z0-9._:-]{1,200}$/.test(thread)) throw new Error(`--for-thread "${thread}" is not a thread id`);
   const policyMode = ctx.policy?.topics?.default_holder_mode || 'operator';
-  const holder = { thread, machine: machineName(), mode: mode || policyMode, since: nowIso(), assigned_by: ctx.thread, model: model || null, effort: null };
+  const holder = { thread, machine: machineName(), mode: mode || policyMode, since: nowIso(), assigned_by: ctx.thread, model, effort };
   const res = brainWrite(ctx, {
     internal: true,
     ops: [holderOp(ctx.brainDir, id, holder)],

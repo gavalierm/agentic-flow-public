@@ -87,7 +87,6 @@ try {
     if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}"; it holds the topic (this thread does not)`);
     const link = res.thread ? threadLink(topicTitle(res.topic), res.thread) : null;
     if (link) out(passedLine(link));
-    if (res.effortNote) out(res.effortNote);
     if (res.claim) out(res.claim.ok ? `${res.claim.assigned ? `assigned to ${res.claim.holder.thread}` : `claimed by ${ctx.thread}`}${res.claim.pushed ? ', pushed' : ''}` : res.claim.reason);
     if (res.claim?.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
     if (res.copy) out(`code copy: ${res.copy.path} (branch ${res.copy.branch})`);
@@ -101,7 +100,6 @@ try {
     out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
     const link = threadLink(topicTitle(readTopic(ctx.brainDir, id) || { id }), res.thread);
     if (link) out(passedLine(link));
-    if (res.effortNote) out(res.effortNote);
     if (res.claim.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
   } else if (cmd === 'claim') {
     if (!id) fail('usage: topic.mjs claim <id> [--force --operator-approved]');

@@ -121,6 +121,19 @@ function wakeMachineFix(wake, env) {
   return mailMachine(wake?.machine) === mailMachine(want) ? null : want;
 }
 
+/**
+ * The jobs without the copies of `job` under another name (the same script): one job of a script checks the whole machine.
+ * doma-pc 2026-11-18 wrote overview-<project> by hand for 4 projects; with the job overview the flow wrote later they were 5
+ * overview runs in the same second (2026-12-18). Returns { jobs, gone } (the names removed).
+ */
+function withoutCopies(jobs, job) {
+  const base = (c) => { const sc = jobScript(c); return sc ? path.basename(sc) : null; };
+  const own = base(job.command);
+  const gone = jobs.filter((j) => j && j.name !== job.name && own && base(j.command) === own).map((j) => j.name);
+  return { jobs: jobs.filter((j) => !gone.includes(j?.name)), gone };
+}
+const goneLine = (gone) => (gone.length ? `; removed its copies under another name: ${gone.join(', ')}` : '');
+
 /** Merge `job` into the wake configuration of this machine (see ensureIssueWatchJob); it also sets `machine` (model 3). */
 export function ensureJob(ctx, job, { env = process.env, platform = process.platform } = {}) {
   const { file, instance, configFile, config } = wakeFile(ctx, env);
@@ -130,24 +143,25 @@ export function ensureJob(ctx, job, { env = process.env, platform = process.plat
   if (configFile) {
     // The wake of this mail config reads the jobs from this file; it is the operator's (key, url): never written here.
     const cfgShown = toPosix(configFile).replace(home, '~');
-    const p = jobPlan(Array.isArray(config?.wake?.jobs) ? config.wake.jobs : [], job);
     const own = path.resolve(configFile) === path.resolve(machineMailFile(env));
+    const all = Array.isArray(config?.wake?.jobs) ? config.wake.jobs : [];
+    const { jobs, gone } = own ? withoutCopies(all, job) : { jobs: all, gone: [] };
+    const p = jobPlan(jobs, job);
     const machine = own ? wakeMachineFix(config?.wake, env) : null;
-    if (p.what === 'same' && !machine) return { changed: false, line: `wake job ${job.name}: already in ${cfgShown} (wake.jobs)` };
-    if (p.what === 'kept' && !machine) return { changed: false, line: `wake job ${job.name}: kept in ${cfgShown} (wake.jobs; its script ${toPosix(p.script).replace(home, '~')} exists)` };
+    if (p.what === 'same' && !machine && !gone.length) return { changed: false, line: `wake job ${job.name}: already in ${cfgShown} (wake.jobs)` };
+    if (p.what === 'kept' && !machine && !gone.length) return { changed: false, line: `wake job ${job.name}: kept in ${cfgShown} (wake.jobs; its script ${toPosix(p.script).replace(home, '~')} exists)` };
     // The machine config is the workflow's own file (project.mjs mail-machine): its wake.jobs are written here, one job
-    // per name for the machine (doma-pc 2026-11-18: written by hand, and overview-<project> per project collided).
+    // per name and per script for the machine (doma-pc 2026-11-18: written by hand, and overview-<project> per project collided).
     if (own) {
       const wake = config?.wake && typeof config.wake === 'object' ? config.wake : {};
-      const jobs = Array.isArray(wake.jobs) ? wake.jobs : [];
       const merged = p.what === 'same' || p.what === 'kept' ? jobs : p.i === -1 ? [...jobs, job] : jobs.map((j, k) => (k === p.i ? { ...j, ...job } : j));
       const next = { ...config, wake: { ...wake, ...(machine ? { machine } : {}), jobs: merged } };
       const tmp = `${configFile}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
       try { fs.chmodSync(tmp, 0o600); } catch { /* Windows */ }
       fs.renameSync(tmp, configFile);
-      const what = p.what === 'same' || p.what === 'kept' ? `machine ${machine} set in` : `${p.i === -1 ? 'added to' : 'updated in'}`;
-      return { changed: true, line: `wake job ${job.name}: ${what} ${cfgShown} (wake.jobs, every ${intervalS} s${machine ? `; wake.machine ${machine}` : ''}); the wake reads the jobs at its start: restart it (wake.mjs install --config ${cfgShown})` };
+      const what = p.what === 'same' || p.what === 'kept' ? (machine ? `machine ${machine} set in` : 'kept in') : `${p.i === -1 ? 'added to' : 'updated in'}`;
+      return { changed: true, line: `wake job ${job.name}: ${what} ${cfgShown} (wake.jobs, every ${intervalS} s${machine ? `; wake.machine ${machine}` : ''}${goneLine(gone)}); the wake reads the jobs at its start: restart it (wake.mjs install --config ${cfgShown})` };
     }
     return { changed: false, line: `wake job ${job.name}: the mail config is the file ${cfgShown} (a wake started with --config reads its "wake": {"jobs": [...]}, not wake.json): nothing written; ${p.what === 'add' ? 'add' : 'replace the job of that name with'} this job in that list and restart wake: ${JSON.stringify(job)}` };
   }
@@ -157,12 +171,12 @@ export function ensureJob(ctx, job, { env = process.env, platform = process.plat
     data = readJson(file, null);
     if (!data || typeof data !== 'object' || Array.isArray(data)) return { changed: false, line: `wake job ${job.name}: ${shown} is not a JSON object, left as it is; fix it and run this again` };
   }
-  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  const { jobs, gone } = withoutCopies(Array.isArray(data.jobs) ? data.jobs : [], job);
   const { i, what, script, cur } = jobPlan(jobs, job);
   const machine = wakeMachineFix(data, env);
-  if (what === 'same' && !machine) return { changed: false, line: `wake job ${job.name}: already in ${shown}` };
+  if (what === 'same' && !machine && !gone.length) return { changed: false, line: `wake job ${job.name}: already in ${shown}` };
   // Another plugin clone of this machine (stable, a dev clone) put its job there: one job checks all projects, so it stays.
-  if (what === 'kept' && !machine) return { changed: false, line: `wake job ${job.name}: kept in ${shown} (its script ${toPosix(script).replace(home, '~')} exists; every ${Math.round(Number(cur.interval_ms) / 1000) || '?'} s)` };
+  if (what === 'kept' && !machine && !gone.length) return { changed: false, line: `wake job ${job.name}: kept in ${shown} (its script ${toPosix(script).replace(home, '~')} exists; every ${Math.round(Number(cur.interval_ms) / 1000) || '?'} s)` };
   const merged = what === 'same' || what === 'kept' ? jobs : i === -1 ? [...jobs, job] : jobs.map((j, k) => (k === i ? { ...j, ...job } : j));
   const next = { ...data, ...(machine ? { machine } : {}), jobs: merged };
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -173,6 +187,6 @@ export function ensureJob(ctx, job, { env = process.env, platform = process.plat
   fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode });
   fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, file);
-  const done = what === 'same' || what === 'kept' ? `machine ${machine} set in` : i === -1 ? 'added to' : 'updated in';
-  return { changed: true, line: `wake job ${job.name}: ${done} ${shown} (every ${intervalS} s${machine ? `; machine ${machine}` : ''}; wake restarts on the change)` };
+  const done = what === 'same' || what === 'kept' ? (machine ? `machine ${machine} set in` : 'kept in') : i === -1 ? 'added to' : 'updated in';
+  return { changed: true, line: `wake job ${job.name}: ${done} ${shown} (every ${intervalS} s${machine ? `; machine ${machine}` : ''}${goneLine(gone)}; wake restarts on the change)` };
 }
