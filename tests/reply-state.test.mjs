@@ -66,6 +66,13 @@ test('reply has no state: send --reply-to without --state is refused and nothing
     assert.match(x.statusB(), new RegExp(`^awaiting: ${id} assist -> project/alpha \\| waiting \\| answer čakám \\| next check `, 'm'));
     assert.match(x.reply(id, 'hotovo', 'x', ['--wait-for', 'y']).stderr, /--wait-for belongs to --state čakám/);
     assert.match(x.fx.runB('comms.mjs', ['send', '--level', 'assist', '--to', 'project/alpha', '--state', 'hotovo', '--text', 'x']).stderr, /belong to a reply/);
+    // The turn ended otázka and a bell started this one: hotovo is refused for the message this thread answered otázka, not
+    // for one that waited for an event (2026-12-19: the open task belonged to other work).
+    const asked = x.ask('another question');
+    assert.equal(x.reply(asked, 'otázka', 'operator decides').status, 0);
+    fs.writeFileSync(stateFile(x.fx.brain, 'a1'), JSON.stringify({ ...readState(x.fx.brain, 'a1'), last_end_state: 'otázka', last_end_at: new Date().toISOString(), turn_source: 'wake' }));
+    assert.match(x.reply(asked, 'hotovo', 'variant A').stderr, /--state hotovo refused/);
+    assert.match(x.reply(id, 'hotovo', 'build 42 is done').stdout, /\| state hotovo \| done\/reply$/m);
   } finally { await x.done(); }
 });
 

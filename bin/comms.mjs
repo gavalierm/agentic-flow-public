@@ -386,20 +386,18 @@ function cmdSend(ctx) {
     if (replyState !== 'čakám' && waitFor) fail('--wait-for belongs to --state čakám only');
     if (cancels && replyState !== FINAL_STATE) fail('--cancels replaces your final reply: --state hotovo with the new --text (one final answer per message, P-061)');
     if (key) fail('--key belongs to a new message (--level, --to), not to a reply');
-    // P-061 (fáza 2): `hotovo` is true only when the operator spoke after the question. The previous turn of this thread ended
-    // `Stav: otázka` and this turn was not started by the operator (mail bell, keepalive, timer): the true state is `otázka`.
+    // P-061 (fáza 2): `hotovo` is true only when the operator spoke after the question. This thread told the sender `otázka`
+    // (its operator decides), its previous turn ended `Stav: otázka` and the operator did not start this turn (mail bell,
+    // keepalive, timer): the question is still open. The state of the message decides, not the state of the turn alone: a
+    // question or a task of other work refused 4 of 4 final replies (kept transcripts up to 2026-12-19, bob report-2c8706f4).
     if (replyState === 'hotovo' && ctx.brainDir && ctx.thread && !inSubagent()) {
       const st = readThreadState(ctx.brainDir, ctx.thread);
       // The operator also speaks in a dialog of this turn (AskUserQuestion blocks until answered), e.g. in a turn a mail bell
       // started (pilot 2026-11-11): a dialog of this turn counts as the operator's answer. The answer counts (PostToolUse
       // records it), not the request: dialog_at is written before the dialog shows, so a dialog that never ran or was
       // closed without an answer let "hotovo" pass over an open question (audit 2026-11-22).
-      const answeredHere = dialogAnsweredInTurn(ctx.brainDir, ctx.thread);
-      // Only mail picked before the turn that ended `otázka` can be its question: a message a bell brought afterwards is
-      // answered on its own (2026-11-12: hotovo on an unrelated message was refused). The pickup time is the mail's (P-072).
-      const pickedAt = replyBox(ctx, replyTo).msg?.picked_at || null;
-      const pickedLater = !!pickedAt && !!st.last_end_at && pickedAt > st.last_end_at;
-      if (st.last_end_state === 'otázka' && st.turn_source !== 'operator' && !answeredHere && !pickedLater) fail(`--state hotovo refused: the previous turn of this thread ended "**Stav:** otázka" and this turn was not started by the operator (turn source ${st.turn_source || 'unknown'}), so the question is still open; the true state is otázka: send --state otázka with your recommendation (the sender waits for your operator), hotovo only after the operator answered (P-061)`);
+      if (st.last_end_state === 'otázka' && st.turn_source !== 'operator' && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)
+        && replyBox(ctx, replyTo).msg?.answer_state === 'otázka') fail(`--state hotovo refused: you answered ${replyTo} with otázka, the previous turn of this thread ended "**Stav:** otázka" and this turn was not started by the operator (turn source ${st.turn_source || 'unknown'}), so the question is still open; the sender waits for your operator, hotovo only after the operator answered (P-061)`);
     }
     if (replyState === 'čakám' && ctx.brainDir && ctx.thread && !validWaker(readThreadState(ctx.brainDir, ctx.thread))) fail(`--state čakám without a waker in this thread: arm a timer first (${TIMER_CMD} set --in <30m|2h> --then "<step>") or start the background work, else nothing brings the final reply (P-061)`);
   } else if (replyState || waitFor) {
