@@ -165,14 +165,15 @@ function checkScriptName(src, base, skillText, scriptNames, flag = '--script') {
  * comment) is asked only of a script the skill does not hold yet (`heldFile(base)`: its path in the store), else null: find
  * shows that line, so the next agent finds the script instead of writing a second one (scripts/skill-scripts.mjs).
  */
-function skillScriptFile(src, skillText, scriptFiles, heldFile, doc = false) {
+function skillScriptFile(src, skillText, scriptFiles, heldFile, doc = false, open = []) {
   const file = path.resolve(src);
   const base = path.basename(file);
   const flag = doc ? '--doc' : '--script';
   // A text file of the skill (--doc, scripts/skill-check.mjs SKILL_DOC): its size is the budget of the skill check.
   if (doc && !SKILL_DOC.test(base)) fail(`--doc ${src}: a text file of a skill is <lowercase-english-name>.md (P-049); SKILL.md itself goes with --content`);
   if (!doc && !SKILL_SCRIPT.test(base)) fail(`--script ${src}: name must be lowercase english, ${SKILL_SCRIPT_TYPES} (P-049)${/\.md$/i.test(base) ? '; a text file read on demand goes with --doc' : ''}`);
-  checkScriptName(src, base, skillText, scriptFiles, flag);
+  // The user of the skill names an open file by its input (a supplier): a name the text of the skill need not hold.
+  if (!isOpenFile(open, base)) checkScriptName(src, base, skillText, scriptFiles, flag);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`${flag} ${src}: file not found`);
   if (!doc && fs.statSync(file).size > 64 * 1024) fail(`--script ${src}: over 64 KB; a skill script stays small`);
   const content = fs.readFileSync(file, 'utf8');
@@ -1116,10 +1117,12 @@ function changedScripts(files, removed, skillDir) {
   const changed = files.filter((f) => !f.doc).filter((f) => { const next = readText(path.resolve(String(f.src)), null); return next !== null && !isTestFile(f.base, next) && next !== readText(path.join(skillDir, f.base), null); }).map((f) => f.base);
   const lasting = (text) => { const h = testHeader(text); return Boolean(h.keep || h.guarded); };
   const gone = removed.filter((b) => { const text = readText(path.join(skillDir, b), '') || ''; return !SKILL_DOC.test(b) && (!isTestFile(b, text) || lasting(text)); });
-  const patterns = asList(parseFrontmatter(readText(path.join(skillDir, 'SKILL.md'), '') || '').data.open_files);
+  const patterns = openFilesOf(skillDir);
   const all = [...changed, ...gone];
   return { scripts: all.filter((b) => !isOpenFile(patterns, b)), open: all.filter((b) => isOpenFile(patterns, b)) };
 }
+/** The patterns of the files a saved skill leaves open to its user (isOpenFile). */
+const openFilesOf = (skillDir) => asList(parseFrontmatter(readText(path.join(skillDir, 'SKILL.md'), '') || '').data.open_files);
 /** --remove-script and --remove-doc of this call: the file names. */
 const removeListArg = () => [...asList(args['remove-script']), ...asList(args['remove-doc'])].map((x) => path.basename(String(x)));
 /**
@@ -1270,7 +1273,7 @@ function saveSkill(ctx) {
   // it (report-a101a862: the name moved to a text file with the split of the guide and --script was refused).
   const fullText = withDocs(ops[0].content, skillDocs(skillDir, { pending: pendingDocs, removed: removeList }));
   for (const { src, doc } of files) {
-    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(skillDir, b), doc);
+    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(skillDir, b), doc, openFilesOf(skillDir));
     const scriptRel = `${path.posix.dirname(toPosixPath(rel))}/${sc.base}`;
     ops.push({ path: scriptRel, content: sc.content });
     if (sc.about !== null) newScripts.push({ file: sc.base, about: sc.about });
@@ -1378,7 +1381,7 @@ function saveRepoSkill(ctx, repo, name) {
   const runners = new Map();
   const scriptFiles = files.map((f) => f.base);
   for (const { src, doc } of files) {
-    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(dirAbs, b), doc);
+    const sc = skillScriptFile(src, fullText, scriptFiles, (b) => path.join(dirAbs, b), doc, openFilesOf(dirAbs));
     ops.push({ path: `${path.posix.dirname(rel)}/${sc.base}`, content: sc.content });
     scripts.push(sc.base);
     runners.set(sc.base, scriptRunner(sc.base, process.platform, sc.content));
