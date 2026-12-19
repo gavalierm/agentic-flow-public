@@ -110,6 +110,15 @@ export function toPosix(p) {
 /** A path for a reader: the home folder as `~`. */
 export const shortPath = (p, env = process.env) => toPosix(p).replace(toPosix(env.HOME || os.homedir()), '~');
 
+/**
+ * A Markdown link to a file or a folder, with its line. A path with a space or a bracket stands in <…>: bare it is no link
+ * (CommonMark), and T3 showed the raw text on a machine whose projects are in "D:/Claude projekty" (operator 2026-12-19).
+ */
+export function fileLink(name, file, line = 0) {
+  const at = `${toPosix(file)}${line ? `:${line}` : ''}`;
+  return `[${name}](${/[\s()<>]/.test(at) ? `<${at.replace(/[<>]/g, encodeURIComponent)}>` : at})`;
+}
+
 export function relPosix(from, to) {
   return toPosix(path.relative(from, to));
 }

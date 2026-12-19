@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readThreadState, patchThreadState } from './config.mjs';
 import { handoverNextStep, handoverQuestions, handoverTasks, QUESTIONS_SECTION } from './brain-checks.mjs';
 import { dataPath, layoutOf } from './layout.mjs';
-import { toPosix } from './util.mjs';
+import { fileLink } from './util.mjs';
 import { turnAlarms, turnFields, summaryState, QUESTION } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
@@ -93,8 +93,8 @@ export function itemsLine(brainDir, topics) {
     const k = (handoverTasks(t.handover) || []).length;
     if (!q && !k) return null;
     const at = String(t.handover || '').split('\n').findIndex((l) => l.trim() === QUESTIONS_SECTION) + 1;
-    const file = toPosix(dataPath(brainDir, 'topics', t.id, layoutOf(brainDir).handover));
-    return `Otázky: ${q}, Úlohy: ${k} ([handover ${t.id}](${file}${at ? `:${at}` : ''}))`;
+    const file = dataPath(brainDir, 'topics', t.id, layoutOf(brainDir).handover);
+    return `Otázky: ${q}, Úlohy: ${k} (${fileLink(`handover ${t.id}`, file, at)})`;
   }).filter(Boolean);
   return parts.length ? parts.join('; ') : null;
 }

@@ -20,7 +20,7 @@
 //     not fetched yet is not lost: it is past the mark and comes in the next list.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, readJson, writeJson, localTime } from './util.mjs';
+import { git, readJson, writeJson, localTime, fileLink } from './util.mjs';
 import { BRAIN_COMMIT_TAG, machineName } from './config.mjs';
 import { domainBrains, subdirs } from './stores.mjs';
 import { dataPath, dataRel } from './layout.mjs';
@@ -240,7 +240,7 @@ const STATE_TEXT = { [QUESTION]: 'čaká na odpoveď', [WAITING]: 'čaká', [DON
 
 /** One link of a document: the file in the clone (a page also in the browser, P-077), and its artifact when the topic published it. */
 const inBrowser = (d) => { const link = pageLink(d.file); return link ? ` ([v prehliadači](${link}))` : ''; };
-const docLink = (d) => (d.file ? `[${d.name}](${d.file})${inBrowser(d)}${d.url ? ` ([artefakt](${d.url}))` : ''}` : d.url ? `[${d.name}](${d.url}) (artefakt)` : `${d.name} (${d.where}, v klone ešte nie je: git pull)`);
+const docLink = (d) => (d.file ? `${fileLink(d.name, d.file)}${inBrowser(d)}${d.url ? ` ([artefakt](${d.url}))` : ''}` : d.url ? `[${d.name}](${d.url}) (artefakt)` : `${d.name} (${d.where}, v klone ešte nie je: git pull)`);
 
 /** A document a person reads (not a script, a backup or data). */
 export const READABLE = /\.(md|html?|docx?|pdf|xlsx?|pptx?|odt)$/i;

@@ -22,7 +22,7 @@ export const SHOWN_MAX = 200;
 /** A kept image of a topic that is no longer open goes this many days after its last change. */
 export const SHOWN_KEEP_DAYS = 30;
 export const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
-const MD_IMAGE_RE = /!\[[^\]\n]*\]\(\s*<?(\/[^)>\n]+?)>?\s*\)/g;
+const MD_IMAGE_RE = /!\[[^\]\n]*\]\(\s*<?((?:[A-Za-z]:)?[\\/][^)>\n]+?)>?\s*\)/g;
 
 const decode = (p) => { try { return decodeURI(p); } catch { return p; } };
 
@@ -32,10 +32,10 @@ export function readImages(input) {
   return typeof file === 'string' && IMAGE_RE.test(file) ? [path.resolve(input.cwd || process.cwd(), file)] : [];
 }
 
-/** Image files a message embeds with an absolute path: ![alt](/abs/x.png), ![alt](</abs/a b.png>). */
+/** Image files a message embeds with an absolute path: ![alt](/abs/x.png), ![alt](</abs/a b.png>), on Windows ![alt](D:/x.png). */
 export function textImages(text) {
   if (typeof text !== 'string' || !text.includes('![')) return [];
-  return [...text.matchAll(MD_IMAGE_RE)].map((m) => decode(m[1].trim())).filter((p) => IMAGE_RE.test(p));
+  return [...text.matchAll(MD_IMAGE_RE)].map((m) => path.normalize(decode(m[1].trim()))).filter((p) => path.isAbsolute(p) && IMAGE_RE.test(p));
 }
 
 /** Records the shown images in the thread state: newest last, one entry per path, at most SHOWN_MAX. */
