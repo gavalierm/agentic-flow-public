@@ -3,7 +3,8 @@
 // The agent classifies; this script only writes in a fixed format, deduplicates via find, commits via brain.mjs, regenerates indexes.
 //   save.mjs memory <type> <name> --content "..." [--origin operator|derived|observed] [--aliases a,b] [--relates-to x,y] [--unrelate x,y] [--sources f1,f2] [--summary "..."] [--new]
 //   save.mjs memory <type> <name> (--relates-to x,y | --unrelate x,y)   existing record: changes only its links, the body stays
-//   save.mjs decision "<title>" --what "..." --alternatives "..." --reason "..." --relates-to x,y [--origin operator|agent] [--sources f1,f2] [--supersedes D-0001[,D-0002]]
+//   save.mjs decision "<title>" --what "..." --alternatives "..." --reason "..." --relates-to x,y [--origin operator|agent] [--sources f1,f2] [--supersedes D-0001[,D-0002]] [--lasting "<words>"]
+//     --lasting: the operator's words that say it holds for later work too, for a decision refused as an order for one work
 //   save.mjs decision --supersede D-0001[,D-0002] --by D-0003 [--repo [<repo>]]   (an older decision the saved D-0003 replaces)
 //     a replaced decision is deleted by the write that replaces it (--supersedes, --supersede); git keeps it
 //   sources (D-0036) of memory (derived: required, observed: optional, operator: none) and of a decision: a file tracked
@@ -76,7 +77,7 @@ import { originUrl } from '../scripts/own-clone.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote, BOARD_CHANNEL, ALL, postProblem } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages, resultsHome, writeRepoResults } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
-import { decisionCheckLine, validDecision } from '../scripts/decision-overlap.mjs';
+import { decisionCheckLine, judgeDecision, taskOnlyRefusal, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
@@ -625,16 +626,27 @@ function itemsHint(ctx, text, skip = null) {
   try { const line = resolvedItemsLine(ctx, text, { skip }); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
 
-/** The valid decisions of the store the new one contradicts or repeats (scripts/decision-overlap.mjs); never fails the save. */
-function overlapHint(ctx, repo, id, skip = []) {
+/**
+ * The judge on the new decision before its write (scripts/decision-overlap.mjs): refuses an order of the operator for one
+ * piece of work, returns the function that names, after the write, the valid decisions of the store it contradicts or repeats.
+ * An error of the check never fails the save.
+ */
+function checkNewDecision(ctx, repo, { origin, lasting }) {
+  let judged;
   try {
     const store = repo ? targetStore(ctx, repo) : null;
     const decisions = repo ? machineRecords(ctx).filter((r) => r.kind === 'decision' && sameStore(r.storeOf, store)) : readDecisions(ctx.brainDir);
+    const skip = asList(args.supersedes).map((v) => decisionKey(repo, v));
     const text = [rest.join(' '), args.what, args.alternatives, args.reason].filter((v) => typeof v === 'string').join(' ');
-    const line = decisionCheckLine(ctx, decisions.filter((d) => !skip.includes(d.id)), { id, text }, { flags: repo ? ` --repo ${repo}` : '' });
-    if (line) out(line);
-  } catch { /* a hint never fails the save */ }
+    judged = judgeDecision(ctx, decisions.filter((d) => !skip.includes(d.id)), { text }, { scope: origin === 'operator' && !lasting });
+  } catch { return () => {}; }
+  const refusal = taskOnlyRefusal(judged);
+  if (refusal) fail(refusal);
+  return (id) => { const line = decisionCheckLine(judged, id, { flags: repo ? ` --repo ${repo}` : '' }); if (line) out(line); };
 }
+
+/** Body of a decision record; `lasting`: the operator's words that it holds for later work too (--lasting). */
+const decisionBody = (lasting) => `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}${lasting ? ` Platí natrvalo, slovami operátora: „${lasting}“.` : ''}\n`;
 
 function saveDecision(ctx) {
   if (args.remove) return removeDecision(ctx);
@@ -665,11 +677,14 @@ function saveDecision(ctx) {
   const badSources = checkSources(ctx, targetStore(ctx, repo), sources);
   if (badSources) fail(badSources);
   const meta = { origin, sources: sources.length ? sources : undefined };
-  if (repo) return saveRepoDecision(ctx, repo, title, relates, meta);
+  const lasting = args.lasting === undefined ? null : String(args.lasting).trim();
+  if (args.lasting === true || lasting === '') fail('--lasting needs the words of the operator that say the decision holds for later work too (P-008)');
+  if (repo) return saveRepoDecision(ctx, repo, title, relates, meta, lasting);
   brainGuard(ctx, '', relates);
   const supers = [...new Set(asList(args.supersedes).map((v) => decisionKey(null, v)))];
   const parsedOld = (hit) => parseFrontmatter(readText(path.join(ctx.brainDir, hit.path), ''));
   for (const s of supers) replaceable(parsedOld(decisionHit(ctx, null, s)), s, origin);
+  const nameOverlaps = checkNewDecision(ctx, null, { origin, lasting });
   const slug = normalizeKey(title).slice(0, 40);
   // The ID is assigned under the brain lock after a sync: two threads saving at once both got D-0033 when the ID was taken
   // before the lock (report-392ea415, 2026-11-13).
@@ -690,8 +705,7 @@ function saveDecision(ctx) {
       id = nextDecisionId(ctx.brainDir);
       rel = dataRel(ctx.brainDir, 'decisions', `${id.toLowerCase()}-${slug}.md`);
       const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: supers.length > 1 ? supers : supers[0], ...(topic ? { topic } : {}), created: today() };
-      const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
-      return { path: rel, content: serializeFrontmatter(data, body) };
+      return { path: rel, content: serializeFrontmatter(data, decisionBody(lasting)) };
     };
     let write = brainWrite(ctx, { ops: [...gone.map((old) => ({ path: old.path, remove: true })), record()], message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
     for (let turn = 0; turn < 3 && numberTaken(dataPath(ctx.brainDir, 'decisions'), rel); turn++) {
@@ -706,14 +720,14 @@ function saveDecision(ctx) {
   // Report 2026-11-17: a decision of one topic set the output of a skill another topic edited, and never reached it.
   try { const line = boundLine(id, boundSkills(ctx.brainDir, { id, title, body: `${args.what} ${args.reason || ''}` })); if (line) out(line); } catch { /* a hint never fails the save */ }
   itemsHint(ctx, `${title} ${args.what}`);
-  overlapHint(ctx, null, id, supers);
+  nameOverlaps(id);
 }
 
 // The ID is assigned under the repo lock (repoWrite takes it again, re-entrant): two threads saving into one repo at once,
 // from the checkout and a topic worktree, would both get the next ID (decision-id-race, 2026-11-13). Checks that fail()
 // run before the lock: process.exit skips its release.
 /** Decision of one repo: numbered within the repo over its main checkout and all topic worktrees (`<repo>/D-0001`). */
-function saveRepoDecision(ctx, repo, title, relates, meta) {
+function saveRepoDecision(ctx, repo, title, relates, meta, lasting) {
   let old = null;
   if (args.supersedes) {
     const held = heldRepoTopic(ctx, repo)?.topic || null;
@@ -722,10 +736,12 @@ function saveRepoDecision(ctx, repo, title, relates, meta) {
     if (!old) fail(`decision ${args.supersedes} not found in repo ${repo}`);
     replaceable(parseFrontmatter(readText(path.resolve(ctx.brainDir, old.path), '')), decisionKey(repo, args.supersedes), meta.origin);
   }
-  withBrainLock(repoByName(ctx.domain, repo, ctx.brainDir).dir, () => saveRepoDecisionLocked(ctx, repo, title, relates, old, meta));
+  const nameOverlaps = checkNewDecision(ctx, repo, { origin: meta.origin, lasting });
+  const id = withBrainLock(repoByName(ctx.domain, repo, ctx.brainDir).dir, () => saveRepoDecisionLocked(ctx, repo, title, relates, old, meta, lasting));
+  nameOverlaps(id);
 }
 
-function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
+function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta, lasting) {
   const slug = normalizeKey(title).slice(0, 40);
   let id; let rel;
   // The number is taken inside the write, from the own clone as origin has it now (repoWrite calls `ops` after its
@@ -735,8 +751,7 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
     id = nextRepoDecisionId(ctx.domain, repo);
     rel = dataRel(recordRoot(ctx, repo), 'decisions', `${id.toLowerCase()}-${slug}.md`);
     const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: args.supersedes ? String(args.supersedes).replace(new RegExp(`^${repo}/`), '') : undefined, created: today() };
-    const body = `**Rozhodnuté:** ${args.what}\n\n**Zamietnuté alternatívy:** ${args.alternatives || '-'}\n\n**Dôvod:** ${args.reason}\n`;
-    return { path: rel, content: serializeFrontmatter(data, body) };
+    return { path: rel, content: serializeFrontmatter(data, decisionBody(lasting)) };
   };
   const message = () => `save decision ${id} ${slug}${replacedSuffix(old ? [decisionKey(repo, args.supersedes)] : [])}`;
   let write = repoWrite(ctx, repo, { ops: () => [...(old ? [{ path: knowledgeRel(ctx, old.path), remove: true }] : []), record()], message });
@@ -748,7 +763,7 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta) {
   }
   out(formatRepoWrite(write));
   out(`decision ${repo}/${id}: reference it as ${repo}/${id} in the commit message of the change it drives (P-008)`);
-  overlapHint(ctx, repo, id, old ? [decisionKey(repo, args.supersedes)] : []);
+  return id;
 }
 
 const PRECEDENCE_RE = /prednos[tť]|\boverrid|takes? precedence/i;

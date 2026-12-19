@@ -31,15 +31,17 @@ const JUDGE_SCHEMA = {
 /**
  * Ask the judge (pattern of judgeRule, scripts/rule-gate.mjs): `claude -p` on the policy's subagents.default_model, or the
  * command in WORKFLOW_OVERLAP_JUDGE_CMD (prompt on stdin, prints {overlaps:[{id,how}]}). WORKFLOW_OVERLAP_JUDGE=off: none.
- * Returns { ok: true, overlaps } (ids limited to `ids`) or { ok: false, cause }.
+ * Returns { ok: true, overlaps } (ids limited to `ids`) or { ok: false, cause }. `fields`: more answers of the same call, name ->
+ * its JSON schema; each comes back under its name, null when the judge gave none.
  */
-export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSync } = {}) {
+export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSync, fields = {} } = {}) {
+  const schema = { ...JUDGE_SCHEMA, properties: { ...JUDGE_SCHEMA.properties, ...fields }, required: [...JUDGE_SCHEMA.required, ...Object.keys(fields)] };
   if (process.env.WORKFLOW_OVERLAP_JUDGE === 'off') return { ok: false, cause: 'judge off, WORKFLOW_OVERLAP_JUDGE=off' };
   const custom = process.env.WORKFLOW_OVERLAP_JUDGE_CMD;
   const model = ctx?.policy?.subagents?.default_model || 'haiku';
   const res = custom
     ? spawn('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout })
-    : spawn('claude', ['-p', '--model', model, '--setting-sources', '', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--json-schema', JSON.stringify(JUDGE_SCHEMA)], { input: prompt, encoding: 'utf8', timeout, cwd: '/' });
+    : spawn('claude', ['-p', '--model', model, '--setting-sources', '', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--json-schema', JSON.stringify(schema)], { input: prompt, encoding: 'utf8', timeout, cwd: '/' });
   if (res.error) return { ok: false, cause: res.error.code === 'ETIMEDOUT' ? `judge timed out after ${Math.round(timeout / 1000)} s` : `judge did not run: ${res.error.message}` };
   if (res.status !== 0 || !res.stdout) return { ok: false, cause: `judge exit ${res.status}${res.stderr ? `: ${oneLine(res.stderr, 120)}` : ''}` };
   try {
@@ -48,7 +50,7 @@ export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSyn
     else if (data && typeof data.result === 'string') data = JSON.parse(data.result.replace(/^```(json)?|```$/g, '').trim());
     const known = new Set(ids);
     const overlaps = (Array.isArray(data?.overlaps) ? data.overlaps : []).filter((x) => x && known.has(String(x.id).trim())).map((x) => ({ id: String(x.id).trim(), how: oneLine(x.how, 200) }));
-    return { ok: true, overlaps };
+    return { ok: true, overlaps, ...Object.fromEntries(Object.keys(fields).map((k) => [k, data?.[k] ?? null])) };
   } catch (err) {
     return { ok: false, cause: `judge answer is no JSON (${oneLine(err.message, 80)})` };
   }
