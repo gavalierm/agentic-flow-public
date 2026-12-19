@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { loadPolicy } from '../config.mjs';
 import { t3ShowCommand } from '../thread-title.mjs';
 import { t3Home } from '../t3-clear.mjs';
+import { t3Projects } from '../t3-projects.mjs';
 
 export const THREADS_TIMEOUT_MS = 8000;
 /** Calls of the CLI at a time: each one starts a runtime, more of them would load the machine the threads work on. */
@@ -69,32 +70,22 @@ export function t3DefaultColor(title) {
 /**
  * The colour a project has in T3 (operator 2026-12-07: the board takes it as the tint of a project and of its brain):
  * { ids: { project id: colour name }, roots: { folder of the project: colour name } }. The colour is the one of the
- * icon the operator chose, else the default one of the title. The CLI of T3 does not print it, so it is read from the
- * store of T3, read-only and in this process (~2 ms, no CLI start). null when there is no store or its shape changed:
- * the board then keeps what it had, and a brain without a colour keeps the tint of its name.
+ * icon the operator chose, else the default one of the title. null when the store of T3 cannot be read (t3Projects): the
+ * board then keeps what it had, and a brain without a colour keeps the tint of its name.
  */
 export async function projectColors(env = process.env) {
-  const warn = process.emitWarning;
-  try {
-    // node:sqlite says once that it is experimental: no news for the reader of a board command.
-    process.emitWarning = (w, ...a) => (a[0] === 'ExperimentalWarning' ? undefined : warn.call(process, w, ...a));
-    let sqlite;
-    try { sqlite = await import('node:sqlite'); } finally { process.emitWarning = warn; }
-    const db = new sqlite.DatabaseSync(path.join(t3Home(env), 'statev2.sqlite'), { readOnly: true });
-    try {
-      const rows = db.prepare('select project_id, title, workspace_root, project_icon_json from projection_projects where deleted_at is null').all();
-      const ids = {}, roots = {};
-      for (const r of rows) {
-        let color = null;
-        try { color = r.project_icon_json ? JSON.parse(r.project_icon_json)?.color : null; } catch { /* an icon the board cannot read: the default colour */ }
-        // An emoji icon has no colour: the board keeps the default one of the title.
-        if (!T3_COLORS.includes(color)) color = t3DefaultColor(r.title);
-        ids[r.project_id] = color;
-        if (r.workspace_root) roots[path.resolve(r.workspace_root)] = color;
-      }
-      return { ids, roots };
-    } finally { db.close(); }
-  } catch { return null; }
+  const projects = t3Projects(t3Home(env));
+  if (!projects) return null;
+  const ids = {}, roots = {};
+  for (const p of projects) {
+    let color = null;
+    try { color = p.icon ? JSON.parse(p.icon)?.color : null; } catch { /* an icon the board cannot read: the default colour */ }
+    // An emoji icon has no colour: the board keeps the default one of the title.
+    if (!T3_COLORS.includes(color)) color = t3DefaultColor(p.title);
+    ids[p.id] = color;
+    if (p.root) roots[path.resolve(p.root)] = color;
+  }
+  return { ids, roots };
 }
 
 /**

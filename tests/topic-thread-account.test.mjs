@@ -1,0 +1,48 @@
+// ttl: 2027-01-18
+// The thread of a topic class runs on the default account its project has in T3 (operator 2026-12-19): threads of a project
+// with its own account ran on the main one, because the class names the provider and the flow passed it as the account.
+import './tmp-scope.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { startTopicThread } from '../scripts/topic.mjs';
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'account-')));
+const mk = (n) => { const d = path.join(dir, n); fs.mkdirSync(d, { recursive: true }); return d; };
+const t3 = mk('t3'), own = mk('own'), plain = mk('plain'), other = mk('other');
+const db = new DatabaseSync(path.join(t3, 'statev2.sqlite'));
+db.exec('create table projection_projects (project_id text, title text, workspace_root text, project_icon_json text, deleted_at text)');
+for (const [id, root] of [['p-own', own], ['p-plain', plain], ['p-other', other]]) db.prepare('insert into projection_projects values (?, ?, ?, null, null)').run(id, id, root);
+db.close();
+const account = (instanceId) => ({ defaultModelSelection: { instanceId, model: 'm' } });
+fs.writeFileSync(path.join(t3, 'settings.json'), JSON.stringify({
+  ...account('claudeAgent'), projectSettingsOverrides: { 'p-own': account('second'), 'p-other': account('codex') }, providerInstances: { second: { driver: 'claudeAgent' } },
+}));
+
+const flags = (projectDir, { provider = 'claudeAgent', t3Dir = t3 } = {}) => {
+  let args;
+  const ctx = { projectDir, policy: { topics: { thread_start_command: 't3 thread start --json', classes: { code: { thread: { provider, model: 'opus', effort: 'high' } } } } } };
+  const r = startTopicThread(ctx, { id: 'a', title: 'A', kind: 'code', class: 'code', subject: 's' }, (file, a) => { args = a; return { status: 0, stdout: '{"threadId":"t-1"}', stderr: '' }; }, { t3Dir, platform: 'linux' });
+  assert.equal(r.ok, true);
+  return { line: args.slice(args.indexOf('A') + 1, args.indexOf(projectDir)).join(' '), model: r.model, effort: r.effort };
+};
+const on = (id) => ({ line: `--provider ${id} --model opus --option effort=high`, model: 'opus', effort: 'high' });
+
+test('the account is the default one of the project in T3, else the one of the machine', () => {
+  assert.deepEqual(flags(own), on('second'));
+  assert.deepEqual(flags(plain), on('claudeAgent'));
+  // Threads of T3 work in a worktree outside the folder of the project.
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: own, stdio: 'ignore' });
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'x'); git('worktree', 'add', '-q', path.join(dir, 'wt'));
+  assert.deepEqual(flags(path.join(dir, 'wt')), on('second'));
+});
+
+test('an account of another provider: the whole default of T3; an account named by the policy stays; no T3: the class', () => {
+  assert.deepEqual(flags(other), { line: '', model: null, effort: null });
+  assert.deepEqual(flags(plain, { provider: 'second' }), on('second'));
+  assert.deepEqual(flags(own, { t3Dir: path.join(dir, 'none') }), on('claudeAgent'));
+});

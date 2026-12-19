@@ -29,6 +29,25 @@
       "verified": "2026-11-17, T3 0.1.10: `t3 thread start --title` opened a thread with that title, `thread show --json` printed title and archived, a missing thread answered \"is no longer available\" with exit 1. 2026-11-25, T3 0.1.12 (pilot): `topic create --new-thread` from a thread holding a topic opened a thread titled by the topic, `thread show --json` printed that title. 2026-11-27, T3 0.1.13 (pilot): the same result as on 0.1.12. 2026-12-05, T3 0.1.14 (pilot): the same result. 2026-12-08, T3 0.1.15 (pilot): the same result. 2026-12-13, T3 0.1.16 (pilot): the same result. The check FAIL on 0.1.16 (alice report-3d1e56e8, report-a13a9683) was the check's own: it read the thread id from the newest provider log name, and events.mcp-launch-<hash>.log is thread mcp:launch:<hash>; it now reads providerSessionId. 2026-12-19, T3 0.1.16 (pilot pilot-0511-effort, alice report-fd5dfbdf): `topic thread` of a topic of class ops started the thread with `--option effort=medium`; `t3 thread configure --json` showed the option and the Claude process ran with --effort=medium. The flag is in the CLI from 0.1.12; the workaround t3-cli-effort (a line for t3_thread_configure) is removed"
     },
     {
+      "id": "t3-project-account",
+      "title": "`t3 thread start` takes a model only together with an account (--provider with --model), so the thread of a topic class cannot say \"this model on the default account of the project\"; the flow reads the default account from the files of T3",
+      "upstream": null,
+      "files": [
+        "scripts/t3-projects.mjs",
+        "scripts/topic.mjs"
+      ],
+      "depends_on": [
+        "settings.json of T3: projectSettingsOverrides.<project id>.defaultModelSelection.instanceId, else defaultModelSelection.instanceId (resolveProjectSettings), providerInstances.<id>.driver",
+        "statev2.sqlite of T3: table projection_projects with project_id, workspace_root, deleted_at (also the colours of the brain board)"
+      ],
+      "auto": [
+        "project-account"
+      ],
+      "pilot": null,
+      "remove_when": "`t3 thread start` takes --model and --option without --provider and uses the default account of the project",
+      "verified": "2026-12-19, T3 0.1.16: a dry run of startTopicThread over the 27 projects of the machine gave the account of the project for the 2 projects with their own default and the one of the machine for the other 25, also from a worktree of T3 outside the project folder; no thread was started on the second account. The order project, then machine is read from packages/shared/src/projectSettings.ts, the same in v0.1.16 and v0.1.17"
+    },
+    {
       "id": "t3-stale-session",
       "title": "A send with fresh context queued behind a running turn opens a new Claude session and leaves the old one running; a background task of the old session still runs its turn there. UserPromptSubmit gives each session the turns the other session of the thread wrote since its last prompt",
       "upstream": {

@@ -24,6 +24,7 @@ import { checkOverlap, topicScopeText } from './overlap.mjs';
 import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
 import { topicTitle } from './thread-title.mjs';
+import { t3Account } from './t3-projects.mjs';
 import { sensitiveContent } from './secrets.mjs';
 
 export function topicDir(brainDir, id) {
@@ -508,11 +509,24 @@ export function classThread(ctx, topic) {
 }
 
 /**
- * T3-WORKAROUND(t3-cli-title) Start a T3 thread for the topic via `topics.thread_start_command` (default `t3 thread start --json`); returns its id.
- * The class's provider, model and effort go along (`--provider <id> --model <slug> --option effort=<value>`); `model` and
- * `effort` in the result are the ones passed, else null.
+ * T3-WORKAROUND(t3-project-account) The class decides the model and the effort, the settings of T3 the account (operator
+ * 2026-12-19: threads of a project with its own default account ran on the main one). `t3 thread start` takes a model only
+ * together with an account, so the default one of the project is read here. A default account of another provider does not
+ * have the model of the class: null, the thread starts on the whole default of T3. T3 that cannot be read: the class as it is.
  */
-export function startTopicThread(ctx, topic, run = spawnSync, { task = null, platform } = {}) {
+export function threadSelection(ctx, topic, t3Dir) {
+  const sel = classThread(ctx, topic);
+  if (!sel?.model) return sel;
+  const account = t3Account(sel.provider, [ctx.projectDir, mainCheckout(ctx.projectDir)], t3Dir);
+  return account === null ? null : { ...sel, provider: account ?? sel.provider };
+}
+
+/**
+ * T3-WORKAROUND(t3-cli-title) Start a T3 thread for the topic via `topics.thread_start_command` (default `t3 thread start --json`); returns its id.
+ * The class's model and effort and the account of the project (threadSelection) go along (`--provider <id> --model <slug>
+ * --option effort=<value>`); `model` and `effort` in the result are the ones passed, else null.
+ */
+export function startTopicThread(ctx, topic, run = spawnSync, { task = null, platform, t3Dir } = {}) {
   const cmd = String(ctx.policy?.topics?.thread_start_command || '').trim().split(/\s+/).filter(Boolean);
   const input = topicThreadMessage(topic, { task, supervisor: supervisorOf(ctx.policy) });
   const failed = (reason) => {
@@ -523,11 +537,11 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
     return { ok: false, reason, fallback };
   };
   if (!cmd.length) return failed('topics.thread_start_command not set');
-  // `--provider` only with `--model`, `--option` only with both (t3 thread start --help); the check cli-start guards the flags.
-  const sel = classThread(ctx, topic);
-  const model = sel?.model || null;
-  const effort = (model && sel.provider && sel.effort) || null;
-  const modelArgs = model ? [...(sel.provider ? ['--provider', sel.provider] : []), '--model', model, ...(effort ? ['--option', `effort=${effort}`] : [])] : [];
+  // `--provider` and `--model` only together, `--option` only with both (t3 thread start --help); the check cli-start guards the flags.
+  const sel = threadSelection(ctx, topic, t3Dir);
+  const model = (sel?.provider && sel.model) || null;
+  const effort = (model && sel.effort) || null;
+  const modelArgs = model ? ['--provider', sel.provider, '--model', model, ...(effort ? ['--option', `effort=${effort}`] : [])] : [];
   const t = spawnTarget(cmd[0], [...cmd.slice(1), '--title', topicTitle(topic), ...modelArgs, ctx.projectDir, '-'], { platform });
   const r = run(t.file, t.args, { encoding: 'utf8', input, timeout: 30000, shell: t.shell });
   if (r.error || r.status !== 0) return failed((r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]);

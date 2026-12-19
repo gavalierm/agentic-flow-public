@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { versionAtLeast, t3Runtime, t3Home as serverHome } from './t3-clear.mjs';
 import { THREAD_GONE } from './thread-title.mjs';
+import { t3Account, t3Projects } from './t3-projects.mjs';
 
 export const REGISTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 't3-workarounds.json');
 export const MARKER_RE = /T3-WORKAROUND\(([a-z0-9-]+)\)/g;
@@ -90,6 +91,15 @@ export function checkCliStart(t3Bin, run = spawnSync) {
   return ['OK', `${t3Bin} thread start has ${START_FLAGS.join(', ')}`];
 }
 
+/** The files of T3 must still name the default account of every project (t3-projects.mjs); else topic threads run on the account of the class. */
+export function checkProjectAccount(t3Home) {
+  const roots = (t3Projects(t3Home) || []).map((p) => p.root).filter(Boolean);
+  if (!roots.length) return ['FAIL', 'the store of T3 (statev2.sqlite, projection_projects) gives no project with a folder'];
+  const accounts = roots.map((r) => t3Account(null, [r], t3Home));
+  if (accounts.some((a) => !a)) return ['FAIL', 'settings.json of T3 names no default account (projectSettingsOverrides.<project>.defaultModelSelection, defaultModelSelection)'];
+  return ['OK', `${roots.length} projects of T3 have a default account (${[...new Set(accounts)].join(', ')})`];
+}
+
 /** The installed T3 against the version that fixed the bug (`fixed_in`): the workaround code turns itself off from it. */
 export function checkFixedIn(w, version) {
   if (!w.fixed_in) return ['FAIL', 'automatic check "fixed-in" without fixed_in in the registry'];
@@ -126,6 +136,7 @@ export async function checkAll({ t3Home = serverHome(), t3Bin = 't3', thread, up
       else if (a === 'cli-show') add(w.id, checkCliShow(t3Bin, thread ?? newestThread(t3Home), run));
       else if (a === 'cli-gone') add(w.id, checkCliGone(t3Bin, run));
       else if (a === 'cli-start') add(w.id, checkCliStart(t3Bin, run));
+      else if (a === 'project-account') add(w.id, checkProjectAccount(t3Home));
       else if (a === 'fixed-in') add(w.id, checkFixedIn(w, rt.version));
       else add(w.id, ['FAIL', `unknown automatic check "${a}"`]);
     }
