@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on|half | --clear]   (scripts/recall.mjs, P-031)
+// recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on | --clear]   (scripts/recall.mjs, P-031)
 //   labels     labels for the records of the domain that have none (<brain>/local/labels.json, model recall.model);
 //              the scout and the check of a save make the missing ones too, this makes them at once (a new machine, a brain
 //              that turns the check on). Stops at the limit of the account.
@@ -32,17 +32,17 @@ try {
   } else if (cmd === 'set') {
     const [, key, value] = args._;
     const file = recallSwitchFile(ctx.brainDir);
-    const allowed = { check: ['on', 'off'], scout: ['off', 'on', 'half'] };
+    const allowed = { check: ['on', 'off'], scout: ['off', 'on'] };
     if (args.clear) fs.rmSync(file, { force: true });
     else if (key !== undefined) {
-      if (!allowed[key]?.includes(value)) fail('usage: recall.mjs set check on|off | scout off|on|half | --clear (this machine only)');
+      if (!allowed[key]?.includes(value)) fail('usage: recall.mjs set check on|off | scout off|on | --clear (this machine only)');
       writeJson(file, { ...(readJson(file, {}) || {}), [key]: key === 'check' ? value === 'on' : value });
     }
     const here = loadContext({ project: args.project }).policy.recall || {};
     const own = readJson(file, null);
     process.stdout.write(`recall here: check ${here.check === true ? 'on' : 'off'}, scout ${here.scout || 'off'}, model ${here.model || 'sonnet'}${own ? ` (this machine: ${JSON.stringify(own)}, ${file}; the brain policy sets the others)` : ' (the brain policy)'}\n`);
   } else {
-    fail('usage: recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on|half | --clear]');
+    fail('usage: recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on | --clear]');
   }
 } catch (err) {
   fail(err.message);

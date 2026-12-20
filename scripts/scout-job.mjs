@@ -69,14 +69,14 @@ async function main() {
   try {
     res = await scout(ctx, { prompt: job.prompt, conversation: conversationOf(job.transcript, job.prompt) }, { deadline: t0 + SCOUT_MS, docs });
   } catch (err) {
-    recallLog(ctx.brainDir, { ev: 'scout', arm: 'on', thread: job.thread, started_at: job.startedAt, ms: Date.now() - t0, error: String(err.message || err).split('\n')[0].slice(0, 200) });
+    recallLog(ctx.brainDir, { ev: 'scout', thread: job.thread, started_at: job.startedAt, ms: Date.now() - t0, error: String(err.message || err).split('\n')[0].slice(0, 200) });
     return;
   }
   const given = new Set(readThreadState(ctx.brainDir, job.thread).scout_given || []);
   const block = scoutText(ctx, res.items, given);
   // Only the scout of the turn that runs now: a newer message started its own.
   if (block && readThreadState(ctx.brainDir, job.thread).turn_started_at === job.startedAt) writeJson(readyFile(ctx.brainDir, job.thread), { started_at: job.startedAt, ...block });
-  recallLog(ctx.brainDir, { ev: 'scout', arm: 'on', thread: job.thread, started_at: job.startedAt, ms: Date.now() - t0, usd: res.usd, items: res.items.length, given: block?.keys.length || 0, paths: res.items.map((i) => i.doc.path) });
+  recallLog(ctx.brainDir, { ev: 'scout', thread: job.thread, started_at: job.startedAt, ms: Date.now() - t0, usd: res.usd, items: res.items.length, given: block?.keys.length || 0, paths: res.items.map((i) => i.doc.path) });
   // The records without labels get them now, for the list of the next scout and check (record-labels.mjs).
   const bare = docs.filter((d) => d.own && !d.labels.length);
   if (bare.length) {
