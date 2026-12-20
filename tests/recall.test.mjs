@@ -11,15 +11,6 @@ import { patchThreadState, readThreadState } from '../scripts/config.mjs';
 import { writeJson } from '../scripts/util.mjs';
 import { takeScout, readyFile } from '../scripts/scout.mjs';
 
-/** The recall policy of the brain, committed as brain.mjs policy would. */
-function recallPolicy(fx, recall) {
-  const file = path.join(fx.brain, 'policy.json');
-  const cur = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  fs.writeFileSync(file, `${JSON.stringify({ ...cur, recall })}\n`);
-  fx.git(fx.brain, 'add', 'policy.json');
-  fx.git(fx.brain, 'commit', '-q', '--no-verify', '-m', 'test: recall policy');
-}
-
 // The model of the test: the list step names every record, the reading step finds the first part of the record "editor".
 const MODEL = `const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 if (/Give the new record/.test(j.system)) console.log(JSON.stringify({ records: Array.from({ length: 30 }, (_, i) => i + 1), queries: [], labels: ['editor', 'meno'] }));
@@ -29,7 +20,9 @@ test('check: a failing model never stops the save; a conflict is printed and sta
   const fx = setup();
   try {
     assert.equal(fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'Editor sa volá Anna.']).status, 0);
-    recallPolicy(fx, { check: true });
+    // This machine only (recall.mjs set, local/recall.json): the trial of a shared brain runs on the account of one machine.
+    assert.match(fx.run('recall.mjs', ['set', 'check', 'on']).out, /recall here: check on, scout off, model sonnet \(this machine: \{"check":true\}/);
+    assert.equal(fx.git(fx.brain, 'status', '--porcelain'), '', 'the switch is never committed');
     let r = fx.run('save.mjs', ['memory', 'tool', 'writer', '--content', 'Editor sa volá Beta.'], { env: { WORKFLOW_RECALL_CMD: 'echo broken; exit 3' } });
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /saved without the comparison/);
@@ -42,7 +35,7 @@ test('check: a failing model never stops the save; a conflict is printed and sta
     assert.match(fx.run('find.mjs', ['editor']).out, /open conflict \(conflict\): memory\/tool-writer\.md <> memory\/tool-editor\.md/);
     assert.ok(JSON.parse(fx.read('local/labels.json')) && Object.values(JSON.parse(fx.read('local/labels.json'))).some((l) => l.includes('meno')), 'the labels of the new record');
     // The other record changes: the conflict is no longer known.
-    recallPolicy(fx, { check: false });
+    assert.match(fx.run('recall.mjs', ['set', '--clear']).out, /check off.*\(the brain policy\)/);
     assert.equal(fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'Editor sa volá Cyril.']).status, 0);
     assert.doesNotMatch(fx.run('find.mjs', ['editor']).out, /open conflict/);
   } finally { fx.cleanup(); }

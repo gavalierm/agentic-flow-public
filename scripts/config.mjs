@@ -328,6 +328,17 @@ export function brainPolicy(brainDir) {
   return { policy, uncommitted };
 }
 /** The plugin policy with the content of a brain policy file merged over it (also a content not on disk: the rights check of the brain writer). */
+/**
+ * This machine's switch of the recall (operator 2026-12-20: the trial runs on one machine of a shared brain, on the account
+ * of that machine): <brain>/local/recall.json { check, scout } over the policy of the brain; never committed (P-039).
+ * bin/recall.mjs set writes it.
+ */
+export const recallSwitchFile = (brainDir) => dataPath(brainDir, 'local', 'recall.json');
+function withMachineRecall(policy, brainDir) {
+  const own = brainDir ? readJson(recallSwitchFile(brainDir), null) : null;
+  return own && typeof own === 'object' && !Array.isArray(own) ? { ...policy, recall: { ...(policy?.recall || {}), ...own } } : policy;
+}
+
 export function policyOver(extra) {
   const base = readJson(path.join(PLUGIN_ROOT, 'policy', 'policy.json'));
   return extra ? deepMerge(base, extra) : base;
@@ -688,7 +699,7 @@ export function loadContext({ project, requireBrain = true } = {}) {
     brainInfo,
     persona: !!brainInfo?.persona,
     config: readWorkflowConfig(projectDir),
-    policy: composed.policy,
+    policy: withMachineRecall(composed.policy, ok ? brainDir : null),
     policyIgnored: composed.ignored,
     // Sections of rights changed in the policy file but not committed: they have no effect (brainPolicy); the start says so.
     policyUncommitted: (() => { const b = domain?.brain || (ok ? brainDir : null); try { return b ? brainPolicy(b).uncommitted : []; } catch { return []; } })(),

@@ -634,11 +634,11 @@ const CHECK_STEP = 'settle each one now (P-008, P-010): what no longer holds is 
  * findings and keeps them as open conflicts and the labels. Nothing is refused (P-076); a check that fails prints so.
  * `rel`: the path of the record relative to the brain (a new decision has none before its number: after() gets it).
  */
-function checkRecord(ctx, { kind, rel, content, before = null, skip = [], brainStore = true }) {
+function checkRecord(ctx, { kind, rel, content, labelContent = null, before = null, skip = [], brainStore = true }) {
   if (!checkOn(ctx.policy) || !ctx.brainDir) return () => {};
   const head = brainStore ? git(['rev-parse', 'HEAD'], { cwd: ctx.brainDir }).stdout : null;
   const run = (extra = {}) => {
-    const res = spawnSync(process.execPath, [CHECK_SCRIPT], { input: JSON.stringify({ project: args.project, kind, rel, content, before, skip, ...extra }), encoding: 'utf8', timeout: CHECK_MS + 5000, windowsHide: true, cwd: process.cwd() });
+    const res = spawnSync(process.execPath, [CHECK_SCRIPT], { input: JSON.stringify({ project: args.project, kind, rel, content, labelContent, before, skip, ...extra }), encoding: 'utf8', timeout: CHECK_MS + 5000, windowsHide: true, cwd: process.cwd() });
     try { return JSON.parse(res.stdout); } catch { return { error: res.error?.code === 'ETIMEDOUT' ? `no answer in ${CHECK_MS / 1000} s` : String(res.stderr || 'no answer').trim().split('\n')[0].slice(0, 200) }; }
   };
   // The own write in that diff: the record, its replaced decisions, the text files of its skill.
@@ -1338,8 +1338,9 @@ function saveSkill(ctx) {
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   skillTests(skillDir, path.dirname(path.dirname(skillDir)), ops, expired);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
-  // Only what changes the text of the skill is compared (a script alone is not; a new description is).
-  const checked = scriptOnly && !args.description ? () => {} : checkRecord(ctx, { kind: 'skill', rel, content: ops[0].content, before: oldText });
+  // The text of the skill is its body with its text files (--doc): what changes it is compared, a script alone is not.
+  const oldFull = oldText ? withDocs(oldText, skillDocs(skillDir)) : null;
+  const checked = fullText === oldFull ? () => {} : checkRecord(ctx, { kind: 'skill', rel, content: fullText, labelContent: ops[0].content, before: oldFull });
   const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}`, sync: 'background' });
   finish(ctx, res, [rel, ...scripts]);
   checked();
@@ -1446,7 +1447,8 @@ function saveRepoSkill(ctx, repo, name) {
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   skillTests(dirAbs, path.dirname(dirAbs), ops, expired);
   const docRel = toPosixPath(path.relative(ctx.brainDir, path.join(dirAbs, 'SKILL.md')));
-  const checked = scriptOnly && !args.description ? () => {} : checkRecord(ctx, { kind: 'skill', rel: docRel, content: text, before: oldText, brainStore: false });
+  const oldFull = oldText === null ? null : withDocs(oldText, skillDocs(dirAbs));
+  const checked = fullText === oldFull ? () => {} : checkRecord(ctx, { kind: 'skill', rel: docRel, content: fullText, labelContent: text, before: oldFull, brainStore: false });
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   checked();
   const notDeployed = deploySkills(ctx);

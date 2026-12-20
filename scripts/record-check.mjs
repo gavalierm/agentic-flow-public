@@ -3,7 +3,7 @@
 // the findings with the step that settles them, and keeps each one as an open conflict of this machine until one of the
 // two records changes (local/conflicts.json: derived, never committed; find, the scout and consolidate show them).
 // save.mjs is synchronous and the calls run in parallel, so the check is a process of its own:
-//   node record-check.mjs < { project, kind, rel, content, before, skip, only } → { findings, labels, labelKey, usd, ms } | { error }
+//   node record-check.mjs < { project, kind, rel, content, labelContent, before, skip, only } → { findings, labels, labelKey, usd, ms } | { error }
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadContext } from './config.mjs';
@@ -21,10 +21,10 @@ export const checkOn = (policy) => policy?.recall?.check === true;
 export const CHECK_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'record-check.mjs');
 
 /** What a record says: its description (a skill's trigger) and its parts with their headings. */
-const textOf = (doc) => [doc.about, ...doc.parts.map((p) => (p.where ? `[${p.where}] ${p.text}` : p.text))].filter(Boolean).join('\n');
+export const textOf = (doc) => [doc.about, ...doc.parts.map((p) => (p.where ? `[${p.where}] ${p.text}` : p.text))].filter(Boolean).join('\n');
 
 /** The new text of an edit: its lines the old text does not have. The whole text when the record has an open conflict. */
-function newText(body, before, full) {
+export function newText(body, before, full) {
   if (!before || full) return body;
   const old = new Set(before.split('\n').map((l) => l.trim()).filter(Boolean));
   return body.split('\n').filter((l) => l.trim() && !old.has(l.trim())).join('\n');
@@ -38,7 +38,9 @@ async function main() {
   const full = !!job.full || conflictsOf(ctx.brainDir, job.rel, { all: true }).length > 0;
   const before = job.before ? textOf(docOf(recordOf(job.before, job.rel, job.kind), { own: true })) : null;
   const text = newText(textOf(self), before, full).slice(0, TEXT_CHARS);
-  if (!text.trim()) return { findings: [], labels: [], labelKey: labelKey(self), full, ms: Date.now() - t0, usd: 0, unchanged: true };
+  // A skill is compared with its text files; its labels belong to its SKILL.md (the record the list shows).
+  const key = labelKey(job.labelContent ? docOf(recordOf(job.labelContent, job.rel, job.kind), { own: true }) : self);
+  if (!text.trim()) return { findings: [], labels: [], labelKey: key, full, ms: Date.now() - t0, usd: 0, unchanged: true };
   const skip = new Set([job.rel, ...(job.skip || [])]);
   const dir = job.kind === 'skill' ? path.posix.dirname(job.rel) : null;
   const docs = recallDocs(ctx);
@@ -48,7 +50,7 @@ async function main() {
   const own = labelKey(self);
   const res = await compare(ctx, { title: self.title, text }, { deadline: t0 + CHECK_MS, docs, only, skip: (d) => skip.has(d.path) || (dir && d.path.startsWith(`${dir}/`)) || (d.kind === self.kind && labelKey(d) === own) });
   const findings = res.findings.map((f) => ({ path: f.doc.path, key: f.doc.key, kind: f.doc.kind, origin: f.doc.rec?.origin || null, store: f.doc.own ? null : f.doc.store?.name || null, relation: f.relation, quote: f.quote, why: f.why }));
-  return { findings, labels: res.labels, labelKey: labelKey(self), full, ms: Date.now() - t0, usd: res.usd };
+  return { findings, labels: res.labels, labelKey: key, full, ms: Date.now() - t0, usd: res.usd };
 }
 
 if (isMain(import.meta.url)) {
