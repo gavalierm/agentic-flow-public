@@ -38,6 +38,11 @@ test('check: a failing model never stops the save; a conflict is printed and sta
     assert.match(fx.run('recall.mjs', ['set', '--clear']).out, /check off.*\(the brain policy\)/);
     assert.equal(fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'Editor sa volá Cyril.']).status, 0);
     assert.doesNotMatch(fx.run('find.mjs', ['editor']).out, /open conflict/);
+    // The policy of the brain (--brain): committed by the brain writer, for every machine; --brain before the pairs too.
+    assert.match(fx.run('recall.mjs', ['set', '--brain', 'check', 'on', 'scout', 'on']).out, /written: policy\.json[\s\S]*recall here: check on, scout on, model sonnet \(the brain policy\)/);
+    assert.deepEqual(JSON.parse(fx.read('policy.json')).recall, { check: true, scout: 'on' });
+    assert.equal(fx.git(fx.brain, 'status', '--porcelain'), '');
+    assert.match(fx.run('recall.mjs', ['set', '--clear', '--brain']).out, /check off, scout off/);
   } finally { fx.cleanup(); }
 });
 

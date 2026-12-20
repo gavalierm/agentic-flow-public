@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
-import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, approverOf, readThreadState } from './config.mjs';
+import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, approverOf, readThreadState, loadPolicy } from './config.mjs';
 import { rightsChanges, rightsRefusal, approverRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
 import { checkBrainFile } from './brain-checks.mjs';
 import { withLock as dirLock, stamp, live } from './lock.mjs';
-import { dataRel, dataLayoutVersion, layoutFor } from './layout.mjs';
+import { dataPath, dataRel, dataLayoutVersion, layoutFor } from './layout.mjs';
 import { readHolderRecord, mergeTopicOps, splitTema, listTopicRecords } from './topic-files.mjs';
 import { INDEX_FILE, hasDataIndex, refreshIndex, commitIndexAfterMerge, indexWriteError, refreshDeployIgnores, formatDeployIgnores } from './data-index.mjs';
 
@@ -1053,6 +1053,21 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
 /** Disagreement report with the exact command per file (P-040). */
 export function conflictText(files) {
   return `conflict: ${files.join(', ')} (changed on both sides; not merged, P-040); ${SETTLE_CONFLICT}; per file: ${files.map(resolveCommand).join('; ')}`;
+}
+
+/** The policy of a brain as its file holds it ({} without the file); throws on a file that is not JSON. */
+export function readPolicyFile(brainDir) {
+  const file = dataPath(brainDir, 'policy');
+  try { return (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'))) || {}; } catch (err) { throw new Error(`${dataRel(brainDir, 'policy')} is not valid JSON (${err.message}); fix it first`); }
+}
+
+/**
+ * The one writer of a brain's policy.json (a hand edit is refused by the brain pre-commit, P-040): brain.mjs setters and
+ * recall.mjs set --brain. `lifts`: the operator's dialogs for a rights section (P-052). Returns the formatted result.
+ */
+export function writePolicyFile(brainDir, thread, next, message, { lifts } = {}) {
+  const rel = dataRel(brainDir, 'policy');
+  return formatWriteResult(brainWrite({ brainDir, thread, policy: loadPolicy(brainDir), ...(lifts ? { lifts } : {}) }, { ops: [{ path: rel, content: `${JSON.stringify(next, null, 2)}\n` }], message }), [rel]);
 }
 
 export function formatWriteResult(res, paths) {

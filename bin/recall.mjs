@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on | --clear]   (scripts/recall.mjs, P-031)
+// recall.mjs labels [--max <n>] | conflicts | set [check on|off] [scout off|on] [--brain] | set --clear [--brain]   (P-031)
 //   labels     labels for the records of the domain that have none (<brain>/local/labels.json, model recall.model);
 //              the scout and the check of a save make the missing ones too, this makes them at once (a new machine, a brain
 //              that turns the check on). Stops at the limit of the account.
 //   conflicts  the open conflicts of this machine the check of a save found (<brain>/local/conflicts.json).
-//   set        the switch of this machine over the policy of the brain (<brain>/local/recall.json, never committed): the
-//              trial on one machine of a shared brain, on its own account; without arguments it prints what holds here.
+//   set        the switch of this machine over the policy of the brain (<brain>/local/recall.json, never committed): one
+//              machine of a shared brain, on its own account; --brain writes the policy of the brain instead (every project
+//              and machine of the domain); --clear removes the switch (or the recall section of the brain policy); without
+//              arguments it prints what holds here.
 import fs from 'node:fs';
 import { parseArgs, fail, readJson, writeJson } from '../scripts/util.mjs';
 import { loadContext, recallSwitchFile } from '../scripts/config.mjs';
@@ -13,7 +15,9 @@ import { recallDocs } from '../scripts/recall.mjs';
 import { makeLabels } from '../scripts/record-labels.mjs';
 import { readConflicts } from '../scripts/conflicts.mjs';
 import { recallLog } from '../scripts/recall-log.mjs';
+import { readPolicyFile, writePolicyFile } from '../scripts/brain.mjs';
 
+const USAGE = 'usage: recall.mjs labels [--max <n>] | conflicts | set [check on|off] [scout off|on] [--brain] | set --clear [--brain]';
 const args = parseArgs(process.argv.slice(2));
 const [cmd] = args._;
 try {
@@ -30,19 +34,32 @@ try {
     const list = readConflicts(ctx.brainDir);
     process.stdout.write(list.length ? `${list.map((c) => `${c.a} <> ${c.b} (${c.relation}, ${c.at.slice(0, 10)}): ${c.why || c.quote}`).join('\n')}\n` : 'no open conflicts\n');
   } else if (cmd === 'set') {
-    const [, key, value] = args._;
-    const file = recallSwitchFile(ctx.brainDir);
+    // `--brain` before the pairs takes the first word as its value (parseArgs): it goes back to the pairs.
+    const pairs = [...(typeof args.brain === 'string' ? [args.brain] : []), ...args._.slice(1)];
     const allowed = { check: ['on', 'off'], scout: ['off', 'on'] };
-    if (args.clear) fs.rmSync(file, { force: true });
-    else if (key !== undefined) {
-      if (!allowed[key]?.includes(value)) fail('usage: recall.mjs set check on|off | scout off|on | --clear (this machine only)');
-      writeJson(file, { ...(readJson(file, {}) || {}), [key]: key === 'check' ? value === 'on' : value });
+    if (pairs.length % 2) fail(USAGE);
+    const patch = {};
+    for (let i = 0; i < pairs.length; i += 2) {
+      if (!allowed[pairs[i]]?.includes(pairs[i + 1])) fail(USAGE);
+      patch[pairs[i]] = pairs[i] === 'check' ? pairs[i + 1] === 'on' : pairs[i + 1];
     }
+    const file = recallSwitchFile(ctx.brainDir);
+    if (args.brain) {
+      // The policy of the brain: every project of the domain on every machine, each on its own account (committed by the
+      // brain writer; operator 2026-12-20).
+      if (!ctx.brainDir) fail('brain unavailable');
+      if (args.clear || pairs.length) {
+        const { recall: old, ...rest } = readPolicyFile(ctx.brainDir);
+        const next = args.clear ? rest : { ...rest, recall: { ...(old || {}), ...patch } };
+        process.stdout.write(`${writePolicyFile(ctx.brainDir, ctx.thread, next, args.clear ? 'recall: the plugin policy' : `recall: ${JSON.stringify(patch)}`)}\n`);
+      }
+    } else if (args.clear) fs.rmSync(file, { force: true });
+    else if (pairs.length) writeJson(file, { ...(readJson(file, {}) || {}), ...patch });
     const here = loadContext({ project: args.project }).policy.recall || {};
     const own = readJson(file, null);
     process.stdout.write(`recall here: check ${here.check === true ? 'on' : 'off'}, scout ${here.scout || 'off'}, model ${here.model || 'sonnet'}${own ? ` (this machine: ${JSON.stringify(own)}, ${file}; the brain policy sets the others)` : ' (the brain policy)'}\n`);
   } else {
-    fail('usage: recall.mjs labels [--max <n>] | conflicts | set [check on|off | scout off|on | --clear]');
+    fail(USAGE);
   }
 } catch (err) {
   fail(err.message);

@@ -23,8 +23,8 @@ import { turnLifts } from '../scripts/bypass.mjs';
 import { maintainerOf, repoSlug } from '../scripts/report.mjs';
 import { supervisorOf, parseAddress } from '../scripts/comms.mjs';
 import { pinValue, knownBrains } from '../scripts/update.mjs';
-import { brainWrite, brainSync, unpushedCount, formatWriteResult, conflictText, takeSyncTasks } from '../scripts/brain.mjs';
-import { dataPath, dataRel } from '../scripts/layout.mjs';
+import { brainWrite, brainSync, unpushedCount, formatWriteResult, conflictText, takeSyncTasks, readPolicyFile, writePolicyFile } from '../scripts/brain.mjs';
+import { dataPath } from '../scripts/layout.mjs';
 import { freezeOf, freezeLine } from '../scripts/freeze.mjs';
 
 const args = parseArgs(process.argv.slice(2));
@@ -38,13 +38,9 @@ try {
   // The policy as its file holds it, and its one writer, for the setters below (a hand edit of policy.json is refused).
   const policyFile = () => {
     if (!ctx.brainDir) fail('brain unavailable');
-    const file = dataPath(ctx.brainDir, 'policy');
-    try { return (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'))) || {}; } catch (err) { return fail(`${dataRel(ctx.brainDir, 'policy')} is not valid JSON (${err.message}); fix it first`); }
+    try { return readPolicyFile(ctx.brainDir); } catch (err) { return fail(err.message); }
   };
-  const writePolicy = (next, message) => {
-    const rel = dataRel(ctx.brainDir, 'policy');
-    return formatWriteResult(brainWrite({ brainDir: ctx.brainDir, thread: ctx.thread, policy: loadPolicy(ctx.brainDir) }, { ops: [{ path: rel, content: `${JSON.stringify(next, null, 2)}\n` }], message }), [rel]);
-  };
+  const writePolicy = (next, message) => writePolicyFile(ctx.brainDir, ctx.thread, next, message);
   // Where a person approves skills, a skill is written only by save.mjs skill, which checks their yes (P-005).
   if ((cmd === 'write' || cmd === 'remove') && target && ctx.brainDir && approverOf(ctx.policy) && isInside(dataPath(ctx.brainDir, 'skills'), path.resolve(ctx.brainDir, target))) fail(`${target}: ${approverOf(ctx.policy).who} approves skills in this brain, so a skill is written and removed only by save.mjs skill; nothing written`);
   if (cmd === 'write') {
@@ -87,19 +83,13 @@ try {
     if (!brains.length) fail('brain unavailable');
     let failed = 0;
     for (const brainDir of brains) {
-      const file = dataPath(brainDir, 'policy');
-      const rel = dataRel(brainDir, 'policy');
-      let policy = {};
-      try { if (fs.existsSync(file)) policy = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; }
-      catch (err) { failed++; process.stdout.write(`${brainDir}: ${rel} is not valid JSON (${err.message}); fix it first\n`); continue; }
+      let policy;
+      try { policy = readPolicyFile(brainDir); }
+      catch (err) { failed++; process.stdout.write(`${brainDir}: ${err.message}\n`); continue; }
       try {
         // The operator's yes was given in this session: its dialogs go with the write into every brain (rights gate of the writer).
         const lifts = ctx.thread && ctx.brainDir ? turnLifts(readThreadState(ctx.brainDir, ctx.thread)) : [];
-        const res = brainWrite({ brainDir, thread: ctx.thread, policy: loadPolicy(brainDir), lifts }, {
-          ops: [{ path: rel, content: `${JSON.stringify({ ...policy, workflow_version: want }, null, 2)}\n` }],
-          message: `pin workflow ${want}`,
-        });
-        process.stdout.write(`${brainDir}: ${formatWriteResult(res, [rel])}\n`);
+        process.stdout.write(`${brainDir}: ${writePolicyFile(brainDir, ctx.thread, { ...policy, workflow_version: want }, `pin workflow ${want}`, { lifts })}\n`);
       } catch (err) { failed++; process.stdout.write(`${brainDir}: ${err.message}\n`); }
     }
     // A run that wrote nothing (every brain refused: the rights gate, P-052) announces no switch.
