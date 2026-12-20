@@ -80,6 +80,11 @@
     "default_model": "haiku",
     "synthesis_model": "sonnet"
   },
+  "recall": {
+    "check": false,
+    "scout": "off",
+    "model": "sonnet"
+  },
   "harness": {
     "native_memory": false,
     "deny_write_paths_subagent": [

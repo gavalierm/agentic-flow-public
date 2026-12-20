@@ -27,6 +27,7 @@ import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResult
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
 import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
+import { takeScout } from '../scripts/scout.mjs';
 import { readImages, recordShown } from '../scripts/shown-images.mjs';
 
 export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
@@ -181,7 +182,9 @@ export async function run(input, now = Date.now()) {
   if (!input.agent_id && ctx.thread) recordWaker(ctx.brainDir, ctx.thread, wakerFromTool(input, now));
   // Operator 2026-12-14: git refused a pull, merge or checkout over local changes: whose they are (scripts/foreign-edits.mjs).
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
-  const lines = [shown, browserLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input)].filter(Boolean);
+  let scouted = null;
+  try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
+  const lines = [shown, browserLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
 }
 

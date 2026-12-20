@@ -14,10 +14,16 @@ import { listTopicRecords } from '../scripts/topic-files.mjs';
 import { findScripts } from '../scripts/skill-scripts.mjs';
 import path from 'node:path';
 import { toPosix } from '../scripts/util.mjs';
+import { readConflicts } from '../scripts/conflicts.mjs';
 
 /** Word matches printed after an exact match (2026-12-19: `find dataforseo` gave one memory record and hid both skills). */
 const ALSO_MAX = 8;
 const DECISION_ID = /(^|\/)D-\d{4}$/i;
+/** The open conflicts (scripts/conflicts.mjs) of the records shown: the check of a save found them, nobody settled them. */
+function conflictLines(brainDir, shown) {
+  const paths = new Set(shown.map((m) => m.path));
+  return readConflicts(brainDir).filter((c) => paths.has(c.a) || paths.has(c.b)).map((c) => `open conflict (${c.relation}): ${c.a} <> ${c.b}: ${c.why || c.quote}`);
+}
 function alsoMatches(ctx, q, exact) {
   if (DECISION_ID.test(q.trim())) return [];
   const seen = new Set(exact.map((m) => m.path));
@@ -83,6 +89,9 @@ try {
     if (also.length) process.stdout.write(`also:\n${formatMatches(also.slice(0, ALSO_MAX))}\n${also.length > ALSO_MAX ? `+${also.length - ALSO_MAX} more: add a word to the query\n` : ''}`);
     if (topics.length) process.stdout.write(topics.join('\n') + '\n');
     if (scripts.length) process.stdout.write(scripts.join('\n') + '\n');
+    let conflicts = [];
+    try { conflicts = conflictLines(ctx.brainDir, [...matches, ...also.slice(0, ALSO_MAX)]); } catch { /* derived data never breaks the search */ }
+    if (conflicts.length) process.stdout.write(`${conflicts.join('\n')}\n`);
     if (catalog && catalog.res.total) process.stdout.write(formatCatalogBlock(catalog.res, catalog.cfg) + '\n');
   }
 } catch (err) {

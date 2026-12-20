@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readJson, writeJson } from './util.mjs';
 import { dataPath } from './layout.mjs';
+import { modelArgs } from './model-call.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const JOB_ENV = 'WORKFLOW_DRIFT_JOB';
@@ -90,7 +91,7 @@ export function judgeDrift(job, { run = spawnSync } = {}) {
   const custom = process.env.WORKFLOW_DRIFT_JUDGE_CMD;
   const res = custom
     ? run('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout: 90_000, windowsHide: true })
-    : run('claude', ['-p', '--model', 'haiku', '--setting-sources', '', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA)], { input: prompt, encoding: 'utf8', timeout: 90_000, cwd: '/', windowsHide: true });
+    : run('claude', modelArgs('haiku', '--json-schema', JSON.stringify(SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 90_000, cwd: '/', windowsHide: true });
   if (!res || res.status !== 0 || !res.stdout) return null;
   try {
     let data = JSON.parse(res.stdout);

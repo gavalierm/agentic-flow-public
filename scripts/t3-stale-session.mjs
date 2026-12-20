@@ -49,7 +49,7 @@ export function turnsAfter(file, afterMs) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
-    if (d.isSidechain || d.isMeta || !d.timestamp || !(Date.parse(d.timestamp) > afterMs)) continue;
+    if (d.isSidechain || d.isMeta || d.isCompactSummary || !d.timestamp || !(Date.parse(d.timestamp) > afterMs)) continue;
     const content = d.message?.content;
     if (d.type === 'user') {
       if (Array.isArray(content) && content.some((b) => b?.type === 'tool_result')) continue;

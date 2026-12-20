@@ -32,7 +32,7 @@ import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/s
 import { removeSecretFiles } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
-import { unpushedCount, brainSync, oldestUnpushedAgeMs } from '../scripts/brain.mjs';
+import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight } from '../scripts/brain.mjs';
 import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
@@ -215,9 +215,10 @@ export async function run(input) {
       signals.push(`${ops.length ? 'logs and topic state' : 'logs'} not written: ${err.message.split('\n')[0]}`);
     }
     // The log commit stays local: it goes out with the next brain write or here once the oldest unpushed commit is
-    // logs.stop_push_minutes old (audit 2.3a: 756 push-per-Stop commits, ~27 min of waiting).
+    // logs.stop_push_minutes old (audit 2.3a: 756 push-per-Stop commits, ~27 min of waiting). A save whose push went to the
+    // background and has not gone through goes out now (pendingPush, P-040); one still running is not waited for (pushInFlight).
     let unpushed = unpushedCount(ctx.brainDir);
-    if (unpushed > 0 && oldestUnpushedAgeMs(ctx.brainDir) >= (ctx.policy.logs?.stop_push_minutes ?? 30) * 6e4) {
+    if (unpushed > 0 && ((pendingPush(ctx.brainDir) && !pushInFlight(ctx.brainDir)) || oldestUnpushedAgeMs(ctx.brainDir) >= (ctx.policy.logs?.stop_push_minutes ?? 30) * 6e4)) {
       const sync = brainSync(ctx.brainDir);
       unpushed = sync.unpushed ?? unpushedCount(ctx.brainDir);
       if (sync.conflict) signals.push(`conflict: ${sync.conflict.join(', ')} (brain not merged, P-040)`);

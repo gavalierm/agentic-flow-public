@@ -17,9 +17,12 @@ function summary(data, body) {
 }
 
 function record(brainDir, file, kind) {
-  const text = readText(file, '');
+  return recordOf(readText(file, ''), relPosix(brainDir, file), kind, file);
+}
+
+/** A record from the text of its file (`rel`: its path relative to the brain): the shape find, save and recall read. */
+export function recordOf(text, rel, kind, file = rel) {
   const { data, body } = parseFrontmatter(text);
-  const rel = relPosix(brainDir, file);
   const name = data.name || data.title || path.basename(file, '.md');
   return {
     path: rel,

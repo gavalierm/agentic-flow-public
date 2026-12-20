@@ -69,7 +69,7 @@ export async function run(input) {
   // P-021: the revision this session loaded; the prompt and tool hooks announce a later update once. A resume keeps the
   // context, so the compaction nudge stays spent (T3 resumes the session every turn: the line repeated each turn, 2026-11-18).
   if (ctx.brainDir && ctx.thread) {
-    try { const w = installedWorkflow(); patchThreadState(ctx.brainDir, ctx.thread, { plugin_sha: w.sha, plugin_version: w.version, boot_plugin_sha: w.sha, boot_plugin_version: w.version, ...(input.source === 'resume' ? {} : { compact_nudged: false }), ...(['startup', 'clear'].includes(input.source || 'startup') ? { operator_log: [], operator_kept: null, compact_keep_pending: false } : {}), ...(catalog.stateHash ? { catalog_boot_hash: catalog.stateHash } : {}) }); } catch { /* state is best effort */ }
+    try { const w = installedWorkflow(); patchThreadState(ctx.brainDir, ctx.thread, { plugin_sha: w.sha, plugin_version: w.version, boot_plugin_sha: w.sha, boot_plugin_version: w.version, ...(input.source === 'resume' ? {} : { compact_nudged: false, scout_given: [] }), ...(['startup', 'clear'].includes(input.source || 'startup') ? { operator_log: [], operator_kept: null, compact_keep_pending: false } : {}), ...(catalog.stateHash ? { catalog_boot_hash: catalog.stateHash } : {}) }); } catch { /* state is best effort */ }
   }
   // flow-public#46: a compaction inside a turn drops which targets the turn refused; the refusals still lock (P-054).
   const closed = input.source === 'compact' ? closedTargetsNote(ctx, input) : null;

@@ -7,6 +7,7 @@ import { listFiles, readText, PLUGIN_ROOT } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { splitBlocks, ruleLayers } from './rules.mjs';
 import { normalizeKey } from './keys.mjs';
+import { modelArgs } from './model-call.mjs';
 
 /** Share of the new rule's word stems found in an existing rule at which they are one subject. */
 export const SIMILAR_AT = 0.4;
@@ -119,7 +120,7 @@ export function judgeRule(rule, corpus, { spawn } = {}) {
   const custom = process.env.WORKFLOW_RULE_JUDGE_CMD;
   const res = custom
     ? spawn('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout: 120_000, windowsHide: true })
-    : spawn('claude', ['-p', '--model', 'haiku', '--setting-sources', '', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--json-schema', JSON.stringify(JUDGE_SCHEMA)], { input: prompt, encoding: 'utf8', timeout: 120_000, cwd: '/', windowsHide: true });
+    : spawn('claude', modelArgs('haiku', '--json-schema', JSON.stringify(JUDGE_SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 120_000, cwd: '/', windowsHide: true });
   if (res.status !== 0 || !res.stdout) return lexical();
   try {
     let data = JSON.parse(res.stdout);

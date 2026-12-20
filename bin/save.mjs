@@ -41,8 +41,7 @@
 //                        topics/<topic>/ of the brain (spec 5; the SubagentStop hook writes none, O13)
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { lfBytes } from '../scripts/eol.mjs';
+import { fingerprint } from '../scripts/fingerprint.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
@@ -81,6 +80,10 @@ import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, 
 import { decisionCheckLine, judgeDecision, taskOnlyRefusal, validDecision } from '../scripts/decision-overlap.mjs';
 import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
+import { checkOn, CHECK_MS, CHECK_SCRIPT } from '../scripts/record-check.mjs';
+import { noteConflicts } from '../scripts/conflicts.mjs';
+import { saveLabels } from '../scripts/record-labels.mjs';
+import { recallLog } from '../scripts/recall-log.mjs';
 import { checkSkill, meaningDiff, workLayout, namesOwnScript, SKILL_DOC, skillDocs, withDocs, SKILL_BODY_CHARS, SKILL_DOC_CHARS } from '../scripts/skill-check.mjs';
 import { skillTestGate } from '../scripts/skill-tests.mjs';
 import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile, header as testHeader } from '../scripts/test-header.mjs';
@@ -105,17 +108,6 @@ const [category, ...rest] = args._;
 const out = (s) => process.stdout.write(s + '\n');
 const toPosixPath = (p) => String(p).replace(/\\/g, '/');
 
-// override: Map of absolute path -> content for a file not written yet (the new place of a moved record).
-function fingerprint(projectDir, sources, override = null) {
-  const h = createHash('sha1');
-  for (const s of sources) {
-    const file = path.resolve(projectDir, s);
-    const pending = override?.get(file);
-    h.update(s + '\n');
-    h.update(pending !== undefined ? lfBytes(Buffer.from(pending)) : fs.existsSync(file) ? lfBytes(fs.readFileSync(file)) : Buffer.from('missing'));
-  }
-  return h.digest('hex').slice(0, 12);
-}
 
 // Skill scripts (--script): node, shell or Python (agentic-flow-public#24: a procedure built on a Python script). The
 // runner is printed with the deployed path; Python is `python` on Windows (python3 is the Store alias there), else python3.
@@ -441,9 +433,12 @@ function saveMemory(ctx) {
   ].filter(Boolean);
   const note = notes.length ? `note: ${notes.join('; ')}` : null;
   const hint = () => { if (!linksOnly) itemsHint(ctx, `${name} ${args.content}`); };
-  if (repo) { out(formatRepoWrite(repoWrite(ctx, repo, { ops: [op], message: `save memory ${data.key}` }))); if (note) out(note); hint(); return; }
-  const res = brainWrite(ctx, { ops: [op], message: `save memory ${data.key}` });
+  const docRel = repo ? toPosixPath(path.relative(ctx.brainDir, path.join(recordRoot(ctx, repo), rel))) : rel;
+  const checked = linksOnly ? () => {} : checkRecord(ctx, { kind: 'memory', rel: docRel, content: op.content, before: existing ? readText(path.resolve(ctx.brainDir, byAlias[0].path), '') : null, brainStore: !repo });
+  if (repo) { out(formatRepoWrite(repoWrite(ctx, repo, { ops: [op], message: `save memory ${data.key}` }))); if (note) out(note); checked(); hint(); return; }
+  const res = brainWrite(ctx, { ops: [op], message: `save memory ${data.key}`, sync: 'background' });
   finish(ctx, res, [rel]);
+  checked();
   if (by) out(`record by ${by}`);
   if (note) out(note);
   hint();
@@ -628,6 +623,50 @@ function itemsHint(ctx, text, skip = null) {
   try { const line = resolvedItemsLine(ctx, text, { skip }); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
 
+const RECORD_DIRS = /(^|\/)(memory|decisions|rules|skills)\//;
+const quoteOf = (f) => `"${f.quote.length > 240 ? `${f.quote.slice(0, 240)}…` : f.quote}"`;
+const CHECK_STEP = 'settle each one now (P-008, P-010): what no longer holds is changed by the script that owns it (save.mjs memory, rule or skill; a decision: save.mjs decision --supersede <old> --by <new>); a decision of the operator or a skill with an approver changes only on their word, so name the conflict in the reply in one sentence; is the new record the wrong one, save it again; a repeat: one thing has one record, keep one. Until one of the two records changes, find and consolidate show it as an open conflict';
+
+/**
+ * The check of a record after its write (policy recall.check, scripts/record-check.mjs): which valid records the new
+ * text contradicts or repeats, and its labels. Called before the write, it returns after(rel), which runs the check
+ * outside the brain lock (up to CHECK_MS), compares a record another thread wrote meanwhile too (HEAD moved), prints the
+ * findings and keeps them as open conflicts and the labels. Nothing is refused (P-076); a check that fails prints so.
+ * `rel`: the path of the record relative to the brain (a new decision has none before its number: after() gets it).
+ */
+function checkRecord(ctx, { kind, rel, content, before = null, skip = [], brainStore = true }) {
+  if (!checkOn(ctx.policy) || !ctx.brainDir) return () => {};
+  const head = brainStore ? git(['rev-parse', 'HEAD'], { cwd: ctx.brainDir }).stdout : null;
+  const run = (extra = {}) => {
+    const res = spawnSync(process.execPath, [CHECK_SCRIPT], { input: JSON.stringify({ project: args.project, kind, rel, content, before, skip, ...extra }), encoding: 'utf8', timeout: CHECK_MS + 5000, windowsHide: true, cwd: process.cwd() });
+    try { return JSON.parse(res.stdout); } catch { return { error: res.error?.code === 'ETIMEDOUT' ? `no answer in ${CHECK_MS / 1000} s` : String(res.stderr || 'no answer').trim().split('\n')[0].slice(0, 200) }; }
+  };
+  // The own write in that diff: the record, its replaced decisions, the text files of its skill.
+  const own = (f, finalRel) => f === rel || f === finalRel || skip.includes(f) || (kind === 'skill' && f.startsWith(`${path.posix.dirname(rel)}/`));
+  // After the write: the record is committed before the model is asked, so a save cut off during the check loses nothing,
+  // and the push in the background runs while the model reads.
+  return (finalRel = rel) => {
+    const res = run();
+    // Two saves at once, or a sync of another machine during the check: what changed meanwhile is compared too (the
+    // own write is in the diff too; it is the record itself).
+    const changed = head && !res.error && !res.unchanged ? git(['diff', '--name-only', head, 'HEAD'], { cwd: ctx.brainDir }).stdout.split('\n').filter((f) => f && f.endsWith('.md') && RECORD_DIRS.test(f) && !own(f, finalRel)) : [];
+    if (changed.length) {
+      const again = run({ only: changed, full: true });
+      if (!again.error) { res.findings.push(...again.findings); res.usd += again.usd || 0; }
+    }
+    try { recallLog(ctx.brainDir, { ev: 'check', kind, ms: res.ms, usd: res.usd, findings: res.findings?.length ?? null, error: res.error || null }); } catch { /* the log never fails the save */ }
+    if (res.error) return out(`check: ${kind} saved without the comparison with the valid records (${res.error})`);
+    if (res.unchanged) return;
+    try {
+      if (res.labels?.length) saveLabels(ctx.brainDir, { [res.labelKey]: res.labels });
+      if (finalRel) noteConflicts(ctx.brainDir, finalRel, res.findings, { full: res.full || !before });
+    } catch { /* derived data: the next check makes it again */ }
+    if (!res.findings.length) return;
+    const line = (f) => `- ${f.relation}: ${f.key} (${f.kind}${f.origin ? `, origin ${f.origin}` : ''}${f.store ? `, store ${f.store}` : ''}, ${f.path}): ${quoteOf(f)}${f.why ? `: ${f.why}` : ''}`;
+    out([`check: the new ${kind} against the valid records (${res.findings.length}):`, ...res.findings.map(line), CHECK_STEP].join('\n'));
+  };
+}
+
 /**
  * The judge on the new decision before its write (scripts/decision-overlap.mjs): refuses an order of the operator for one
  * piece of work, returns the function that names, after the write, the valid decisions of the store it contradicts or repeats.
@@ -640,7 +679,8 @@ function checkNewDecision(ctx, repo, { origin, lasting }) {
     const decisions = repo ? machineRecords(ctx).filter((r) => r.kind === 'decision' && sameStore(r.storeOf, store)) : readDecisions(ctx.brainDir);
     const skip = asList(args.supersedes).map((v) => decisionKey(repo, v));
     const text = [rest.join(' '), args.what, args.alternatives, args.reason].filter((v) => typeof v === 'string').join(' ');
-    judged = judgeDecision(ctx, decisions.filter((d) => !skip.includes(d.id)), { text }, { scope: origin === 'operator' && !lasting });
+    // The check of the records (checkRecord) compares the decision with every valid record; the judge then asks only the scope.
+    judged = judgeDecision(ctx, checkOn(ctx.policy) ? [] : decisions.filter((d) => !skip.includes(d.id)), { text }, { scope: origin === 'operator' && !lasting });
   } catch { return () => {}; }
   const refusal = taskOnlyRefusal(judged);
   if (refusal) fail(refusal);
@@ -688,6 +728,7 @@ function saveDecision(ctx) {
   for (const s of supers) replaceable(parsedOld(decisionHit(ctx, null, s)), s, origin);
   const nameOverlaps = checkNewDecision(ctx, null, { origin, lasting });
   const slug = normalizeKey(title).slice(0, 40);
+  const checked = checkRecord(ctx, { kind: 'decision', rel: dataRel(ctx.brainDir, 'decisions', `(new)-${slug}.md`), content: serializeFrontmatter({ title }, decisionBody(lasting)), skip: replacedInBrain(ctx, supers).map((d) => d.path) });
   // The ID is assigned under the brain lock after a sync: two threads saving at once both got D-0033 when the ID was taken
   // before the lock (report-392ea415, 2026-11-13).
   // Several machines and operators on one brain (operator 2026-12-09): the number is free only by the state of origin. A
@@ -719,6 +760,7 @@ function saveDecision(ctx) {
   if (refused) fail(`decision not saved: the brain could not be brought to the state of origin (${refused}), and the number of a decision is free only by that state (two machines would give one ID to two decisions). Settle the brain (node ${toPosixPath(ctx.pluginRoot)}/bin/brain.mjs sync), then save the decision again`);
   finish(ctx, res, [rel]);
   out(`decision ${id}: reference it in the commit message of the change it drives (P-008)`);
+  checked(rel);
   // Report 2026-11-17: a decision of one topic set the output of a skill another topic edited, and never reached it.
   try { const line = boundLine(id, boundSkills(ctx.brainDir, { id, title, body: `${args.what} ${args.reason || ''}` })); if (line) out(line); } catch { /* a hint never fails the save */ }
   itemsHint(ctx, `${title} ${args.what}`);
@@ -739,7 +781,9 @@ function saveRepoDecision(ctx, repo, title, relates, meta, lasting) {
     replaceable(parseFrontmatter(readText(path.resolve(ctx.brainDir, old.path), '')), decisionKey(repo, args.supersedes), meta.origin);
   }
   const nameOverlaps = checkNewDecision(ctx, repo, { origin: meta.origin, lasting });
+  const checked = checkRecord(ctx, { kind: 'decision', rel: `${repo}/(new)`, content: serializeFrontmatter({ title }, decisionBody(lasting)), skip: old ? [old.path] : [], brainStore: false });
   const id = withBrainLock(repoByName(ctx.domain, repo, ctx.brainDir).dir, () => saveRepoDecisionLocked(ctx, repo, title, relates, old, meta, lasting));
+  checked(null);
   nameOverlaps(id);
 }
 
@@ -906,8 +950,10 @@ function saveRule(ctx) {
   ruleGate(ctx, name, String(args.content), existing.body || '', isNew, enforcement.enforced_by?.join(', '), target);
   const data = { key: `rule-${name}`, title: args.title || existing.data.title || name, aliases: asList(args.aliases), ...enforcement, created: existing.data.created || today(), updated: today() };
   const op = { path: rel, content: serializeFrontmatter(data, String(args.content)) };
+  const checked = checkRecord(ctx, { kind: 'rule', rel: target ? toPosixPath(path.relative(ctx.brainDir, file)) : rel, content: op.content, before: isNew ? null : readText(file, ''), brainStore: !target });
   if (target) out(formatRepoWrite(repoWrite(ctx, repo, { ops: [op], message: `save rule ${name}` })));
-  else finish(ctx, brainWrite(ctx, { ops: [op], message: `save rule ${name}` }), [rel]);
+  else finish(ctx, brainWrite(ctx, { ops: [op], message: `save rule ${name}`, sync: 'background' }), [rel]);
+  checked();
   out('rule check (P-007): if it says how or when to do something (order of work, how to deploy or update), it is a skill with a trigger in its description; the rule keeps only the gate');
 }
 
@@ -1292,8 +1338,11 @@ function saveSkill(ctx) {
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   skillTests(skillDir, path.dirname(path.dirname(skillDir)), ops, expired);
   if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
-  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` });
+  // Only what changes the text of the skill is compared (a script alone is not; a new description is).
+  const checked = scriptOnly && !args.description ? () => {} : checkRecord(ctx, { kind: 'skill', rel, content: ops[0].content, before: oldText });
+  const res = brainWrite(ctx, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}`, sync: 'background' });
   finish(ctx, res, [rel, ...scripts]);
+  checked();
   if (res.committed) recordSkillSave(ctx.brainDir, ctx.thread, hit ? hit.skillName : name, path.posix.dirname(toPosixPath(rel)), { whole });
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'refactored'} existing skill ${hit.skillName}` : `new skill ${name} (origin: ${origin})`);
@@ -1396,7 +1445,10 @@ function saveRepoSkill(ctx, repo, name) {
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   skillTests(dirAbs, path.dirname(dirAbs), ops, expired);
+  const docRel = toPosixPath(path.relative(ctx.brainDir, path.join(dirAbs, 'SKILL.md')));
+  const checked = scriptOnly && !args.description ? () => {} : checkRecord(ctx, { kind: 'skill', rel: docRel, content: text, before: oldText, brainStore: false });
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
+  checked();
   const notDeployed = deploySkills(ctx);
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (hit && fixLine(name)) out(fixLine(name));

@@ -4,8 +4,8 @@
 //   consolidate.mjs report [--json]
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { lfBytes } from '../scripts/eol.mjs';
+import { fingerprint } from '../scripts/fingerprint.mjs';
+import { readConflicts } from '../scripts/conflicts.mjs';
 import { parseArgs, fail, toPosix } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { readMemory, readSkills, projectRecords } from '../scripts/records.mjs';
@@ -26,15 +26,6 @@ const args = parseArgs(process.argv.slice(2));
 const DENIAL_DAYS = 7;
 const out = (s) => process.stdout.write(s + '\n');
 
-function fingerprint(projectDir, sources) {
-  const h = createHash('sha1');
-  for (const s of sources) {
-    const file = path.resolve(projectDir, s);
-    h.update(s + '\n');
-    h.update(fs.existsSync(file) ? lfBytes(fs.readFileSync(file)) : Buffer.from('missing'));
-  }
-  return h.digest('hex').slice(0, 12);
-}
 
 /**
  * Repo knowledge of the domain (D-0002): counts per repo, HANDOVER.md over its limit, stale derived records (sources are
@@ -183,7 +174,7 @@ export function report(ctx) {
   const byTopic = new Map();
   if (idx.counts.decisions > indexLimit(ctx.policy, 'decisions')) for (const d of idx.records.decisions) byTopic.set(d.data?.topic || '(no topic)', [...(byTopic.get(d.data?.topic || '(no topic)') || []), d.id || d.key]);
   const decisionGroups = [...byTopic].sort((x, y) => y[1].length - x[1].length).map(([topic, ids]) => ({ topic, ids }));
-  return { decisionGroups, limits: [...idx.warnings, ...assembled.overLimit, ...repos.limits], counts: idx.counts, stale: [...stale, ...repos.stale], duplicates, mergeable, byOrigin, rules, health, repos, identity: identityReport(ctx), untracked: untrackedReport(ctx), denials, people: peopleReport() };
+  return { decisionGroups, limits: [...idx.warnings, ...assembled.overLimit, ...repos.limits], counts: idx.counts, stale: [...stale, ...repos.stale], conflicts: readConflicts(ctx.brainDir), duplicates, mergeable, byOrigin, rules, health, repos, identity: identityReport(ctx), untracked: untrackedReport(ctx), denials, people: peopleReport() };
 }
 
 /** Untracked docs/ and materialy/ in the project and the domain repos (D-0032 C1): content there is not in git. */
@@ -212,6 +203,7 @@ try {
     out(`in brain and in a repo (keep one home: save.mjs move <path> --repo <repo>, or remove the repo copy with save --repo): ${r.repos.both.length ? r.repos.both.join('; ') : 'none'}`);
     out(`rules: ${r.rules.chars} chars, ${r.rules.lines} lines; project rules ${r.rules.projectChars} of ${r.rules.projectLimit} chars (condense, merge, remove those a core principle covers): ${r.rules.project.length ? r.rules.project.map((p) => `${p.name} ${p.chars}`).join(', ') : 'none'}`);
     out(`stale derived (fingerprint changed, re-derive or delete): ${r.stale.length ? r.stale.join(', ') : 'none'}`);
+    if (r.conflicts.length) out(`open conflicts from the check of a save (settle: the script that owns the record that no longer holds changes it; an operator decision only on their word): ${r.conflicts.map((c) => `${c.a} <> ${c.b} (${c.relation}${c.why ? `: ${c.why}` : ''})`).join('; ')}`);
     out(`possible duplicate subjects (merge): ${r.duplicates.length ? r.duplicates.map((d) => `${d.token}: ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`same subject in another store (one subject, one record: keep one, fold the other into it): ${r.identity.duplicates.length ? r.identity.duplicates.map((d) => `${d.key} (${d.how}, ${d.store} + ${d.other}): ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`tombstones (short body pointing elsewhere: remove it with save.mjs memory <type> <name> --remove --reason "<why>", the record it names holds the subject): ${r.identity.tombstones.length ? r.identity.tombstones.join(', ') : 'none'}`);

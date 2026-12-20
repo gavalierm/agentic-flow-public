@@ -7,6 +7,7 @@ import { readTopics } from './records.mjs';
 import { isHolderOf } from './brain.mjs';
 import { stems } from './rule-gate.mjs';
 import { isMainTopic } from './comms.mjs';
+import { modelArgs } from './model-call.mjs';
 
 const oneLine = (s, n = 160) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -41,7 +42,7 @@ export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSyn
   const model = ctx?.policy?.subagents?.default_model || 'haiku';
   const res = custom
     ? spawn('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout })
-    : spawn('claude', ['-p', '--model', model, '--setting-sources', '', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--output-format', 'json', '--json-schema', JSON.stringify(schema)], { input: prompt, encoding: 'utf8', timeout, cwd: '/' });
+    : spawn('claude', modelArgs(model, '--json-schema', JSON.stringify(schema)), { input: prompt, encoding: 'utf8', timeout, cwd: '/' });
   if (res.error) return { ok: false, cause: res.error.code === 'ETIMEDOUT' ? `judge timed out after ${Math.round(timeout / 1000)} s` : `judge did not run: ${res.error.message}` };
   if (res.status !== 0 || !res.stdout) return { ok: false, cause: `judge exit ${res.status}${res.stderr ? `: ${oneLine(res.stderr, 120)}` : ''}` };
   try {

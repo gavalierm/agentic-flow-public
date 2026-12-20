@@ -20,6 +20,7 @@ import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
+import { startScout } from '../scripts/scout.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK, topicPromptPatch } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
@@ -576,6 +577,8 @@ export async function run(input) {
     // flow-public#87: the topic's own task goes to the judge.
     startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
   }
+  // Operator 2026-12-20: the sentences of the records that decide the message come to the first tool call (scripts/scout.mjs).
+  if (state && turnSource === 'operator') startScout(ctx, { prompt: input.prompt, plainText: ownPlain(input.prompt), transcript: input.transcript_path, startedAt });
   // Operator 2026-12-06: the one topic of the thread is finished (status mark "owes nothing"): the next subject replaces it
   // here. The judge is off (P-079) and the rule alone did not hold: a pilot turn worked on in the finished topic. One line,
   // only in such a thread; "založ novú tému" has its own line above.

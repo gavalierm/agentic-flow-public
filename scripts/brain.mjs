@@ -1,6 +1,7 @@
 // Single writer for the brain repository (P-040, P-037, P-025, P-013).
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, approverOf, readThreadState } from './config.mjs';
 import { rightsChanges, rightsRefusal, approverRefusal } from './policy-layers.mjs';
@@ -52,9 +53,47 @@ const syncTasksPath = (brainDir) => path.join(brainDir, '.git', 'workflow-sync.t
  * until an agent of this machine reads it. A sync runs in hooks whose output no agent sees (Stop, the pull of the session
  * start), so the result of the sync does not carry these lines.
  */
-function leaveSyncTasks(brainDir, lines) {
+export function leaveSyncTasks(brainDir, lines) {
   if (!lines.length) return;
   try { fs.appendFileSync(syncTasksPath(brainDir), lines.map((l) => `${l}\n`).join('')); } catch { /* a read-only clone had no sync either */ }
+}
+
+/**
+ * A push left to a background process (pushLater): the mark lives until a sync of this clone pushes, so the end of the
+ * turn knows a save waits to go out (pendingPush). The commit is there before the mark: nothing is lost if the process dies.
+ */
+const pushMarkPath = (brainDir) => path.join(brainDir, '.git', 'workflow-push.pending');
+export const pendingPush = (brainDir) => fs.existsSync(pushMarkPath(brainDir));
+/** The background process of push-later.mjs writes its pid into the mark when it starts. */
+export const markPushing = (brainDir) => { try { fs.writeFileSync(pushMarkPath(brainDir), JSON.stringify({ at: new Date().toISOString(), pid: process.pid })); } catch { /* the mark is a hint */ } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
+/**
+ * A background push still runs: its process lives, or it has not started yet (a mark without a pid, under 15 s old).
+ * The end of the turn does not wait for it under the lock (it would bring back the wait the background push removed).
+ */
+export function pushInFlight(brainDir) {
+  const mark = readJson(pushMarkPath(brainDir), null);
+  if (!mark) return false;
+  if (mark.pid) return alive(mark.pid);
+  return Date.now() - Date.parse(mark.at || 0) < 15000;
+}
+const pushed = (brainDir) => { try { fs.rmSync(pushMarkPath(brainDir), { force: true }); } catch { /* a read-only clone pushes nothing */ } };
+
+/**
+ * The push of a write the caller need not wait for (save of memory, rule or skill: one exchange with GitHub is about 2 s,
+ * and a thread that holds a topic made two, operator 2026-12-20). A detached process syncs the clone (brainSync under the
+ * lock, so the next write waits for it); a sync that does not push leaves a task for the agent (leaveSyncTasks), and the
+ * end of the turn pushes in the foreground whatever is still marked (hooks/stop.mjs). WORKFLOW_PUSH_FOREGROUND=1: in place.
+ */
+export function pushLater(brainDir) {
+  if (process.env.WORKFLOW_PUSH_FOREGROUND === '1') return false;
+  try {
+    fs.writeFileSync(pushMarkPath(brainDir), JSON.stringify({ at: new Date().toISOString() }));
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'push-later.mjs'), brainDir], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, ...brainScriptEnv() } });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  } catch { pushed(brainDir); return false; }
 }
 
 /** The tasks of leaveSyncTasks, taken once: the caller shows them to the agent (session start, prompt, brain.mjs sync). */
@@ -498,7 +537,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
   const result = { pushed: false, unpushed: 0, conflict: null, error: null, remoteAhead: false, notices: [] };
   // Notices of this function's own repairs: they stay when a later step of the sync clears the others.
   const finished = [];
-  const done = () => { result.notices = [...finished, ...result.notices]; return result; };
+  const done = () => { result.notices = [...finished, ...result.notices]; if (result.pushed) pushed(brainDir); return result; };
   if (!hasRemote(brainDir)) {
     result.error = 'no remote origin';
     return done();
@@ -997,7 +1036,9 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
   // The write is through before the network: a slow push must not look like an interrupted write to a later lock holder.
   fs.rmSync(journal, { force: true });
   if (held.length) result.warnings.push(`removed in git, but a program holds file(s) of ${held.join(', ')} open on this machine: they go at a later brain write, nothing to do`);
-  if (sync) {
+  if (sync === 'background' && result.committed && hasRemote(brainDir) && pushLater(brainDir)) {
+    result.background = true;
+  } else if (sync) {
     result.sync = brainSync(brainDir, { recent: true });
     result.unpushed = result.sync.unpushed ?? unpushedCount(brainDir);
     result.warnings.push(...(result.sync.notices || []));
@@ -1017,7 +1058,8 @@ export function conflictText(files) {
 export function formatWriteResult(res, paths) {
   const lines = [];
   lines.push(`${res.committed ? 'written' : 'unchanged'}: ${paths.join(', ')}${res.sha ? ` (${res.sha})` : ''}`);
-  if (res.unpushed > 0) lines.push(`unpushed: ${res.unpushed}`);
+  if (res.background) lines.push('pushed in the background: a push that fails comes back as a task (P-040)');
+  else if (res.unpushed > 0) lines.push(`unpushed: ${res.unpushed}`);
   lines.push(...res.warnings);
   return lines.join('\n');
 }
