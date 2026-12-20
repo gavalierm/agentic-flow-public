@@ -299,6 +299,13 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   // A persona has no project code (P-025): a code topic from its session without --project went to the persona repo
   // instead of the managed project (bob 2026-11-03, t3-workarounds-check in bob, not the managed project).
   if (kind === 'code' && !explicitProject && isPersonaProject(ctx)) throw new Error(`code topic ${id} would be created in persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir> (or --project ${ctx.projectDir} if the persona repo itself is the code)`);
+  // A code topic changes one repo: from a folder that is none (the root of a domain) the worktree failed after the topic
+  // was written and held (2026-12-19). Refused before any write, with the repos to pass.
+  if (kind === 'code' && !git(['rev-parse', '--git-dir'], { cwd: ctx.projectDir }).ok) {
+    const brain = ctx.brainDir ? realPathLoose(ctx.brainDir) : null;
+    const repos = fs.readdirSync(ctx.projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && fs.existsSync(path.join(ctx.projectDir, e.name, '.git')) && realPathLoose(path.join(ctx.projectDir, e.name)) !== brain).map((e) => e.name);
+    throw new Error(`code topic ${id}: ${toPosix(ctx.projectDir)} is not a git repository; a code topic changes one repo: pass --project <repo dir>${repos.length ? ` (repos here: ${repos.join(', ')})` : ''}; nothing written`);
+  }
   guardThread(ctx, 'create', { allowWake: true, codeStart: newThread && !forThread });
   const asked = newTopicAsked(ctx);
   // The finished topic this thread replaces in place (replaceLines); not in a turn a message started (done --topic refuses there).

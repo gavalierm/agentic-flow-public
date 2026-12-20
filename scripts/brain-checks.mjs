@@ -4,6 +4,7 @@ import { parseFrontmatter } from './frontmatter.mjs';
 import { hasDiacritics } from './keys.mjs';
 import { escapeRe } from './util.mjs';
 import { layoutFor, ROLE_BRAIN } from './layout.mjs';
+import { findSecret } from './secrets.mjs';
 
 // P-011 (flow v2 kap. 9): six sections. Ďalší krok, Otvorené otázky and Úlohy pre operátora are lists of items, the facts
 // of the topic's state (spec 10.2, scripts/topic-state.mjs); a handover without one of the six is invalid (checkHandover).
@@ -288,6 +289,10 @@ export function checkBrainFile(relPath, content, { policy, hasOrigin = true, ver
     }
   }
   if (content === null || content === undefined) return errors;
+  // Every write and commit of a brain passes here (save, brain.mjs write, a handover, the pre-commit): a secret never goes
+  // into git (P-018; save.mjs memory wrote one without a check, 2026-12-19). 0 of 1704 committed brain files match (2026-12-21).
+  const secret = findSecret(content);
+  if (secret) errors.push(`${rel}: holds a secret (${secret}); a secret goes only to local/tajomstva/ of the project or the brain (KEY=value in <service>.env, chmod 600), the record names the file (P-018)`);
   if (rel.endsWith('.md')) errors.push(...checkFrontmatterKeys(content, rel));
   if (HANDOVER_PATH.test(rel)) {
     errors.push(...checkHandover(content));

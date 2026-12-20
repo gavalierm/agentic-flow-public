@@ -34,6 +34,12 @@ test('code topic in a domain: git worktree <domain>/.worktrees/<repo>/<id> on to
   const fx = setup();
   try {
     fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    // From the root of the domain (no repo) the topic is refused before any write, with the repos (2026-12-19: written and held, then the worktree failed).
+    fs.writeFileSync(path.join(fx.root, '.workflow.json'), '{"brain":"brain","domain":"."}');
+    const rr = fx.run('topic.mjs', ['create', 'feat', '--subject', 'Feature', '--class', 'code'], { cwd: fx.root, env: { CLAUDE_PROJECT_DIR: fx.root } });
+    assert.match(rr.out, /is not a git repository; a code topic changes one repo: pass --project <repo dir> \(repos here: project\); nothing written/);
+    assert.equal(fs.existsSync(path.join(fx.brain, 'topics', 'feat')), false);
+    fs.rmSync(path.join(fx.root, '.workflow.json'));
     const r0 = fx.run('topic.mjs', ['create', 'feat', '--subject', 'Feature', '--class', 'code']);
     assert.equal(r0.status, 0, r0.out);
     const wt = path.join(fx.root, '.worktrees', 'project', 'feat');

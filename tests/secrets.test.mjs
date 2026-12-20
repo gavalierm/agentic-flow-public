@@ -59,6 +59,18 @@ test('hook: a secret written outside local/tajomstva/ is denied with its route; 
   } finally { fx.cleanup(); }
 });
 
+test('brain: a record with a secret is refused by save and by the pre-commit, nothing is written (2026-12-19)', () => {
+  const fx = setup();
+  try {
+    const token = 'gh' + 'p_' + 'Ab1'.repeat(10);
+    const r = fx.run('save.mjs', ['memory', 'service', 'github', '--content', `Prístup: ${token}`]);
+    assert.notEqual(r.status, 0, r.out);
+    assert.match(r.out, /holds a secret \(token\).*local\/tajomstva/);
+    assert.equal(fs.existsSync(path.join(fx.brain, 'memory', 'service-github.md')), false);
+    assert.doesNotMatch(fx.git(fx.brain, 'log', '-p', '--all'), new RegExp(token));
+  } finally { fx.cleanup(); }
+});
+
 test('ensureSecretsDir: local/tajomstva with mode 700, also over an existing folder', () => {
   const fx = setup();
   try {
