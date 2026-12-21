@@ -160,10 +160,15 @@ export function t3ProjectDir(dir) {
 }
 
 /** Settings of a repository and, in a domain, of the domain root: the session of the domain's T3 project loads the plugin there. */
+/** Settings and domain skills of a domain root (the project a T3 thread of the domain starts in), adapter output. */
+export function rootSettings(root) {
+  return runAdapter(root, null);
+}
+
 function adapter(projectDir, brainRel) {
   const out = runAdapter(projectDir, brainRel);
   const root = t3ProjectDir(projectDir);
-  if (root !== path.resolve(projectDir)) runAdapter(root, null);
+  if (root !== path.resolve(projectDir)) rootSettings(root);
   return out;
 }
 

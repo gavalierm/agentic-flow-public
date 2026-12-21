@@ -42,7 +42,7 @@ import { brainWrite, formatWriteResult } from '../scripts/brain.mjs';
 import { commsSettings, servicesClient } from '../scripts/comms.mjs';
 import { setWizard } from '../scripts/wizard.mjs';
 import { turnLifts } from '../scripts/bypass.mjs';
-import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain, t3ProjectDir } from '../scripts/project.mjs';
+import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain, t3ProjectDir, rootSettings } from '../scripts/project.mjs';
 
 const args = parseArgs(process.argv.slice(2), { repeat: { root: true } });
 const [cmd, target] = args._;
@@ -115,10 +115,18 @@ function t3Step(dirs, name, previous = {}) {
   }
   for (const [dir, prev] of targets) {
     // wakeJob: the issue check job in this machine's wake.json (D-0024), idempotent for every project of the machine.
+    // A domain root gets its settings and domain skills before its welcome thread: `t3 <root>` alone left the root without
+    // .claude/settings.json (2026-12-21), so a thread there ran without the plugin of its provider instance.
+    if (domainRootBrainDir(dir)) {
+      try { lines.push(`${path.basename(dir)}: ${rootSettings(dir).split('\n')[0] || 'settings generated'}`); } catch (err) { lines.push(`${path.basename(dir)}: settings not generated (${err.message})`); }
+    }
     let wakeJob = null;
     try { wakeJob = loadContext({ project: dir, requireBrain: false }); } catch { /* no context: no job line */ }
     const r = setupT3(dir, { name, policy: wakeJob?.policy || policyOf(dir), welcome: !args['no-welcome'], deferWelcome: !!args.adopt, wakeJob, previous: prev });
     lines.push(...r.lines.map((l) => `${path.basename(dir)}: ${l}`));
+    // A domain switched from T3 projects per repo (2026-12-21): the old projects keep the threads and
+    // the default model; left alone, the operator had two places for one domain.
+    if (r.added && domainRootBrainDir(dir)) lines.push(`${path.basename(dir)}: t3: T3 projects of single repos of this domain (t3_project_list, workspaceRoot in ${toPosix(dir)}/…) stay as they were: give the domain project their default model and icon (t3_project_update), move their threads to it (T3 menu of the thread: Move to project…; the conversation stays, the thread then works in the domain root) and archive them`);
     update[dir] = r.pending;
     if (r.deferred) deferred[dir] = name;
   }
