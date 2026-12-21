@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
-import { accountEmailCall, bashTargets, executedText, forcedAddIgnored, foregroundWait, gitBashPath, gitWriteDirs, historyOperation, maskShell, recursiveModeChange, stripHeredocs, shellWriteTargets } from '../hooks/pre-tool-use.mjs';
+import { accountEmailCall, bashTargets, executedText, forcedAddIgnored, foregroundWait, gitBashPath, gitWriteDirs, historyOperation, maskShell, recursiveModeChange, secretPrint, stripHeredocs, shellWriteTargets } from '../hooks/pre-tool-use.mjs';
 import { analyze, namesPath, runsText, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { inPlaceEdits } from '../scripts/own-files.mjs';
 
@@ -158,4 +158,17 @@ test('BSD sed -i "" is judged by its file, a sed script is no path, an answer na
   assert.ok(namesPath(q, path.join(home, 'Library', 'App Support', 'X', 'a.txt'), cwd), 'a quoted folder names what is in it');
   assert.ok(!namesPath(q, path.join(home, '.ssh', 'id'), cwd), 'another path stays closed');
   assert.ok(!namesPath('Povoliť všetko v ~/ a v / ?\nÁno', path.join(home, '.ssh', 'id'), cwd), 'the home folder and the root name no target');
+});
+
+// Bob 2026-12-21 (report-b1bf2fa5): `bws secret list <project> --output table` put nearly whole private keys into a thread.
+test('a secret manager command whose values reach the output is refused; names through a filter, $( ), a file or --output none pass', () => {
+  for (const cmd of ['bws secret list p --output table', 'set -a; . local/tajomstva/b.env; set +a; /usr/local/bin/bws secret get 1',
+    'bws secret list p --output json | jq .', 'bws secret get 1 | tee /tmp/x', 'bws secret create n -- "v" p', 'bw get password gh', 'vault kv get secret/x', 'op read op://v/i/f']) {
+    assert.match(secretPrint(cmd) || '', /prints secret values to the output/, cmd);
+  }
+  for (const cmd of ["bws secret list p --output json | jq -r '.[].key'", 'bws secret list p --output json | python3 -c "import json,sys"',
+    'X=$(bws secret get 1 --output json | jq -r .value)', 'bws secret get 1 > local/tajomstva/k', 'bws secret create n --note x --output none -- "v" p',
+    'bws project list', 'bw get username gh', 'vault kv list secret/', 'op inject -i t -o local/tajomstva/x', 'echo bws secret list', 'grep -rn "bws secret get" skills']) {
+    assert.equal(secretPrint(cmd), null, cmd);
+  }
 });

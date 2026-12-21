@@ -265,6 +265,59 @@ export function webStopped(command, ctx) {
   return null;
 }
 
+/** The program a word names, without its folder and .exe (`/usr/local/bin/bws`, `C:\\x\\git.exe`). */
+const progName = (t) => String(t || '').split(/[\\/]/).pop().replace(/\.exe$/i, '');
+
+// Secret manager commands that print secret values: bws secret list/get/create/edit (all print the value unless --output
+// none), bw get password/item/notes/totp and bw list items, vault read and vault kv get, op read and op inject.
+const SECRET_PRINTERS = [
+  [/^bws$/, /^(secrets?|s)$/, /^(list|get|create|edit)$/],
+  [/^bws$/, /^(get|list|create|edit)$/, /^secrets?$/],
+  [/^bw$/, /^get$/, /^(password|item|notes|totp)$/],
+  [/^bw$/, /^list$/, /^items$/],
+  [/^vault$/, /^read$/],
+  [/^vault$/, /^kv$/, /^get$/],
+  [/^op$/, /^(read|inject)$/],
+];
+// Receivers of a pipe that only pass the text on to the output.
+const PASS_THROUGH = /^(cat|less|more|head|tail|tee|column|sort|uniq|fold|nl|xxd|od|base64)$/;
+/**
+ * A secret manager command whose values reach the output, so the transcript (Bob 2026-12-21, report-b1bf2fa5: `bws secret
+ * list <project> --output table` put nearly whole private keys into a thread). Its stdout counts when it is no pipe into a
+ * filter (a pass-through receiver, `jq .` or `jq` alone counts as output), no redirect to a file, not inside $( ) and has
+ * no `--output none`. Returns the refusal with the right forms, or null.
+ */
+export function secretPrint(command) {
+  const text = String(command || '');
+  if (!/\b(bws|bw|vault|op)\b/.test(text)) return null;
+  const segs = parse(text);
+  const toFile = (seg) => seg.redirects.some((r) => ['>', '>>', '>|', '&>', '&>>'].includes(r.op) && (r.fd == null || r.fd === 1) && r.target);
+  // The text a segment writes reaches the output: its own stdout, or that of a pass-through receiver it pipes into.
+  const shown = (k) => {
+    const seg = segs[k];
+    if (seg.sub || toFile(seg)) return false;
+    if (!seg.pipe) return true;
+    const next = segs[k + 1];
+    if (!next || next.sub) return false;
+    const w = next.words.slice(programIndex(next.words)).map((x) => x.text);
+    const prog = progName(w[0]);
+    const filter = w.slice(1).filter((x) => !x.startsWith('-'));
+    return (PASS_THROUGH.test(prog) || (prog === 'jq' && (!filter.length || filter[0] === '.'))) && shown(k + 1);
+  };
+  for (let k = 0; k < segs.length; k++) {
+    // The program of the segment only: `echo bws secret list`, `grep "bws secret get"` print no secret.
+    const rest = segs[k].words.slice(programIndex(segs[k].words)).map((w) => w.text);
+    const printer = SECRET_PRINTERS.find((p) => p.every((re, m) => re.test(m ? rest[m] || '' : progName(rest[0]))));
+    if (!printer) continue;
+    // `op inject -o <file>` writes the file, not the output.
+    const none = rest.some((w, n) => /^(--output|-o)$/.test(w) && rest[n + 1] === 'none') || rest.includes('--output=none')
+      || (progName(rest[0]) === 'op' && rest.some((w) => /^(-o|--out-file)(=|$)/.test(w)));
+    if (none || !shown(k)) continue;
+    return `\`${rest.slice(0, printer.length).join(' ')}\` prints secret values to the output, and the output goes into the transcript (Bob 2026-12-21: private keys reached a thread). Keep values out of the output: names only through a filter (\`bws secret list <project> --output json | jq -r '.[].key'\`), a value into a variable (\`X=$(bws secret get <id> --output json | jq -r .value)\`) or into a file in local/tajomstva/ (\`> local/tajomstva/<name>\`, chmod 600), a write with \`--output none\` (P-018; workflow:secrets)`;
+  }
+  return null;
+}
+
 /**
  * P-079: a recursive grep over the whole machine (its root or above) or over a domain reads every file there, also the work
  * data git ignores (topics/<id>/tmp, .worktrees: 11 GB in one domain). 2026-12-15: two such greps of a persona thread
@@ -838,13 +891,12 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     // programIndex stops at the options of sudo/env (`sudo -u root cp a b`): the wrapper chain is walked from there.
     if (lead > 0 && words[lead]?.text.startsWith('-') && /^(sudo|env)$/.test(words[lead - 1].text)) lead--;
     lead = skipWrappers(words, lead);
-    const name = (w) => String(w?.text || '').split(/[\\/]/).pop().replace(/\.exe$/i, '');
-    let prog = name(words[lead]);
+    let prog = progName(words[lead]?.text);
     const two = `${prog} ${words[lead + 1]?.text || ''}`;
     if (RUNNERS[two] || RUNNERS[prog]) {
       lead += RUNNERS[two] || RUNNERS[prog];
       while (words[lead] && words[lead].text.startsWith('-')) lead++;
-      prog = name(words[lead]);
+      prog = progName(words[lead]?.text);
     }
     for (const r of seg.redirects) if (['>', '>>', '>|', '&>', '&>>', '<>'].includes(r.op)) add(r.target);
     if (!prog) continue;
@@ -2320,7 +2372,7 @@ function pathChecks(input, ctx, cwd) {
     // flow-public#66: a reminder next to the listing came too late (the listing was already in context); the first
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
-    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd) || webStopped(cmd, ctx);
+    const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd) || secretPrint(cmd) || webStopped(cmd, ctx);
     if (forbidden) return permissionOutput('deny', forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);

@@ -23,3 +23,15 @@ test('topic create keeps the first prompt and the prompt of the create; a token 
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).topic_prompt.first, null, 'the next topic starts from the prompts after this one');
   } finally { fx.cleanup(); }
 });
+
+// Bob 2026-12-21: the main thread of a persona kept a first prompt of 5 days earlier; the welcome message was a first prompt.
+test('a first prompt older than 12 h and the welcome message of a project start no topic', async () => {
+  const { topicPromptPatch, WELCOME_LINE } = await import('../scripts/topic.mjs');
+  const old = { topic_prompt: { first: { text: 'nebudeme to riesit', at: '2026-12-16T20:49:03.261Z' }, own_at: '2026-12-16T20:49:03.261Z' } };
+  const at = '2026-12-21T18:21:10.022Z';
+  assert.deepEqual(topicPromptPatch(old, { own: true, free: true, text: 'Otvor nove vlakno na audit', at }).topic_prompt.first, { text: 'Otvor nove vlakno na audit', at });
+  const near = { topic_prompt: { first: { text: 'požiadavka', at: '2026-12-21T13:30:00.000Z' } } };
+  assert.equal(topicPromptPatch(near, { own: true, free: true, text: 'Áno', at }).topic_prompt.first.text, 'požiadavka');
+  const welcome = topicPromptPatch({}, { own: true, free: true, text: `Vitaj v doméne X (repá: a).\n${WELCOME_LINE}`, at });
+  assert.deepEqual(welcome.topic_prompt, { first: null, own_at: null });
+});

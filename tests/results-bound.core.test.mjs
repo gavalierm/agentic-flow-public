@@ -204,3 +204,17 @@ test('results of a topic with a project repo: the end of a turn writes them into
     assert.ok(resultsHome(loadContext({ project: fx.project }), 't1').has('iny-stroj.md'), 'and the planner reads it');
   } finally { fx.cleanup(); fs.rmSync(other, { recursive: true, force: true }); }
 });
+
+// Bob 2026-12-21 (report-ace83b81): a topic created for a repo (`project`, no repos of its own) saved its result into the
+// default repo of the domain and pushed it to main there; its project goes first.
+test('a topic whose project is a repo of the domain targets that repo, not the default repo of the domain', async () => {
+  const { targetRepos } = await import('../scripts/target.mjs');
+  const fx = domain3({ defaultRepo: 'web' });
+  try {
+    const ctx = loadContext({ project: fx.project });
+    assert.deepEqual(targetRepos(ctx, { id: 'a', project: 'project', repos: { main: null, list: [] } }), { main: 'project', list: ['project'], from: 'project' });
+    // A project that is no repo of the domain (a persona's mail project, the brain) keeps the default.
+    assert.equal(targetRepos(ctx, { id: 'b', project: 'bob', repos: { main: null, list: [] } }).main, 'web');
+    assert.equal(targetRepos(ctx, { id: 'c', project: 'brain', repos: { main: null, list: [] } }).main, 'web');
+  } finally { fx.cleanup(); }
+});

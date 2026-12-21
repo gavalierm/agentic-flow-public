@@ -245,8 +245,9 @@ function projectRepo(ctx) {
   if (args.repo !== undefined || args.brain !== undefined || !ctx.domain) return null;
   const held = heldTopics(ctx.brainDir, ctx.thread).find((t) => t.kind !== 'main');
   const own = held ? targetRepos(ctx, held) : null;
-  if (own?.from === 'topic' && own.list.length > 1) return null;
-  const name = own?.from === 'topic' ? own.list[0] : sessionRepo(ctx);
+  const named = own?.from === 'topic' || own?.from === 'project';
+  if (named && own.list.length > 1) return null;
+  const name = named ? own.list[0] : sessionRepo(ctx);
   const repo = name && domainRepos(ctx.domain, ctx.brainDir).find((r) => r.name === name);
   if (!repo || repoPublic(repo.dir) || targetProtected(repo.dir) || !originUrl(repo.dir)) return null;
   return name;

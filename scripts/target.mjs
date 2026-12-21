@@ -75,19 +75,30 @@ export function defaultRepo(ctx) {
 }
 
 /**
- * Target repos of a topic (spec 4.5): { main, list, from }; from = 'topic' (its .tema.json), 'default' (the default repo
- * of the domain) or 'none' (no target repo: no outputs, no sources). The repo of the topic's code copy is always in the
+ * Target repos of a topic (spec 4.5): { main, list, from }; from = 'topic' (its .tema.json), 'project' (the repo of the
+ * domain its `project` names, create --project <repo>), 'default' (the default repo of the domain) or 'none' (no target
+ * repo: no outputs, no sources). The project goes before the default: a topic created for a client's repo saved its result
+ * into the default repo of the domain and pushed it to main (Bob 2026-12-21, report-ace83b81). The repo of the topic's code copy is always in the
  * list: `topic.mjs copy` of a discussion topic records `copy` and `repo` and leaves repos.list empty, so done --topic
  * closed the topic with its pushed branch unmerged and the copy left (mail 20261130T221122724Z).
  */
 export function targetRepos(ctx, topic) {
   const own = Array.isArray(topic?.repos?.list) ? [...new Set(topic.repos.list.filter((r) => typeof r === 'string' && r))] : [];
-  const def = own.length ? null : defaultRepo(ctx);
-  const base = own.length ? own : def ? [def] : [];
+  const proj = own.length ? null : projectRepoName(ctx, topic);
+  const def = own.length || proj ? null : defaultRepo(ctx);
+  const base = own.length ? own : proj ? [proj] : def ? [def] : [];
   const copyRepo = topic?.copy && typeof topic.repo === 'string' && topic.repo && !base.includes(topic.repo) ? [topic.repo] : [];
   const list = [...base, ...copyRepo];
   if (!list.length) return { main: null, list, from: 'none' };
-  return { main: own.includes(topic.repos.main) ? topic.repos.main : list[0], list, from: def ? 'default' : 'topic' };
+  return { main: own.includes(topic.repos.main) ? topic.repos.main : list[0], list, from: def ? 'default' : proj ? 'project' : 'topic' };
+}
+
+/** The repo of the domain the topic's `project` names (the mail project of a repo is its folder name), not the brain; or null. */
+function projectRepoName(ctx, topic) {
+  // Domain only: outside a domain there is no default repo to win over, and resultsRepo reads the project itself.
+  const name = ctx?.domain && typeof topic?.project === 'string' && topic.project ? topic.project : null;
+  const dir = name ? targetRepoDir(ctx, name) : null;
+  return dir && !(ctx?.brainDir && path.resolve(mainCheckout(dir)) === path.resolve(ctx.brainDir)) ? name : null;
 }
 
 /** Checkout of a target repo by name: the repo of the domain, else the session's repo of that name; null when absent. */
@@ -119,7 +130,7 @@ export function mainTargetRepo(ctx, topic) {
  * thread reads it), and of a public repo (repoPublic). Returns { name, dir (the main checkout), branch (the target branch) }.
  */
 export function resultsRepo(ctx, topic) {
-  const name = targetRepos(ctx, topic).main || (typeof topic?.project === 'string' && topic.project) || null;
+  const name = targetRepos(ctx, topic).main;
   const found = name ? targetRepoDir(ctx, name) : null;
   if (!found) return null;
   const dir = mainCheckout(found);

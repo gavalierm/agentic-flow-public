@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { spawnTarget } from './topic.mjs';
+import { spawnTarget, WELCOME_LINE } from './topic.mjs';
 import { toPosix } from './util.mjs';
 import { domainRootBrainDir } from './layout.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
@@ -88,7 +88,7 @@ export function welcomeMessage(name, repo, { adopted = false, repos = null } = {
     // The T3 project of a domain root covers the whole domain: the agent picks the repo of each work (operator 2026-12-21).
     repos ? `Vitaj v doméne ${name} (repá: ${repos.join(', ') || 'zatiaľ žiadne'}; repo práce vyberáš podľa úlohy).` : `Vitaj v projekte ${name} (repo ${repo}).`,
     ...(adopted ? [ADOPTED_NOTE] : []),
-    'Toto je uvítacie vlákno projektu: over kontext session (brain, pravidlá, témy) a v jednej odpovedi zhrň účel projektu, čo je v repe a v brain, a navrhni prvú tému práce. Nič nemeň.',
+    WELCOME_LINE,
     // A summary by reading the data file by file ran into the hooks (doma-pc 2026-11-16): records through find, sources
     // through the catalog, and a denial names its own way (P-031, P-054).
     'Záznamy brainu (pamäť, rozhodnutia, pravidlá, skilly) hľadaj cez find. Súbory repa (výstupy vystupy/, zdroje zdroje/, témy) a obsah dát hľadaj cez catalog.mjs find a show. Oba vrátia cesty a popisy. Potom čítaj iba to, čo zhrnutie potrebuje, po jednom. Ak hook čítanie zamietne, choď cestou, ktorú menuje, a nehľadaj inú.',

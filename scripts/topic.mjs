@@ -239,8 +239,16 @@ export const NEW_TOPIC_ASK = /(?<![\p{L}])(?:zalo[žz]|vytvor|otvor|sprav|za[čc
  */
 export function topicPromptPatch(cur, { own, free, text, at }) {
   const prev = cur?.topic_prompt || {};
-  return { topic_prompt: { first: free ? prev.first || (own ? { text, at } : null) : null, own_at: own ? at : prev.own_at ?? null } };
+  // The welcome message of a new project (t3-setup.mjs) is the flow's text, not the operator's words (2026-12-21).
+  const mine = own && !String(text).includes(WELCOME_LINE);
+  // A first prompt goes stale in a thread that holds no topic for days, the main thread of a persona: Bob 2026-12-21 got
+  // "nebudeme to riesit" from 5 days earlier. Creates since 2026-12-16 came at most 5.1 h after their first prompt.
+  const first = prev.first && Date.parse(at) - Date.parse(prev.first.at) < FIRST_PROMPT_MS ? prev.first : null;
+  return { topic_prompt: { first: free ? first || (mine ? { text, at } : null) : null, own_at: mine ? at : prev.own_at ?? null } };
 }
+const FIRST_PROMPT_MS = 12 * 3600 * 1000;
+/** The line that marks the welcome message of a project (t3-setup.mjs welcomeMessage). */
+export const WELCOME_LINE = 'Toto je uvítacie vlákno projektu: over kontext session (brain, pravidlá, témy) a v jednej odpovedi zhrň účel projektu, čo je v repe a v brain, a navrhni prvú tému práce. Nič nemeň.';
 
 /**
  * The `prompt` of a new topic: { text, at } of the first prompt, and `create` { text, at } of the prompt of this turn when

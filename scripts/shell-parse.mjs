@@ -3,7 +3,7 @@
 // fixed by one more exception (agentic-flow-public#11, #16). This parser follows POSIX shell quoting closely enough
 // for the checks: it never executes or expands anything, it only says which words are literal.
 //
-//   parse(command) -> [{ words: [Word], redirects: [{ op, fd, target: Word|null }], sub: boolean }]
+//   parse(command) -> [{ words: [Word], redirects: [{ op, fd, target: Word|null }], sub: boolean, pipe?: true }]
 //   Word = { text, raw, quoted, dynamic }   text: the value after quote removal; dynamic: contains $, `, $( ) or an
 //   unquoted glob, so its value is not known before the shell runs it.
 // Segments end at ; & && || | newline ( ) ; a heredoc body is data, not a segment; $( ) and backticks are parsed as
@@ -137,7 +137,8 @@ export function parse(command, { sub = false } = {}) {
       word.text += s.slice(i, k); word.raw += s.slice(i, k); i = k; continue;
     }
     const op = OPS.find((o) => s.startsWith(o, i));
-    if (op) { endSeg(); i += op.length; continue; }
+    // pipe: the stdout of the segment goes to the next one, not to the output (secretPrint in the PreToolUse hook)
+    if (op) { if (op === '|' || op === '|&') seg.pipe = true; endSeg(); i += op.length; continue; }
     start();
     if (/[*?[]/.test(c)) word.dynamic = true;
     if (c === '$' && /[A-Za-z_{0-9@*#?$!-]/.test(s[i + 1] || '')) word.dynamic = true;
