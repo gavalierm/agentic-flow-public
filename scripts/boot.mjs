@@ -16,7 +16,8 @@ import { gitAccessProblem, readHolder } from './brain.mjs';
 import { readTopics } from './records.mjs';
 import { undeliveredIssues, undeliveredFor } from './issue-watch.mjs';
 import { sessionKnowledgeSources, skillSources, knowledgeKinds, domainRepos } from './repo-knowledge.mjs';
-import { dataPath, dataRel, dataLayoutVersion, layoutOf, topicHome, topicWorkLabel, hasData, hasScratch, layoutRefusal, dataName, domainRootBrainDir, syncDomainIcon } from './layout.mjs';
+import { dataPath, dataRel, dataLayoutVersion, layoutOf, topicHome, topicWorkLabel, hasData, hasScratch, layoutRefusal, dataName, domainRootBrainDir } from './layout.mjs';
+import { ensureDomainIcon } from './domain-icon.mjs';
 import { workDir, workTopic } from './topic-files.mjs';
 import { overview, overviewLines, obligationLines, isSupervisorSession, readMarks, FIRST_DAYS } from './overview.mjs';
 import { openPosts, freshPosts } from './notes.mjs';
@@ -423,8 +424,8 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
     } catch (err) {
       notices.push(err.message);
     }
-    // The icon of a domain changed in its brain reaches the T3 project of the root at the next session start (silent).
-    try { syncDomainIcon(ctx.projectDir); } catch { /* an icon is no reason to stop the start */ }
+    // The icon of the domain project (domain root only): copied from the brain, taken from a repo, or asked for.
+    try { notices.push(...ensureDomainIcon(ctx)); } catch (err) { notices.push(`ikona domény: ${err.message}`); }
   }
 
   // 7. version and configuration notices

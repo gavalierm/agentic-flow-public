@@ -222,26 +222,6 @@ export function domainRootBrainDir(root) {
   return path.resolve(brain) !== path.resolve(root) && fs.existsSync(path.join(brain, '.git')) ? brain : null;
 }
 
-/**
- * The icon of a domain is in git, in its brain (DOMAIN_ICON, operator 2026-12-21: own icons of domains, in git). The root
- * is no repository, so the session start and the adapter copy it to the root as ROOT_ICON, the first file T3 Code takes as
- * a project's icon. Only copied: a root file without a brain icon stays (it may be the operator's own).
- * Returns the copied path, or null when nothing changed.
- */
-export const DOMAIN_ICON = 'icon.svg';
-export const ROOT_ICON = 'favicon.svg';
-export function syncDomainIcon(root) {
-  const brain = domainRootBrainDir(root);
-  if (!brain) return null;
-  const src = path.join(brain, DOMAIN_ICON);
-  const dst = path.join(root, ROOT_ICON);
-  let data;
-  try { data = fs.readFileSync(src); } catch { return null; }
-  try { if (fs.readFileSync(dst).equals(data)) return null; } catch { /* no copy yet */ }
-  fs.writeFileSync(dst, data);
-  return dst;
-}
-
 function versionSource(root) {
   if (!root) return { version: DEFAULT_LAYOUT_VERSION, file: null };
   // A domain root carries the data version of its brain, in the role of a project repo (no brain files of its own).

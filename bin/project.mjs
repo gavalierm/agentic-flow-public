@@ -37,6 +37,7 @@ import path from 'node:path';
 import { parseArgs, optionValues, fail, toPosix, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, loadPolicy, inSubagent, isWakeTurn, readThreadState, updateThreadState, WORKFLOW_CONFIG, DOMAIN_MARKER } from '../scripts/config.mjs';
 import { domainRootBrainDir } from '../scripts/layout.mjs';
+import { ensureDomainIcon } from '../scripts/domain-icon.mjs';
 import { setupT3, startWelcome, pendingT3Line } from '../scripts/t3-setup.mjs';
 import { brainWrite, formatWriteResult } from '../scripts/brain.mjs';
 import { commsSettings, servicesClient } from '../scripts/comms.mjs';
@@ -118,6 +119,8 @@ function t3Step(dirs, name, previous = {}) {
     // A domain root gets its settings and domain skills before its welcome thread: `t3 <root>` alone left the root without
     // .claude/settings.json (2026-12-21), so a thread there ran without the plugin of its provider instance.
     if (domainRootBrainDir(dir)) {
+      // The icon first: T3 takes a root favicon only when the project is added (a repo icon, else the line that asks for it).
+      try { lines.push(...ensureDomainIcon(loadContext({ project: dir })).map((l) => `${path.basename(dir)}: ${l}`)); } catch (err) { lines.push(`${path.basename(dir)}: icon of the domain: ${err.message}`); }
       try { lines.push(`${path.basename(dir)}: ${rootSettings(dir).split('\n').slice(0, 2).join(' ').replace(/:\s*-\s*/, ': ') || 'settings generated'}`); } catch (err) { lines.push(`${path.basename(dir)}: settings not generated (${err.message})`); }
     }
     let wakeJob = null;

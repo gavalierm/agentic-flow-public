@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { isInside, readJson } from './util.mjs';
 import { t3Home } from './t3-clear.mjs';
 
-/** Rows of the projects T3 knows: [{ id, title, root, icon }] (icon: its JSON text or null); null without a store or with another shape of it. */
+/** Rows of the projects T3 knows: [{ id, title, root, icon, favicon }] (icon: its JSON text or null; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
 export function t3Projects(home = t3Home()) {
   const warn = process.emitWarning;
   try {
@@ -17,8 +17,9 @@ export function t3Projects(home = t3Home()) {
     try { sqlite = createRequire(import.meta.url)('node:sqlite'); } finally { process.emitWarning = warn; }
     const db = new sqlite.DatabaseSync(path.join(home, 'statev2.sqlite'), { readOnly: true });
     try {
-      return db.prepare('select project_id, title, workspace_root, project_icon_json from projection_projects where deleted_at is null').all()
-        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json }));
+      // select *: a store of an older T3 has no favicon_path, and a named column would make the whole read null.
+      return db.prepare('select * from projection_projects where deleted_at is null').all()
+        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null }));
     } finally { db.close(); }
   } catch { return null; }
 }
