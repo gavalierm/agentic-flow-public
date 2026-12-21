@@ -496,10 +496,14 @@ export function dataMapLines(ctx) {
   const t = topic && topic !== 'main' ? topic : '<téma>';
   // A domain root (the T3 project of the whole domain): no repo of its own; the agent picks the repo of each work.
   const rootOfDomain = brain && !!domainRootBrainDir(proj);
-  const repoNames = rootOfDomain ? domainRepos(ctx.domain, brain).map((r) => r.name) : [];
+  // A persona brain in its domain is the session of the domain root too (config.mjs domainRootProject): it gets the repos
+  // of the domain and how a work names its repo. Bob 2026-12-21 had no such line, kept a client's knowledge in the brain
+  // and left the client's repo empty until the operator asked.
+  const repoNames = (rootOfDomain || (same && ctx.domain)) ? domainRepos(ctx.domain, brain).map((r) => r.name) : [];
+  const pick = `repá domény: ${repoNames.join(', ') || 'žiadne'}; repo práce vyber podľa úlohy: kódová téma \`topic.mjs create … --project <priečinok repa>\`, záznam repa \`--repo <repo>\``;
   const head = rootOfDomain
-    ? `Dáta domény (dáta ${dataName(pv)}; projekt = koreň domény ${toPosix(proj)}, nie repo; brain = repo ${toPosix(brain)}; repá domény: ${repoNames.join(', ') || 'žiadne'}; repo práce vyber podľa úlohy: kódová téma \`topic.mjs create … --project <priečinok repa>\`, záznam repa \`--repo <repo>\`; cesta nižšie je od koreňa repa, ktoré riadok menuje):`
-    : `Dáta tohto repa (dáta ${dataName(pv)}${brain && !same && bv !== pv ? `, brain dáta ${dataName(bv)}` : ''}; ${same ? `brain = projekt = repo ${toPosix(proj)}` : `projekt = repo ${toPosix(proj)}${brain ? `, brain = repo ${toPosix(brain)}` : ''}`}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`;
+    ? `Dáta domény (dáta ${dataName(pv)}; projekt = koreň domény ${toPosix(proj)}, nie repo; brain = repo ${toPosix(brain)}; ${pick}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`
+    : `Dáta tohto repa (dáta ${dataName(pv)}${brain && !same && bv !== pv ? `, brain dáta ${dataName(bv)}` : ''}; ${same ? `brain = projekt = repo ${toPosix(proj)}${repoNames.length ? `; ${pick}` : ''}` : `projekt = repo ${toPosix(proj)}${brain ? `, brain = repo ${toPosix(brain)}` : ''}`}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`;
   const index = [[P, proj], ...(brain && !same ? [['brain', brain]] : [])].filter(([, root]) => hasData(root, 'index')).map(([who]) => `${who} INDEX.md (generuje workflow pri zápise, ručne nie)`);
   // D-0056: a brain without scratch/ holds the whole topic (work, tmp/), also beside a project repo in layout 1.
   const inBrain = !!brain && !hasScratch(brain);

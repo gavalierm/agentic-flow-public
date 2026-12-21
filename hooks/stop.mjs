@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stop: the end of a turn (flow v2 spec 10). The hook never reads the text of the result (10.3, 10.4); it checks only:
 // 1. the skeleton: the state line `**Stav:** hotovo|otázka|čakám (na <čo>)`, the headings and numbered items of the blocks
-//    **Otázky na operátora:** / **Úlohy pre operátora:** (old forms and an empty heading are skeleton errors, plan O3) and as
+//    **Otázky na operátora:** / **Úlohy pre operátora:** (old forms are skeleton errors, plan O3; an empty heading only gets a line in the next turn) and as
 //    many block items as the handover sections Otvorené otázky and Úlohy pre operátora hold; the reply needs no **Handover:**
 //    section (operator 2026-11-18), an old one passes and is no part of the answer;
 // 2. the state against the facts (10.2): a next step in a handover or an alarm armed by code -> čakám, else an item in those
@@ -61,7 +61,9 @@ export const FINAL_REPLY = 'The operator sees only your last message of this tur
 // answer written again came to the operator twice (operator 2026-12-06: "prečo mi prišla správa 2×"; his order: after a
 // block only the corrected end). The rewrite saves few tokens (14 % of a block; 78 % is the context read again).
 export const T3_SHOWS_BLOCKED = '0.1.14';
-export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the corrected end (the items for the operator, the state line). Never write about this hook, a timer, a waker or IDs (P-061)';
+// Operator 2026-12-21 ("prečo som dostal 2× po sebe tú istú odpoveď"): "the corrected end (the items…)" made the agent write
+// the unchanged items, their line and the handover block again under the blocked reply; only a changed or new item is written.
+export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the state line; an item for the operator, the line that names the items or the handover block only where it changed or is new (the operator sees the others above). Never write about this hook, a timer, a waker or IDs (P-061)';
 /** What the agent writes after a block: the corrected end where T3 shows the blocked reply, else the complete answer. */
 export const finalRule = (violation, t3Version = t3ServerVersion()) => (violation !== STATE_ONLY_REASON && versionAtLeast(t3Version, T3_SHOWS_BLOCKED) ? FINAL_TAIL : FINAL_REPLY);
 // flow-public#37: after a block the reply was only its state line and the result stayed in an earlier, folded message.
@@ -76,7 +78,9 @@ const OLD_FORM_PARTS = {
 };
 export const OLD_FORM_REASON = (parts) => `the reply ends in the old form of the protocol: ${parts.map((p) => OLD_FORM_PARTS[p]).join('; ')}. Rewrite the end of the reply in this form, e.g. ${PROTOCOL_EXAMPLE} (P-061, D-0040)`;
 export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor:**: split it into **Otázky na operátora:** (decisions and confirmations only the operator has) and **Úlohy pre operátora:** (steps only the operator does: login, install, a click in a UI); omit the heading that has no item (P-061)';
-export const EMPTY_SECTION_REASON = (heading) => `the reply has the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
+// An empty heading loses nothing (no item to save), so it never blocks: the block cost one more round and the operator got
+// the end of the reply twice (31 blocks in 7 days, operator 2026-12-21). The next turn gets the line.
+export const EMPTY_SECTION_NOTE = (heading) => `the last reply had the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
 export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
@@ -156,7 +160,6 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.onlyProtocol && !protocolOnly) return STATE_ONLY_REASON;
   if (reply.oldForm.length) return OLD_FORM_REASON(reply.oldForm);
   if (reply.legacyOperator) return LEGACY_HEADING_REASON;
-  if (reply.emptySection) return EMPTY_SECTION_REASON(reply.emptySection);
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
@@ -258,6 +261,7 @@ export async function run(input) {
   const writeErrors = [...(carried.error || []), ...await writeReplyHandovers(ctx, carried.writes, signals)];
   // Queued last, so the signal lines of the turn never push it out (hook_signal_lines). The reply is not checked against
   // the facts then: they lack what the block did not write, so a check would re-run the agent for the same write.
+  if (typeof msg === 'string' && reply.emptySection && !input.stop_hook_active) lastSignals.push(EMPTY_SECTION_NOTE(reply.emptySection));
   if (writeErrors.length) lastSignals.push(HANDOVER_NOTE(writeErrors));
   if (carried.writes?.size) { held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);

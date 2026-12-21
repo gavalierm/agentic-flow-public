@@ -113,5 +113,12 @@ test('domain root: the session works with the domain brain, the root keeps no da
     assert.match(commitSettings(fx.project), /\.workflow\.json.* committed/);
     assert.match(fx.git(fx.project, 'ls-files', '.workflow.json'), /\.workflow\.json/);
     assert.equal(commitSettings(fx.project), null, 'nothing changed: no commit');
+    // A persona domain is one T3 project too (Bob 2026-12-21: its repos got projects of their own and its thread never got
+    // the repos of the domain): the brain moves to the root, and a session in the brain names the repos.
+    fs.writeFileSync(path.join(fx.brain, '.workflow.json'), '{"brain":"."}\n');
+    assert.equal(t3ProjectDir(fx.brain), path.resolve(fx.root));
+    assert.equal(t3ProjectDir(fx.project), path.resolve(fx.root));
+    const { dataMapLines } = await import('../scripts/boot.mjs');
+    assert.match(dataMapLines(loadContext({ project: fx.brain }))[0], /brain = projekt = repo .*; repá domény: project; repo práce vyber podľa úlohy/);
   } finally { fx.cleanup(); }
 });
