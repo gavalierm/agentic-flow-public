@@ -5,7 +5,7 @@ import path from 'node:path';
 import { git, gitRemote, readText, readJson, nowIso, relPosix, toPosix, realPathLoose, cutShort } from './util.mjs';
 import { stamp, live } from './lock.mjs';
 import { installPushHook, pushBranch } from './push-hook.mjs';
-import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, loadPolicy, threadStateFile, readWorkflowConfig, PERSONA_BRAIN } from './config.mjs';
+import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, loadPolicy, threadStateFile, readWorkflowConfig, PERSONA_BRAIN, t3ProjectDir } from './config.mjs';
 import { targetRepos } from './target.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
 import { bellContinuation, activeTimer, turnRunning } from './waker.mjs';
@@ -526,7 +526,7 @@ export function classThread(ctx, topic) {
 export function threadSelection(ctx, topic, t3Dir) {
   const sel = classThread(ctx, topic);
   if (!sel?.model) return sel;
-  const account = t3Account(sel.provider, [ctx.projectDir, mainCheckout(ctx.projectDir)], t3Dir);
+  const account = t3Account(sel.provider, [t3ProjectDir(ctx.projectDir), ctx.projectDir, mainCheckout(ctx.projectDir)], t3Dir);
   return account === null ? null : { ...sel, provider: account ?? sel.provider };
 }
 
@@ -537,12 +537,15 @@ export function threadSelection(ctx, topic, t3Dir) {
  */
 export function startTopicThread(ctx, topic, run = spawnSync, { task = null, platform, t3Dir } = {}) {
   const cmd = String(ctx.policy?.topics?.thread_start_command || '').trim().split(/\s+/).filter(Boolean);
+  // The thread starts in the T3 project of the domain root (Bob 2026-12-21: `--project <repo>` started it in the old,
+  // archived T3 project of that repo); the topic names its repo, the thread works from the root.
+  const where = t3ProjectDir(ctx.projectDir);
   const input = topicThreadMessage(topic, { task, supervisor: supervisorOf(ctx.policy) });
   const failed = (reason) => {
     // No CLI on this machine (T3 Code without `t3` in PATH): the same thread through the T3 tool, then assigned here.
     let file = null;
     try { file = threadMessageFile(ctx, topic.id); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, input + '\n'); } catch { file = null; }
-    const fallback = `start it with the T3 tool t3_thread_launch (project ${ctx.projectDir}, title "${topicTitle(topic)}", message${file ? ` = content of ${file}` : ': the topic subject and task'}), then: topic.mjs thread ${topic.id} --project ${ctx.projectDir} --for-thread <new thread id>`;
+    const fallback = `start it with the T3 tool t3_thread_launch (project ${where}, title "${topicTitle(topic)}", message${file ? ` = content of ${file}` : ': the topic subject and task'}), then: topic.mjs thread ${topic.id} --project ${ctx.projectDir} --for-thread <new thread id>`;
     return { ok: false, reason, fallback };
   };
   if (!cmd.length) return failed('topics.thread_start_command not set');
@@ -551,7 +554,7 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
   const model = (sel?.provider && sel.model) || null;
   const effort = (model && sel.effort) || null;
   const modelArgs = model ? ['--provider', sel.provider, '--model', model, ...(effort ? ['--option', `effort=${effort}`] : [])] : [];
-  const t = spawnTarget(cmd[0], [...cmd.slice(1), '--title', topicTitle(topic), ...modelArgs, ctx.projectDir, '-'], { platform });
+  const t = spawnTarget(cmd[0], [...cmd.slice(1), '--title', topicTitle(topic), ...modelArgs, where, '-'], { platform });
   const r = run(t.file, t.args, { encoding: 'utf8', input, timeout: 30000, shell: t.shell });
   if (r.error || r.status !== 0) return failed((r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]);
   let thread = null;

@@ -38,7 +38,8 @@ export function t3Account(provider, dirs, home = t3Home()) {
   // A built-in account has the id of its provider and needs no entry in the settings.
   const kind = (id) => settings.providerInstances?.[id]?.driver ?? id;
   if (provider && kind(provider) !== provider) return provider;
-  const roots = projects.filter((p) => p.root).sort((a, b) => b.root.length - a.root.length);
+  // An archived project takes no new thread (the domain project at the root does).
+  const roots = projects.filter((p) => p.root && !p.archived).sort((a, b) => b.root.length - a.root.length);
   let project = null;
   for (const d of dirs) if ((project = roots.find((p) => isInside(p.root, d)))) break;
   const account = (settings.projectSettingsOverrides?.[project?.id]?.defaultModelSelection ?? settings.defaultModelSelection)?.instanceId;

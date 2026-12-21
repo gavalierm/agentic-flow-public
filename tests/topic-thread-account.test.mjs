@@ -14,13 +14,17 @@ import { startTopicThread } from '../scripts/topic.mjs';
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'account-')));
 const mk = (n) => { const d = path.join(dir, n); fs.mkdirSync(d, { recursive: true }); return d; };
 const t3 = mk('t3'), own = mk('own'), plain = mk('plain'), other = mk('other');
+// A domain: its root has the T3 project, its repo an old archived one (Bob 2026-12-21).
+const dom = mk('Dom'), repo = mk('Dom/repo');
+mk('Dom/dom-brain/.git');
+fs.writeFileSync(path.join(dom, '.agentic-domain'), '{"brain":"dom-brain"}');
 const db = new DatabaseSync(path.join(t3, 'statev2.sqlite'));
-db.exec('create table projection_projects (project_id text, title text, workspace_root text, project_icon_json text, deleted_at text)');
-for (const [id, root] of [['p-own', own], ['p-plain', plain], ['p-other', other]]) db.prepare('insert into projection_projects values (?, ?, ?, null, null)').run(id, id, root);
+db.exec('create table projection_projects (project_id text, title text, workspace_root text, project_icon_json text, deleted_at text, archived_at text)');
+for (const [id, root, archived = null] of [['p-own', own], ['p-plain', plain], ['p-other', other], ['p-dom', dom], ['p-repo', repo, '2026-12-21']]) db.prepare('insert into projection_projects values (?, ?, ?, null, null, ?)').run(id, id, root, archived);
 db.close();
 const account = (instanceId) => ({ defaultModelSelection: { instanceId, model: 'm' } });
 fs.writeFileSync(path.join(t3, 'settings.json'), JSON.stringify({
-  ...account('claudeAgent'), projectSettingsOverrides: { 'p-own': account('second'), 'p-other': account('codex') }, providerInstances: { second: { driver: 'claudeAgent' } },
+  ...account('claudeAgent'), projectSettingsOverrides: { 'p-own': account('second'), 'p-other': account('codex'), 'p-dom': account('second'), 'p-repo': account('codex') }, providerInstances: { second: { driver: 'claudeAgent' } },
 }));
 
 const flags = (projectDir, { provider = 'claudeAgent', t3Dir = t3 } = {}) => {
@@ -45,4 +49,13 @@ test('an account of another provider: the whole default of T3; an account named 
   assert.deepEqual(flags(other), { line: '', model: null, effort: null });
   assert.deepEqual(flags(plain, { provider: 'second' }), on('second'));
   assert.deepEqual(flags(own, { t3Dir: path.join(dir, 'none') }), on('claudeAgent'));
+});
+
+test('a topic of a domain repo: the thread starts in the T3 project of the domain root with its account, not in the archived project of the repo', () => {
+  let args;
+  const ctx = { projectDir: repo, policy: { topics: { thread_start_command: 't3 thread start --json', classes: { code: { thread: { provider: 'claudeAgent', model: 'opus', effort: 'high' } } } } } };
+  const r = startTopicThread(ctx, { id: 'a', title: 'A', kind: 'code', class: 'code', subject: 's' }, (file, a) => { args = a; return { status: 0, stdout: '{"threadId":"t-1"}', stderr: '' }; }, { t3Dir: t3, platform: 'linux' });
+  assert.equal(r.ok, true);
+  assert.equal(args[args.length - 2], dom);
+  assert.match(args.join(' '), /--provider second --model opus/);
 });

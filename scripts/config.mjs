@@ -223,6 +223,22 @@ export function domainRootProject(dir) {
   return path.dirname(brain) === dir && fs.existsSync(path.join(brain, WORKFLOW_CONFIG)) ? brain : dir;
 }
 
+/**
+ * The T3 project of a repository: the root of its domain when the repo lies in one (operator 2026-12-21: one T3 project
+ * per domain, the operator writes to the domain and the agent picks the repo; T3 finds the repos inside on its own),
+ * else the repository itself (a project outside a domain). A persona domain too (operator 2026-12-21, Bob: "presli sme
+ * na doménový režim"; the exception left Bob's repos in projects of their own): its brain, the project its threads work
+ * in, moves to the root with the repos; a session in the root still works in the brain (domainRootProject above).
+ * The brain of a domain without a persona is no repo of the root's project.
+ */
+export function t3ProjectDir(dir) {
+  const parent = path.dirname(path.resolve(dir));
+  const brain = domainRootBrainDir(parent);
+  if (!brain) return path.resolve(dir);
+  const persona = readJson(path.join(brain, WORKFLOW_CONFIG), {})?.brain === '.';
+  return persona || path.resolve(brain) !== path.resolve(dir) ? parent : path.resolve(dir);
+}
+
 /** Read .workflow.json and local/workflow.json. Returns { brainRel, brain, source } or null when config is missing. */
 export function resolveBrain(projectDir) {
   const localFile = path.join(projectDir, LOCAL_CONFIG);

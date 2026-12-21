@@ -10,10 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN_ROOT, git, gitRemote, exists, readJson, toPosix, escapeRe, realPathLoose } from './util.mjs';
-import { WORKFLOW_CONFIG, BRAIN_COMMIT_TAG, brainScriptEnv, domainDir, domainDirName, checkDomainName, DOMAIN_MARKER, machineRoot, classifyNames, brainExists } from './config.mjs';
+import { WORKFLOW_CONFIG, BRAIN_COMMIT_TAG, brainScriptEnv, domainDir, domainDirName, checkDomainName, DOMAIN_MARKER, machineRoot, classifyNames, brainExists, t3ProjectDir } from './config.mjs';
 import { LAYOUT, ALL_MAPS, dataPath, dataLayoutVersion, dataName, layoutFor, splitRoles, VERSION_FILES, ROLE_REPO, domainRootBrainDir } from './layout.mjs';
 // The projects root saved for this machine lives in config.mjs: the write hook reads it without this module's GitHub code.
-export { ROOT_FILE, rootFile, machineRoot, setMachineRoot } from './config.mjs';
+export { ROOT_FILE, rootFile, machineRoot, setMachineRoot, t3ProjectDir } from './config.mjs';
 import { brainInit } from '../bin/brain-init.mjs';
 import { brainSync } from './brain.mjs';
 import { ensureLineEndings, EOL_RULE } from './eol.mjs';
@@ -146,21 +146,6 @@ function runAdapter(projectDir, brainRel) {
   return (r.stdout || '').trim();
 }
 
-/**
- * The T3 project of a repository: the root of its domain when the repo lies in one (operator 2026-12-21: one T3 project
- * per domain, the operator writes to the domain and the agent picks the repo; T3 finds the repos inside on its own),
- * else the repository itself (a project outside a domain). A persona domain too (operator 2026-12-21, Bob: "presli sme
- * na doménový režim"; the exception left Bob's repos in projects of their own): its brain, the project its threads work
- * in, moves to the root with the repos; a session in the root still works in the brain (config.mjs domainRootProject).
- * The brain of a domain without a persona is no repo of the root's project.
- */
-export function t3ProjectDir(dir) {
-  const parent = path.dirname(path.resolve(dir));
-  const brain = domainRootBrainDir(parent);
-  if (!brain) return path.resolve(dir);
-  const persona = readJson(path.join(brain, WORKFLOW_CONFIG), {})?.brain === '.';
-  return persona || path.resolve(brain) !== path.resolve(dir) ? parent : path.resolve(dir);
-}
 
 /** Settings of a repository and, in a domain, of the domain root: the session of the domain's T3 project loads the plugin there. */
 /** Settings and domain skills of a domain root (the project a T3 thread of the domain starts in), adapter output. */
