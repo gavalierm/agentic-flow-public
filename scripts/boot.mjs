@@ -344,7 +344,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   const noMail = noMailConfigLine(ctx);
   if (noMail) status += `\n${noMail}`;
   // Operator 2026-11-18: a report that fell back to an issue is no silent end; the broken mail to the maintainer is said.
-  const toMaintainer = maintainerMailLine();
+  const toMaintainer = maintainerMailLine(process.env, ctx);
   if (toMaintainer) status += `\n${toMaintainer}`;
   // Spec 10.7: no status block; the first reply of a thread that holds a topic starts with the line of the topic's name.
   const named = info.held.find((t) => !isMainTopic(t)) || info.held[0];

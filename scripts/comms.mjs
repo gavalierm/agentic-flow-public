@@ -24,7 +24,7 @@ import { withLock } from './lock.mjs';
 import { machineName, servicesDir, threadStateFile } from './config.mjs';
 import { knownBrains } from './update.mjs';
 import { PERSONA_REPO_RE, PERSONA_PREFIX } from './persona-name.mjs';
-import { dataPath, layoutOf } from './layout.mjs';
+import { dataPath, layoutOf, DOMAIN_MARKER } from './layout.mjs';
 import { readTopicRecord, readHolderRecord, listTopicRecords } from './topic-files.mjs';
 import { brainId, brainName } from './brain-id.mjs';
 
@@ -78,11 +78,22 @@ export const SUBAGENT_ALLOWED = ['receive', 'list', 'count', 'status', 'notices'
  * Default client: the pilot layout (`../../comms`, a test instance next to its projects) first, then the installed
  * release (`~/services/agentic-comms`), then a development checkout next to the project.
  */
+/**
+ * DEFAULT_CLIENTS name the client from a repo of a domain (`<root>/<domain>/<repo>`). A domain root project (domain mode,
+ * v2.0.287) is one level higher, so they resolve from a repo place in it: from the domain root itself `../../comms` missed
+ * the client at `<root>/comms` and mail was off (doma-pc 2026-12-21: error.mjs report filed a public issue, flow-public#113).
+ */
+export function clientCandidates(projectDir) {
+  const base = fs.existsSync(path.join(projectDir, DOMAIN_MARKER)) ? path.join(projectDir, 'repo') : projectDir;
+  return base === projectDir ? DEFAULT_CLIENTS : DEFAULT_CLIENTS.map((c) => toPosix(path.relative(projectDir, path.resolve(base, c))));
+}
+
 function defaultClient(projectDir) {
   const rel = (c) => fs.existsSync(path.resolve(projectDir, c));
-  if (rel(DEFAULT_CLIENTS[0])) return DEFAULT_CLIENTS[0];
+  const [first, ...rest] = clientCandidates(projectDir);
+  if (rel(first)) return first;
   if (fs.existsSync(servicesClient())) return servicesClient();
-  return DEFAULT_CLIENTS.slice(1).find(rel) || DEFAULT_CLIENT;
+  return rest.find(rel) || first;
 }
 
 const mailHomes = new Map();
@@ -126,7 +137,11 @@ export const machineMailFile = (env = process.env) => env.WORKFLOW_MACHINE_COMMS
 /** The machine's mark that mail to the maintainer failed and a report went to an issue (operator 2026-11-18). */
 export const maintainerMailFile = (env = process.env) => env.WORKFLOW_MAINTAINER_MAIL || path.join(machineConfigDir(env), 'maintainer-mail.json');
 
-export const MAIL_FIX = () => `the mail of this machine must reach the maintainer's mail server: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail-machine --url <server url> --instance-id <id> --key-file <file with the key the maintainer issued>, then error.mjs report again`;
+/** A report's why when no mail client was found (commsSettings reason): a key from the maintainer is no fix for it. */
+const NO_CLIENT = 'no mail client at';
+export const MAIL_FIX = (why = '') => (String(why).includes(NO_CLIENT)
+  ? `the mail client of this machine was not found: install agentic-comms at ${toPosix(servicesClient())} or name the client in WORKFLOW_COMMS_CLIENT, then error.mjs report again`
+  : `the mail of this machine must reach the maintainer's mail server: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'project.mjs'))} mail-machine --url <server url> --instance-id <id> --key-file <file with the key the maintainer issued>, then error.mjs report again`);
 
 /** Mark (why) or clear (null) that mail to the maintainer does not work. Never throws. */
 export function markMaintainerMail(why, env = process.env, now = new Date()) {
@@ -138,11 +153,16 @@ export function markMaintainerMail(why, env = process.env, now = new Date()) {
   } catch { /* the line of the report says it anyway */ }
 }
 
-/** Session start: mail to the maintainer failed (reports go to GitHub issues): a line with the fix, or null. */
-export function maintainerMailLine(env = process.env) {
+/**
+ * Session start: mail to the maintainer failed (reports go to GitHub issues): a line with the fix, or null. A mark of a
+ * missing client (`mail not configured`) ends once this project finds the client: else the fixed lookup still asked the
+ * operator for a key (doma-pc 2026-12-21).
+ */
+export function maintainerMailLine(env = process.env, ctx = null) {
   const rec = readJson(maintainerMailFile(env), null);
   if (!rec?.broken_at) return null;
-  return `mail to the maintainer does not work since ${rec.broken_at} (${rec.why || 'unknown'}): error reports go to GitHub issues only as a fallback; tell the operator in your reply and keep the fix in Úlohy pre operátora: ${MAIL_FIX()}`;
+  if (ctx?.projectDir && /^mail not configured/.test(rec.why || '') && commsSettings(ctx).enabled) { markMaintainerMail(null, env); return null; }
+  return `mail to the maintainer does not work since ${rec.broken_at} (${rec.why || 'unknown'}): error reports go to GitHub issues only as a fallback; tell the operator in your reply and keep the fix in Úlohy pre operátora: ${MAIL_FIX(rec.why)}`;
 }
 
 /** Resolve the comms settings of a project. Never throws. */
@@ -178,7 +198,7 @@ export function commsSettings(ctx) {
     mailHome: !ctx.brainDir && home ? home : null,
     waitMs: ctx.policy?.comms?.hook_wait_ms ?? 2000,
   };
-  if (!out.enabled) out.reason = explicit ? `comms client not found at ${clientRel}` : 'comms not configured';
+  if (!out.enabled) out.reason = explicit ? `comms client not found at ${clientRel}` : `comms not configured; ${NO_CLIENT} ${toPosix(client)} or ${toPosix(servicesClient())}`;
   return out;
 }
 

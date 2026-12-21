@@ -1,0 +1,43 @@
+// ttl: 2027-01-20
+// Mail from a domain root project (domain mode, v2.0.287): the client at <root>/comms is found from the domain root as
+// from its repos. doma-pc 2026-12-21: from the domain root `../../comms` pointed above the machine root, mail was off,
+// error.mjs report filed a public issue (flow-public#113) and the start asked the operator for a key from the maintainer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'comms-domain-'));
+for (const k of ['WORKFLOW_COMMS_CLIENT', 'WORKFLOW_COMMS_CONFIG']) delete process.env[k];
+process.env.WORKFLOW_SERVICES_DIR = path.join(tmp, 'no-services');
+process.env.WORKFLOW_MACHINE_COMMS = path.join(tmp, 'machine', 'comms.json');
+process.env.WORKFLOW_MAINTAINER_MAIL = path.join(tmp, 'machine', 'maintainer-mail.json');
+const { commsSettings, maintainerMailLine } = await import('../scripts/comms.mjs');
+
+const root = path.join(tmp, 'Moje projekty');
+const client = path.join(root, 'comms', 'bin', 'comms.mjs');
+const domain = path.join(root, 'Obchod');
+fs.mkdirSync(path.dirname(client), { recursive: true });
+fs.writeFileSync(client, '');
+fs.mkdirSync(path.join(domain, 'obchod-web'), { recursive: true });
+fs.writeFileSync(path.join(domain, '.agentic-domain'), '{"brain":"obchod-brain"}');
+
+test('the client at <root>/comms is found from the domain root and from its repo', () => {
+  for (const projectDir of [domain, path.join(domain, 'obchod-web')]) {
+    const s = commsSettings({ projectDir, config: {} });
+    assert.equal(s.enabled, true, `${projectDir}: ${s.reason}`);
+    assert.equal(s.client, client);
+  }
+});
+
+test('an old mark of a missing client ends once the client is found; another cause stays', () => {
+  const mark = (why) => { fs.mkdirSync(path.dirname(process.env.WORKFLOW_MAINTAINER_MAIL), { recursive: true }); fs.writeFileSync(process.env.WORKFLOW_MAINTAINER_MAIL, JSON.stringify({ broken_at: '2026-12-21T12:40:00Z', why })); };
+  mark('no maintainer thread on this mail server (failed)');
+  assert.match(maintainerMailLine(process.env, { projectDir: domain, config: {} }), /mail-machine/);
+  mark('mail not configured (comms not configured)');
+  assert.equal(maintainerMailLine(process.env, { projectDir: domain, config: {} }), null);
+  assert.equal(fs.existsSync(process.env.WORKFLOW_MAINTAINER_MAIL), false);
+});
+
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

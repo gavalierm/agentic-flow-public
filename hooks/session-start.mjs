@@ -13,7 +13,7 @@ import { linkPluginToProviders } from '../scripts/t3-setup.mjs';
 import { brainPull, brainPullNote, brainPullRefusal, topicsHeldBy, currentBranch, takeSyncTasks } from '../scripts/brain.mjs';
 import { startResultsRefresh } from '../scripts/target.mjs';
 import { pinClone, pinFile, readPins, samePin, newerReleases, upgradeNote, FETCH_FRESH_MS } from '../scripts/update.mjs';
-import { PLUGIN_ROOT, git } from '../scripts/util.mjs';
+import { PLUGIN_ROOT, git, toPosix, fileLink, LINK_NEEDS_BRACKETS } from '../scripts/util.mjs';
 import { ensureLineEndings } from '../scripts/eol.mjs';
 import { catalogBoot } from '../scripts/catalog/hooks.mjs';
 import { recordAuthors, foreignRecords } from '../scripts/authors.mjs';
@@ -59,7 +59,7 @@ export async function run(input) {
   const refusal = stale || layoutGuard(ctx);
   if (refusal) return contextOutput('SessionStart', `## Workflow\nworkflow: work refused: ${refusal}\nTell the operator this line and do ${stale ? 'no other work in this repo until the brain is up to date' : 'nothing else in this repo'}.${pin ? `\n${pin}` : ''}`);
   // What the sync settled by itself and this agent checks (a file changed on two machines, a hand edit set aside).
-  const notes = [brainPullNote(pull), ...(ctx.brainDir ? takeSyncTasks(ctx.brainDir) : []), ...resultNotes, pin, projectLineEndings(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
+  const notes = [brainPullNote(pull), ...(ctx.brainDir ? takeSyncTasks(ctx.brainDir) : []), ...resultNotes, pin, projectLineEndings(ctx), linkFormNote(ctx), t3Session(ctx, input), projectMcpEnv(ctx), ...providerLinks()].filter(Boolean);
   // Catalog of project data: scan within its budget before the boot text; it never fails the boot and does nothing without a source.
   const catalog = catalogBoot(ctx, { source: input.source || 'startup', state: ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null });
   const boot = buildBootContext(ctx, { source: input.source || 'startup', rulesHook: true, partsHook: true, session: input.session_id || null, startedAt, brainCurrent: !!pull && !pull.error && !pull.behind, t3Note: notes.length ? notes.join('\n') : null, catalogLines: [...catalog.lines, ...indexLines(ctx)], authors });
@@ -87,6 +87,17 @@ export async function run(input) {
 export function projectLineEndings(ctx) {
   if (!ctx.projectDir || (ctx.brainDir && path.resolve(ctx.brainDir) === path.resolve(ctx.projectDir))) return null;
   try { return ensureLineEndings(ctx.projectDir); } catch (err) { return `${path.basename(ctx.projectDir)}: line endings not normalized (${err.message})`; }
+}
+
+/**
+ * The project or brain path has a space or a bracket: the form of a file link with this path. The rule says it in one
+ * clause (rules/08-reply.md) and agents wrote bare links that T3 showed as raw text (flow-public#113, operator 2026-12-21:
+ * "stále sa neozobrazujú súbory správne"); an example with the real path shows the form.
+ */
+export function linkFormNote(ctx) {
+  const dir = [ctx.projectDir, ctx.brainDir].find((d) => d && LINK_NEEDS_BRACKETS.test(toPosix(d)));
+  if (!dir) return null;
+  return `odkazy: cesta ${toPosix(dir)} má medzeru alebo zátvorku; každý odkaz na súbor a priečinok píš v <…>, inak T3 ukáže surový text: ${fileLink('a.md:12', path.join(dir, 'a.md'), 12)}`;
 }
 
 /**
