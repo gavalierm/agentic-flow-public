@@ -29,6 +29,12 @@ function stubbed(state = {}) {
   return fx;
 }
 
+// Operator 2026-12-21: „zhrnutie“ alone starts the catch-up; a sentence with the word stays an operator task.
+test('classifyPrompt: a whole prompt of catch_up_prompts (any case, without diacritics, a final mark) is catch-up', () => {
+  for (const t of ['zhrnutie', 'Zhrnutie.', 'zrhnutie', 'zhrn', 'zhrň to', 'kde sme?', 'o com je toto vlakno', '  catch up \n', '/workflow:catch-up']) assert.equal(classifyPrompt(t, policy), 'catch-up', t);
+  for (const t of ['zhrnutie pre Štěpána do pošty', 'urob zhrnutie reportu', 'kde sme nasadili web?']) assert.equal(classifyPrompt(t, policy), null, t);
+});
+
 test('classifyPrompt: only the exact whole prompt is a bell; a quoted template is an operator prompt', () => {
   assert.equal(classifyPrompt('you have mail in topic alpha', policy), 'wake');
   assert.equal(classifyPrompt('  You have mail in topic alpha \n', policy), 'wake');

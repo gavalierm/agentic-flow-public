@@ -165,6 +165,7 @@
       "wrong"
     ],
     "done_prompts": ["finish", "hotovo", "uzavri to", "uzavri", "uzavri tému", "done", "workflow:done"],
+    "catch_up_prompts": ["zhrnutie", "zrhnutie", "zhrnuti", "zhrň", "zhrň to", "zhrň mi to", "zhrň vlákno", "zhrnutie vlákna", "sumár", "rekapitulácia", "recap", "catch up", "catchup", "catch me up", "kde sme", "kde sme skončili", "na čom sme", "o čom je toto vlákno", "o čom je vlákno", "o čom to je", "workflow:catch-up"],
     "misread_phrases": [
       "nerozumieš",
       "nerozumel",

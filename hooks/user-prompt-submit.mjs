@@ -153,6 +153,10 @@ export function parsePrompt(prompt, policy) {
   // Operator 2026-11-03: "done" from the operator closes the whole topic; an agent closed only the unit.
   const bare = low.replace(/[\s.!]+$/, '').trim();
   if ((cfg.done_prompts || []).some((f) => bare === String(f).toLowerCase() || bare.startsWith('/workflow:done'))) return { kind: 'done' };
+  // Operator 2026-12-21: „zhrnutie“ alone (its variants, also without diacritics or with the operator's typo „zrhnutie“) is a
+  // catch-up of the thread (skill catch-up); a longer prompt with the word is an ordinary task.
+  const bareCatchUp = plain(p).replace(/[\s.!?…]+$/, '').replace(/\s+/g, ' ').trim();
+  if ((cfg.catch_up_prompts || []).some((f) => bareCatchUp === plain(f).trim()) || bareCatchUp.startsWith('/workflow:catch-up')) return { kind: 'catch-up' };
   // Operator 2026-11-09 (P-063): „nie tak“, „to som nemyslel“ is a misreading of the operator, checked before error and
   // reject, which would have the agent save its own reading at once.
   if ((cfg.misread_phrases || []).some((f) => low.includes(f.toLowerCase()))) return { kind: 'misread' };
@@ -496,6 +500,7 @@ export async function run(input) {
   else if (kind === 'save') extras.unshift('save requested: use skill workflow:save (P-013)');
   else if (kind === 'misread') extras.unshift(`the operator says you misread them: first restate in one sentence what you now understand they mean; if two readings lead to different results, ask one AskUserQuestion with the readings as options; only when the meaning is clear record it (save decision P-008, workflow:error P-003) in the operator's words (P-063); ${DIRECTION_LINE}`);
   else if (kind === 'reject') extras.unshift(`the operator rejects or prefers something: when it is about the work (content, form, approach), and it holds for later work too (their words say so, or they choose how a thing stays), record it now with save decision (P-008) in the operator's words, not your reading of them, before acting; a rejection not saved comes back in a later session. An order for this work only goes into its task, not into a decision. What a skill does changes only in the skill (save skill); an exception from a skill for this turn is not saved (P-008); ${DIRECTION_LINE}`);
+  else if (kind === 'catch-up') extras.unshift('catch-up requested by the operator: use skill workflow:catch-up (bin/catch-up.mjs, then its 4-line reply)');
   else if (kind === 'done') extras.unshift('done requested by the operator: close the whole held topic (done --topic, skill workflow:done), not only the unit of work; topic main and a thread without a topic close the unit');
   // Mail lines once per change of the waiting count (P-044, P-023 c); a wake turn already carries them.
   const signaled = state?.mail_signaled ?? 0;
