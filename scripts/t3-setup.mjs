@@ -98,7 +98,7 @@ export function welcomeMessage(name, repo, { adopted = false, repos = null } = {
   ].join('\n');
 }
 
-function runCli(command, extra, { run, platform, input }) {
+export function runCli(command, extra, { run = spawnSync, platform = process.platform, input } = {}) {
   const cmd = String(command || '').trim().split(/\s+/).filter(Boolean);
   if (!cmd.length) return { ok: false, reason: 'command not set' };
   const t = spawnTarget(cmd[0], [...cmd.slice(1), ...extra], { platform });

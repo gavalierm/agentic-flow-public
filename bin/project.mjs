@@ -126,7 +126,7 @@ function t3Step(dirs, name, previous = {}) {
     lines.push(...r.lines.map((l) => `${path.basename(dir)}: ${l}`));
     // A domain switched from T3 projects per repo (2026-12-21): the old projects keep the threads and
     // the default model; left alone, the operator had two places for one domain.
-    if (r.added && domainRootBrainDir(dir)) lines.push(`${path.basename(dir)}: t3: T3 projects of single repos of this domain (t3_project_list, workspaceRoot in ${toPosix(dir)}/…) stay as they were: give the domain project their default model and icon (t3_project_update), move their threads to it (T3 menu of the thread: Move to project…; the conversation stays, the thread then works in the domain root) and archive them`);
+    if (r.added && domainRootBrainDir(dir)) lines.push(`${path.basename(dir)}: t3: T3 projects of single repos of this domain (t3_project_list, workspaceRoot in ${toPosix(dir)}/…) stay as they were: give the domain project their default model and icon (t3_project_update), move their threads to it (node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 't3-move.mjs'))} ${toPosix(dir)}; the conversation stays, the thread then works in the domain root) and archive them`);
     update[dir] = r.pending;
     if (r.deferred) deferred[dir] = name;
   }
