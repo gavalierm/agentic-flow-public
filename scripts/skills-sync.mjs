@@ -70,6 +70,7 @@ export function repoSkillDirs(sources = []) {
     const dir = dataPath(src.dir, 'skills');
     if (!fs.existsSync(dir)) continue;
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (src.only && !src.only.has(e.name)) continue; // a skill the topic did not change: main's copy (withTopicSkills)
       if (e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'SKILL.md'))) out.push({ name: e.name, owner: 'agentic', repo: src.repo, dir: path.join(dir, e.name) });
     }
   }

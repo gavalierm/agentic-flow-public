@@ -108,7 +108,7 @@ export function ensureDomainIcon(ctx) {
 
 export function missingIconLine(root) {
   const cli = 'node <plugin>/bin/domain-icon.mjs';
-  return `doména nemá ikonu projektu T3 (${DOMAIN_ICON} v braine) a repá domény ju nemajú: zisti ju z webu domény (favicon alebo logo; stránku otvor prehliadačom flow, hosting často blokuje curl; z loga s textom ponechaj iba značku) a ulož ${cli} set <súbor>; keď web domény nepoznáš alebo logo nemá, vyžiadaj si od operátora logo alebo adresu webu (otázka na operátora); keď operátor logo nemá, ${cli} monogram (${toPosix(root)})`;
+  return `doména nemá ikonu projektu T3 (${DOMAIN_ICON} v braine) a repá domény ju nemajú: vezmi favicon webu domény (web, ktorý operátor spomenul, alebo web z pamäti domény; stránku otvor prehliadačom flow, hosting často blokuje curl) bez úprav a ulož ${cli} set <súbor>; keď web domény nepoznáš, spýtaj sa operátora na adresu webu (otázka na operátora); keď doména web nemá, ${cli} monogram. Ikonu upravuj iba na pokyn operátora (${toPosix(root)})`;
 }
 
 /**

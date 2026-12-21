@@ -138,17 +138,17 @@ export function sessionKnowledgeSources(ctx) {
   if (!ctx?.domain) return [];
   const out = [];
   const seen = new Set();
-  const add = (repo, topic, dir) => {
+  const add = (repo, topic, dir, root = null) => {
     const key = path.resolve(dir);
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ repo, topic, dir });
+    out.push(root ? { repo, topic, dir, root } : { repo, topic, dir });
   };
   const own = sessionRepo(ctx);
   if (own) add(own, null, dataPath(ctx.projectDir, 'projectKnowledge'));
   for (const r of domainRepos(ctx.domain, ctx.brainDir)) {
     const w = heldRepoTopic(ctx, r.name);
-    if (w) add(r.name, w.topic, dataPath(w.dir, 'projectKnowledge'));
+    if (w) add(r.name, w.topic, dataPath(w.dir, 'projectKnowledge'), w.dir);
   }
   return out;
 }
@@ -160,13 +160,34 @@ export function sessionKnowledgeSources(ctx) {
  * Only skills: the start line and HANDOVER stay with sessionKnowledgeSources.
  */
 export function skillSources(ctx) {
-  const out = sessionKnowledgeSources(ctx);
+  const out = withTopicSkills(ctx?.domain?.root, sessionKnowledgeSources(ctx));
   if (!ctx?.domain || sessionRepo(ctx)) return out;
-  const seen = new Set(out.map((s) => s.repo));
+  // The main checkout of a repo with a held topic too: it holds every skill the topic did not change (withTopicSkills).
+  const dirs = new Set(out.map((s) => path.resolve(s.dir)));
   for (const r of domainRepos(ctx.domain, ctx.brainDir)) {
-    if (!seen.has(r.name)) out.push({ repo: r.name, topic: null, dir: dataPath(r.dir, 'projectKnowledge') });
+    const dir = dataPath(r.dir, 'projectKnowledge');
+    if (!dirs.has(path.resolve(dir))) out.push({ repo: r.name, topic: null, dir });
   }
   return out;
+}
+
+/**
+ * A topic worktree deploys only the skills the topic changed since its fork (`only`, repoSkillDirs): save writes a skill
+ * into main, so the worktree's copy of any other skill is the one from before the fork. report-bc2dbc9b (Skarper
+ * 2026-12-21): a topic made a minute before the save deployed its old ftp-deploy.sh, and save said "deployed". Without
+ * a main checkout or when git cannot tell (topicChanges null), the worktree deploys all, as before.
+ */
+export function withTopicSkills(domainRoot, sources) {
+  return sources.map((s) => {
+    if (!s.topic || !s.root || !domainRoot) return s;
+    const head = git(['rev-parse', 'HEAD'], { cwd: path.join(domainRoot, s.repo) });
+    const skills = dataPath(s.dir, 'skills');
+    const changed = topicChanges(head.ok && head.stdout.trim(), s.root, skills);
+    if (!changed) return s;
+    const rel = toPosix(path.relative(s.root, skills));
+    const only = new Set([...changed].map((f) => f.slice(rel.length + 1).split('/')[0]).filter(Boolean));
+    return { ...s, only };
+  });
 }
 
 /** skillSources for the adapter, which has no session context: the same sources a start or save of this project deploys. */

@@ -195,6 +195,18 @@ function deploySkills(ctx) {
   catch (err) { return err.message; }
 }
 
+/**
+ * Scripts of a repo skill save whose deployed copy is not the saved text: the save never says "deployed" then
+ * (report-bc2dbc9b: the copy came from an older topic worktree; report-a297087e: a refused rename). Line ends are
+ * compared without CR (a checkout with autocrlf).
+ */
+function staleScripts(projectDir, name, ops, bases) {
+  const lf = (t) => (t === null ? null : String(t).replace(/\r\n/g, '\n'));
+  const saved = new Map(ops.filter((o) => !o.remove).map((o) => [path.posix.basename(o.path), o.content]));
+  const stale = bases.filter((b) => saved.has(b) && lf(readText(path.join(projectDir, PROJECT_SKILLS_DIR, name, b), null)) !== lf(saved.get(b)));
+  return stale.length ? `the deployed ${stale.join(', ')} is not the saved one` : null;
+}
+
 function finish(ctx, res, paths) {
   out(formatWriteResult(res, paths));
   const idx = buildIndexes(ctx.brainDir, ctx.policy);
@@ -1424,7 +1436,9 @@ function saveRepoSkill(ctx, repo, name) {
   const other = found.find((m) => m.repo !== repo);
   if (other) fail(`skill ${name} exists in repo ${other.repo} (${other.path}): one skill name per domain`);
   const hit = found.find((m) => m.topic === held && held) || found.find((m) => !m.topic);
-  const kdir = dataPath(held ? heldRepoTopic(ctx, repo).dir : path.join(ctx.domain.root, repo), 'projectKnowledge');
+  // The topic worktree is the skill's folder only when the topic changed the skill; else its copy is from before the fork
+  // and main holds the skill this save edits and writes (report-bc2dbc9b, repo-knowledge.mjs withTopicSkills).
+  const kdir = dataPath(held && hit?.topic === held ? heldRepoTopic(ctx, repo).dir : path.join(ctx.domain.root, repo), 'projectKnowledge');
   const dirAbs = dataPath(kdir, 'skills', name);
   const rel = hit ? knowledgeRel(ctx, hit.path) : dataRel(kdir, 'skills', name, 'SKILL.md');
   if (args.remove) {
@@ -1491,7 +1505,7 @@ function saveRepoSkill(ctx, repo, name) {
   const checked = fullText === oldFull ? () => {} : checkRecord(ctx, { kind: 'skill', rel: docRel, content: fullText, labelContent: text, before: oldFull, brainStore: false });
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   checked();
-  const notDeployed = deploySkills(ctx);
+  const notDeployed = deploySkills(ctx) || staleScripts(ctx.projectDir, name, ops, scripts.filter((b) => !SKILL_DOC.test(b)));
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (hit && fixLine(name)) out(fixLine(name));
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (repo and deployed copy)`);
