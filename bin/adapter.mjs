@@ -14,7 +14,7 @@ import { forkOf } from '../scripts/fork.mjs';
 import { adapterSkillSources } from '../scripts/repo-knowledge.mjs';
 import { generateCodex } from '../adapters/codex/generate.mjs';
 import { ensureIssueWatchJob, ensureTimerCheckJob, ensureOverviewJob } from '../scripts/wake-job.mjs';
-import { dataRel, workIgnoreLine, domainRootBrainDir } from '../scripts/layout.mjs';
+import { dataRel, workIgnoreLine, domainRootBrainDir, syncDomainIcon, DOMAIN_ICON } from '../scripts/layout.mjs';
 import { ensureSecretsDir } from '../scripts/secrets.mjs';
 import { workDir } from '../scripts/topic-files.mjs';
 import { threadId } from '../scripts/config.mjs';
@@ -101,6 +101,7 @@ export function generateClaudeCode({ projectDir, brainRel: brainRelArg = null, c
   // Work files (P-052): layout 1 scratch/, layout 2 temy/<topic>/tmp/ of the held topic (main without one), both ignored.
   fs.mkdirSync(workDir({ projectDir, brainDir: hasBrain ? brainDir : null, thread: threadId() }), { recursive: true });
   // A domain root is no repository: no .gitignore there (ensureGitignore), and it has no work files of its own.
+  try { if (syncDomainIcon(projectDir)) written.push(`favicon.svg (icon of the domain, ${DOMAIN_ICON} of its brain)`); } catch (err) { notes.push(`warning: icon of the domain not copied (${err.message})`); }
   if (!domainRootBrainDir(projectDir) && ensureGitignore(projectDir, ['.claude/skills/', `${dataRel(projectDir, 'local')}/`, workIgnoreLine(projectDir)])) written.push('.gitignore');
   if (hasBrain && brainInfo.persona) notes.push(commitPersonaFiles({ brainDir, policy, files: [WORKFLOW_CONFIG, '.claude/settings.json', '.gitignore'] }));
 

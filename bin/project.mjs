@@ -118,7 +118,7 @@ function t3Step(dirs, name, previous = {}) {
     // A domain root gets its settings and domain skills before its welcome thread: `t3 <root>` alone left the root without
     // .claude/settings.json (2026-12-21), so a thread there ran without the plugin of its provider instance.
     if (domainRootBrainDir(dir)) {
-      try { lines.push(`${path.basename(dir)}: ${rootSettings(dir).split('\n')[0] || 'settings generated'}`); } catch (err) { lines.push(`${path.basename(dir)}: settings not generated (${err.message})`); }
+      try { lines.push(`${path.basename(dir)}: ${rootSettings(dir).split('\n').slice(0, 2).join(' ').replace(/:\s*-\s*/, ': ') || 'settings generated'}`); } catch (err) { lines.push(`${path.basename(dir)}: settings not generated (${err.message})`); }
     }
     let wakeJob = null;
     try { wakeJob = loadContext({ project: dir, requireBrain: false }); } catch { /* no context: no job line */ }
