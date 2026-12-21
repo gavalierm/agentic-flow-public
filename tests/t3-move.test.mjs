@@ -9,6 +9,7 @@ test('only threads of the old projects inside the domain root move, to the proje
   const projects = [
     { id: 'dom', title: 'Dom', root: '/x/Dom' },
     { id: 'old-a', title: 'a', root: '/x/Dom/a' },
+    { id: 'put-away', title: 'p', root: '/x/Dom/p', archived: true },
     { id: 'near', title: 'near', root: '/x/Domy/b' },
     { id: 'other', title: 'other', root: '/x/Other' },
   ];

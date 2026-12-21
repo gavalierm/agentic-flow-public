@@ -19,7 +19,7 @@ export function t3Projects(home = t3Home()) {
     try {
       // select *: a store of an older T3 has no favicon_path, and a named column would make the whole read null.
       return db.prepare('select * from projection_projects where deleted_at is null').all()
-        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null }));
+        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null, archived: !!r.archived_at }));
     } finally { db.close(); }
   } catch { return null; }
 }

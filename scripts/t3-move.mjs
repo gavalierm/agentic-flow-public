@@ -52,13 +52,17 @@ export function projectThreads(projectId, { run, platform } = {}) {
   return (Array.isArray(j) ? j : j.threads || []).filter((t) => t.projectId === projectId).map((t) => ({ id: t.threadId || t.id, title: t.title, status: t.status }));
 }
 
-/** The domain project (workspace root = the domain root) and the old projects inside the root. */
+/**
+ * The domain project (workspace root = the domain root) and the old projects inside the root. An archived project is no
+ * source: the operator put its threads away (Alice 2026-12-21: 141 threads of agentic-flow and agentic-comms, archived on
+ * 2026-11-16, came back into the domain project).
+ */
 export function domainProjects(root, projects) {
   if (!projects) throw new Error('T3 projects not readable (statev2.sqlite of T3)');
   const at = projects.filter((p) => p.root && isInside(root, p.root) && isInside(p.root, root));
   if (!at.length) throw new Error(`no T3 project at ${root}: run project.mjs t3 ${root} first`);
   if (at.length > 1) throw new Error(`${at.length} T3 projects at ${root} (${at.map((p) => p.id).join(', ')}): archive or remove the extra one first`);
-  return { target: at[0], sources: projects.filter((p) => p.root && p !== at[0] && isInside(root, p.root)) };
+  return { target: at[0], sources: projects.filter((p) => p.root && !p.archived && p !== at[0] && isInside(root, p.root)) };
 }
 
 /**
