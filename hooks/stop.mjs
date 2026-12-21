@@ -71,12 +71,16 @@ export const STATE_ONLY_REASON = 'the last message of this turn is only its skel
 
 const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (an item of the blocks **Otázky na operátora:** and **Úlohy pre operátora:** goes there), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (next: in the handover block of the reply, `<!-- handover … -->`), a step that waits for the operator\'s answer is a question';
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
-// D-0040 (operator 2026-11-13): items are numbered, the state line is bold.
+// D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
+// blocks: the block re-ran the agent and the operator got a message about a line ("Opravujem jednu vec: … riadok stavu …
+// nebol posledný", operator 2026-12-21; 31 old form blocks in 7 days). The next turn gets the line, like EMPTY_SECTION_NOTE.
 const OLD_FORM_PARTS = {
   state: 'the state line is bold: "**Stav:** hotovo|otázka|čakám (na <what>)", not "Stav: …"',
   items: 'the items under **Otázky na operátora:** and **Úlohy pre operátora:** are a numbered list ("1. <…>", "2. <…>" on their own lines), not "- [ ] <…>", "- <…>" or text after the heading',
+  last: 'the state line is the last line of the reply (only the hidden handover block follows it); text under it goes above it',
+  remark: 'the state line holds only the state ("**Stav:** hotovo", "**Stav:** otázka"; only čakám names what it waits for); a remark goes into the text above it',
 };
-export const OLD_FORM_REASON = (parts) => `the reply ends in the old form of the protocol: ${parts.map((p) => OLD_FORM_PARTS[p]).join('; ')}. Rewrite the end of the reply in this form, e.g. ${PROTOCOL_EXAMPLE} (P-061, D-0040)`;
+export const OLD_FORM_NOTE = (parts) => `the last reply ended in a wrong form of the protocol: ${parts.map((p) => OLD_FORM_PARTS[p]).join('; ')}. End your replies in this form, e.g. ${PROTOCOL_EXAMPLE} (P-061, D-0040)`;
 export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor:**: split it into **Otázky na operátora:** (decisions and confirmations only the operator has) and **Úlohy pre operátora:** (steps only the operator does: login, install, a click in a UI); omit the heading that has no item (P-061)';
 // An empty heading loses nothing (no item to save), so it never blocks: the block cost one more round and the operator got
 // the end of the reply twice (31 blocks in 7 days, operator 2026-12-21). The next turn gets the line.
@@ -158,7 +162,6 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (!reply.state) return NO_STATE_REASON;
   // A turn told to end with only the state line (wake without mail, paused topic) has no answer to hide.
   if (reply.onlyProtocol && !protocolOnly) return STATE_ONLY_REASON;
-  if (reply.oldForm.length) return OLD_FORM_REASON(reply.oldForm);
   if (reply.legacyOperator) return LEGACY_HEADING_REASON;
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
@@ -262,6 +265,7 @@ export async function run(input) {
   // Queued last, so the signal lines of the turn never push it out (hook_signal_lines). The reply is not checked against
   // the facts then: they lack what the block did not write, so a check would re-run the agent for the same write.
   if (typeof msg === 'string' && reply.emptySection && !input.stop_hook_active) lastSignals.push(EMPTY_SECTION_NOTE(reply.emptySection));
+  if (typeof msg === 'string' && reply.oldForm.length && !input.stop_hook_active) lastSignals.push(OLD_FORM_NOTE(reply.oldForm));
   if (writeErrors.length) lastSignals.push(HANDOVER_NOTE(writeErrors));
   if (carried.writes?.size) { held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);

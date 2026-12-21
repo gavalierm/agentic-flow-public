@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup, startComms, commsClient, holdAlso } from './helpers.mjs';
+import { handoverQuestions } from '../scripts/brain-checks.mjs';
 
 const skip = commsClient() ? false : 'agentic-comms not found next to the plugin (AGENTIC_COMMS_DIR)';
 
@@ -181,7 +182,15 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     assert.match(stopRaw(fx, 'Hotové.').reason, /no state line/);
     // Operator 2026-11-18: the reply needs no **Handover:** section; an old one still passes
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Stav:** hotovo').decision, undefined);
-    assert.match(stopRaw(fx, 'Hotové.\n\nHandover: alpha – nič\nStav: hotovo').reason, /old form of the protocol/);
+    // Operator 2026-12-21 (Dashboard): a form the hook reads anyway (old form, the state line above more text, a remark after
+    // the state, a sub-list under an item) never blocks: the block gave the operator a message about the line. The next
+    // turn gets a note.
+    const pending = () => readState(fx.brain, 'a1').pending_signals || [];
+    assert.equal(stopRaw(fx, 'Hotové.\n\nHandover: alpha – nič\nStav: hotovo').decision, undefined);
+    assert.match(pending().at(-1), /wrong form of the protocol: the state line is bold/);
+    assert.equal(stopRaw(fx, 'Hotové.\n\n**Stav:** hotovo\n\nPlán beží denne o 7:00.\n\n<!-- handover alpha\nnext:\n-->').decision, undefined);
+    assert.match(pending().at(-1), /the state line is the last line/);
+    assert.equal(stopRaw(fx, 'Hotové.\n\n```\n**Stav:** hotovo\n```\nKoniec.').reason?.match(/no state line/)?.[0], 'no state line', 'a state line in code is an example');
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** hotovo').decision, undefined);
     // a block item the handover does not hold is written into Otvorené otázky by the hook (operator 2026-12-06: no save
     // handover call before the reply), so it passes (the operator started the turn)
@@ -191,6 +200,12 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     assert.ok(!st.timer && !(st.timers || []).length, 'otázka arms no timer (spec 10.2: otázka has no alarm)');
     assert.equal(topicRecord(fx, 'alpha').turn.state, 'otázka');
     assert.equal(topicRecord(fx, 'alpha').turn.alarm_at, null);
+    const sub = 'Návrh.\n\n**Otázky na operátora:**\n1. Čo od výrobcu?\n   - poistka\n   - cena\n\n**Stav:** otázka (čakám na teba)';
+    assert.equal(stopRaw(fx, sub).decision, undefined);
+    assert.match(pending().at(-1), /holds only the state/);
+    assert.doesNotMatch(pending().at(-1), /numbered list/, 'a sub-list is no unnumbered item');
+    const saved = handoverQuestions(fs.readFileSync(path.join(fx.brain, 'topics', 'alpha', 'handover.md'), 'utf8'));
+    assert.ok(saved.includes('Čo od výrobcu? poistka; cena') && !saved.includes('poistka'), 'the sub-list stays in its item');
     // a thread without a held topic asks without a handover (operator 2026-11-30: a question answered by reading got a topic
     // only to carry the question back); its state follows the items of the reply
     const fy = setup({ thread: 'z9' });

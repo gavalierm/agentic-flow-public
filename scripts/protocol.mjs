@@ -44,10 +44,20 @@ function blockItems(body, re, flags = {}) {
     if (!NUMBERED.test(first) && !isNoItem(first)) unnumbered = true;
     items.push(first.replace(ITEM, '$1').trim());
   }
+  let base = null;
   for (const line of rest.slice(1)) {
     if (!line.trim()) { if (items.length) break; continue; }
     const it = ITEM.exec(line);
     if (!it) break;
+    const indent = /^[ \t]*/.exec(line)[0].length;
+    // A sub-list under an item (a deeper indent) is part of that item: it was an unnumbered item of its own, the reply was
+    // refused for the old form and its lines were saved as separate questions (12 of 31 old form blocks, 2026-12-14 to 20).
+    if (base !== null && indent > base && items.length) {
+      const sub = it[1].trim();
+      if (sub) items[items.length - 1] += `${/[:?]$/.test(items[items.length - 1]) ? ' ' : '; '}${sub}`;
+      continue;
+    }
+    if (base === null) base = indent;
     if (!NUMBERED.test(line)) unnumbered = true;
     if (it[1].trim()) items.push(it[1].trim());
   }
@@ -148,12 +158,24 @@ export function handoverBlocks(text) {
  * (plus the items of the old **Operátor:** heading, `legacyOperator: true`; null without any heading); `emptySection`,
  * the heading that has no item or null; `question`, the first question (else the first task) item, up to its question
  * mark when it has one, or null; for `čakám`
- * what it waits for (`waitFor`, null when the line does not say it). Only `čakám` may carry text after the word. `handover`:
+ * what it waits for (`waitFor`, null when the line does not say it). Only `čakám` may carry text after the word; other text
+ * after it is `oldForm` 'remark', and a bold state line above more text (outside code) is read with `oldForm` 'last': the
+ * state is known, so the form is a note to the next turn, not a block (operator 2026-12-21, Dashboard). `handover`:
  * an old Handover section before the state line, else null (tolerated, never required); `onlyProtocol`: nothing but the
  * state line (and such a section) in the reply; `handoverBlocks`: the hidden handover blocks (handoverBlocks), read out of
  * the text first.
  * `headTopic`: the topic of a first line `<projekt> / <téma>`, or null.
  */
+const BOLD_STATE = /^[>\s]*\*\*stav:\*\*/i;
+/** { state, rest } of a state line with a known state word, else null. */
+function stateOf(line) {
+  const m = /^stav\s*:\s*([^\s.(]+)\s*(.*?)\s*\.?$/i.exec(line.replace(/[*_`>]/g, '').trim());
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  const state = STATES.includes(word) ? word : ASCII[word.normalize('NFD').replace(/[̀-ͯ]/g, '')] || null;
+  return state ? { state, rest: m[2] } : null;
+}
+
 export function parseReply(text) {
   const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, handoverBlocks: [], headTopic: null };
   if (typeof text !== 'string' || !text.trim()) return out;
@@ -163,22 +185,24 @@ export function parseReply(text) {
   const lines = text.replace(/\s+$/, '').split('\n');
   // rules/08-reply.md: a reply may start with the line `<projekt> / <téma>`; it names the topic the reply speaks for.
   out.headTopic = /^\S+ \/ (\S+)$/.exec((lines.find((l) => l.trim()) || '').replace(/[*_`>]/g, '').trim())?.[1] || null;
-  const last = lines[lines.length - 1].replace(/[*_`>]/g, '').trim();
-  const m = /^stav\s*:\s*([^\s.(]+)\s*(.*?)\s*\.?$/i.exec(last);
-  if (m) {
-    const word = m[1].toLowerCase();
-    const plain = word.normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const state = STATES.includes(word) ? word : ASCII[plain] || null;
-    if (!/^[>\s]*\*\*stav:\*\*/i.test(lines[lines.length - 1])) out.oldForm.push('state');
-    if (state === 'čakám') {
-      out.state = state;
-      out.waitFor = waitTarget(m[2]);
-    } else if (!m[2]) out.state = state;
+  let at = lines.length - 1;
+  let m = stateOf(lines[at]);
+  if (!m) {
+    let fence = false;
+    const inCode = lines.map((l) => { const f = /^[ \t>]*```/.test(l); const was = fence; if (f) fence = !fence; return was || f; });
+    const i = lines.findLastIndex((l, j) => !inCode[j] && BOLD_STATE.test(l) && stateOf(l));
+    if (i >= 0) { at = i; m = stateOf(lines[i]); out.oldForm.push('last'); }
   }
-  const before = lines.slice(0, -1);
+  if (m) {
+    if (!BOLD_STATE.test(lines[at])) out.oldForm.push('state');
+    out.state = m.state;
+    if (m.state === 'čakám') out.waitFor = waitTarget(m.rest);
+    else if (m.rest) out.oldForm.push('remark');
+  }
+  const before = lines.slice(0, at);
   const { section, start } = m ? handoverSection(before) : { section: null, start: before.length };
   if (section) out.handover = section;
-  const body = before.slice(0, start).join('\n');
+  const body = [...before.slice(0, start), ...lines.slice(at + 1)].join('\n');
   const prose = body.replace(/```[\s\S]*?```/g, '');
   out.onlyProtocol = !!m && !body.trim();
   const numbering = {};

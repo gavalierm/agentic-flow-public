@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setup } from './helpers.mjs';
 import { readThreadState } from '../scripts/config.mjs';
 import { textImages } from '../scripts/shown-images.mjs';
+import { PLUGIN_ROOT } from '../scripts/util.mjs';
 
 test('an image the thread showed in T3 stays: rm -rf of its folder and an overwrite are refused, other folders pass', () => {
   const fx = setup();
@@ -25,6 +26,13 @@ test('an image the thread showed in T3 stays: rm -rf of its folder and an overwr
     assert.match(r.permissionDecisionReason, /showed in T3 \(shots\/v6\/m-4a\.jpg\).*new folder/);
     assert.equal(bash('cp /dev/null shots/v6/m-4a.jpg').permissionDecision, 'deny');
     assert.doesNotMatch(bash('rm -rf shots/v5').permissionDecisionReason || '', /showed in T3/);
+    // report-aac01f34: the lock of that refusal holds the shown images only, not the flow tool the call ran (save.mjs and
+    // timer.mjs, the ways of the refusal, were refused as a bypass) nor the run into a new folder.
+    const bin = path.join(PLUGIN_ROOT, 'bin');
+    assert.equal(bash(`cd shots && rm -rf v6 && node ${bin}/browser.mjs run x.mjs v6`).permissionDecision, 'deny');
+    assert.doesNotMatch(bash(`cd shots && sed -i s/a/b/ x.mjs && node ${bin}/browser.mjs run x.mjs v7`).permissionDecisionReason || '', /bypass/);
+    assert.doesNotMatch(bash(`node ${bin}/save.mjs handover alpha --next "x" 2>&1 | tail -3; ls ${bin}/`).permissionDecisionReason || '', /bypass/);
+    assert.equal(bash('cd shots && sed -i s/a/b/ x.mjs && rm v6/m-4a.jpg').permissionDecision, 'deny');
     // The final text embeds an image: Stop records it too.
     fx.hook('stop.mjs', { hook_event_name: 'Stop', last_assistant_message: `Snímka:\n\n![m](${path.join(v5, 'm-4a.jpg')})` }, t3);
     assert.ok(readThreadState(fx.brain, fx.thread).shown_images.includes(path.join(v5, 'm-4a.jpg')));

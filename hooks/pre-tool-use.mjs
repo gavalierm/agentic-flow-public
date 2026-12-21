@@ -2225,13 +2225,18 @@ export function run(input) {
     const reasonText = out.hookSpecificOutput.permissionDecisionReason;
     // The refusal is about the write target outside, not about what the call only reads there (agentic-flow-public#16:
     // `grep <brain skills> > D:/tmp_$s.txt` refused, then reading the same skills was locked as a bypass).
-    let paths = found.paths;
+    const cmd = String(toolInput.command || '');
+    const shell = tool === 'Bash' || tool === 'PowerShell';
+    const writes = [...new Set((shell ? [...shellWrites(cmd, cwd), ...bashEdits(cmd, cwd), ...bashTargets(cmd, cwd)] : found.paths).map((p) => path.resolve(cwd, p)))];
+    // report-aac01f34 (2026-12-21): a tool of the flow the call only runs is no target. The lock held bin/browser.mjs of
+    // a refused run, and save.mjs and timer.mjs, the ways the refusal names, were then refused as a bypass (their folder).
+    let paths = found.paths.filter((p) => !(isInside(PLUGIN_ROOT, path.resolve(cwd, p)) && !writes.includes(path.resolve(cwd, p))));
     if (/ is outside the (project|domain)/.test(reasonText)) {
-      const cmd = String(toolInput.command || '');
-      const writes = tool === 'Bash' || tool === 'PowerShell' ? [...shellWrites(cmd, cwd), ...bashEdits(cmd, cwd), ...bashTargets(cmd, cwd)] : found.paths;
-      paths = [...new Set(writes.map((p) => path.resolve(cwd, p)))].filter((p) => !p.startsWith('/dev/') && !insideProject(ctx, p));
+      paths = writes.filter((p) => !p.startsWith('/dev/') && !insideProject(ctx, p));
       if (!paths.length) paths = found.paths.filter((p) => !insideProject(ctx, p));
     }
+    // The refusal of a shown image is about the images only (report-aac01f34): the same run into a new folder is its way.
+    if (/ image\(s\) this thread showed in T3 /.test(reasonText)) paths = shownTargets(state[SHOWN_FIELD], [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))]);
     // A secret refusal names local/tajomstva/ as its way: locking it closed the place it sends the secret to (report-123b3205).
     if (/^a secret \(/.test(reasonText)) {
       const locals = secretDirs(ctx);
