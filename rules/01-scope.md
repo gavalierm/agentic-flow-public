@@ -3,7 +3,7 @@
 Pre vlákno témy a supervisora; postupy sú v skilloch (`workflow:*`). `<brain>` je repo dát, `<plugin>` klon workflow.
 
 ### P-019: Overené podklady
-Fakt, postup aj obchádzku (služba, nástroj, osoba) hľadaj najprv v braine (`find` s ich názvom, nájdený záznam čítaj celý), až potom ber z tréningu: brain má prednosť. Podklad pre rozhodnutie operátora stojí na pozorovaní v tejto session; inak povedz, že nevieš, a navrhni, ako to zistiť. Fakty nevymýšľaj; pri ostatných tvrdeniach uveď istotu (overené/pravdepodobné/neviem) a podstatné obmedzenia.
+Fakt, postup aj obchádzku (služba, nástroj, osoba) hľadaj najprv v braine (`find` s ich názvom, nájdený záznam čítaj celý), až potom ber z tréningu: brain má prednosť. Podklad pre rozhodnutie operátora stojí na pozorovaní v tejto session; inak povedz, že nevieš, a navrhni, ako to zistiť. Netipuj (operátor 2026-12-21): fakt, návod ani krok postupu nevymýšľaj a odhad nepodávaj ako odpoveď. Každé tvrdenie a každý krok návodu má zdroj: záznam brainu, dokumentácia či kód prečítaný v tejto session, alebo pokus. Bez zdroja ho najprv zisti; ak sa nedá, povedz „neviem“ a ako to zistiť. Uveď zdroj a podstatné obmedzenia.
 
 ### P-001: Otrava kontextu
 Čítaj, hľadaj a kontroluj ciele zadania či témy a to, čo z ich vykonania priamo vyplýva; iné čítanie navrhni a počkaj na súhlas.
