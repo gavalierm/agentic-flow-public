@@ -998,7 +998,9 @@ function saveRule(ctx) {
   const isNew = !fs.existsSync(file);
   // Code first (operator 2026-11-03): a new rule exists only next to the code that blocks its violation; what code cannot
   // check goes into an existing rule, not a new one.
-  if (isNew && args.unenforced !== undefined) fail('a new rule needs --enforced-by <file>[:<symbol>]: rules are unreliable, so a new one exists only next to the code that blocks its violation; what code cannot check belongs in an existing rule (extend it: save.mjs rule <existing> --content ...), not a new one');
+  // A behaviour no code of the domain checks is a workaround plus a report (operator 2026-12-21): a thread saved the
+  // operator's repeated "write products as links" as a memory record, no report came, and the agent kept writing bare URLs.
+  if (isNew && args.unenforced !== undefined) fail('a new rule needs --enforced-by <file>[:<symbol>]: rules are unreliable, so a new one exists only next to the code that blocks its violation; what code cannot check belongs in an existing rule (extend it: save.mjs rule <existing> --content ...), not a new one. An instruction of the operator on how the agent works (how it replies, writes or acts) that no code of this domain checks is a workaround plus a report: keep it where the work reads it (an existing rule, the skill of the work, else a memory record) and report the need of code to the maintainer of the workflow: error.mjs report --title "..." --text "chyba: ...; príčina: ...; potreba kódu: ...; uložené: <where>" (workflow:error steps 2 and 5, P-003)');
   const enforcement = enforcementOf(ctx, existing.data, args, target ? [target.dir] : []);
   ruleGate(ctx, name, String(args.content), existing.body || '', isNew, enforcement.enforced_by?.join(', '), target);
   const data = { key: `rule-${name}`, title: args.title || existing.data.title || name, aliases: asList(args.aliases), ...enforcement, created: existing.data.created || today(), updated: today() };
