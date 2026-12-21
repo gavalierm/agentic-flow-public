@@ -18,7 +18,8 @@ import { writeOverview } from '../scripts/catalog/overview.mjs';
 import { readManifest, readJsonSafe, paths, readIndex } from '../scripts/catalog/index.mjs';
 import { hasTool, detectTools } from '../scripts/catalog/tools.mjs';
 import { kindSummary } from '../scripts/catalog/hooks.mjs';
-import { LAYOUT, dataPath, dataRel } from '../scripts/layout.mjs';
+import { LAYOUT, dataPath, dataRel, domainRootBrainDir } from '../scripts/layout.mjs';
+import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import { workDir } from '../scripts/topic-files.mjs';
 import { toPosix } from '../scripts/util.mjs';
 
@@ -185,6 +186,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     if (!COMMANDS[cmd]) fail(USAGE);
     const ctx = loadContext({ project: args.project, requireBrain: false });
     sessionCtx = ctx;
+    // The catalog belongs to a repo: a domain root has none (operator 2026-12-21, domain mode); the old line told the
+    // agent to add a source to a repo it did not name.
+    const rootBrain = domainRootBrainDir(ctx.projectDir);
+    if (rootBrain) fail(`katalóg patrí repu, koreň domény ho nemá: catalog.mjs ${cmd} … --project <priečinok repa> (repá domény: ${domainRepos(ctx.domain, rootBrain).map((r) => r.name).join(', ') || 'žiadne'})`);
     const cfg = catalogConfig(ctx.projectDir);
     // find searches the files of the repo (INDEX.md) also where the catalog has no source.
     if (!cfg.enabled && (cmd === 'find' || cmd === 'show')) { COMMANDS[cmd]({ ...cfg, repo: catalogRepo(ctx.projectDir), sources: [] }); process.exit(process.exitCode || 0); }
