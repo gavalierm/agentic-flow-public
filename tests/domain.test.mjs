@@ -86,3 +86,32 @@ test('a worktree of a domain repo outside the domain folder: the domain of its m
 
 // carol 2026-11-09
 // hooks review C3: one tokenizer for all write checks.
+// Operator 2026-12-21 ("domain mode"): one T3 project per domain, at its root. A session there had no brain
+// ("brain: none") and read the folder as data 1; project.mjs made a T3 project for each repo. The root now works with
+// the domain brain and keeps no data of its own (a write there would land outside git).
+test('domain root: the session works with the domain brain, the root keeps no data, repos of the domain share its T3 project', async () => {
+  const { t3ProjectDir } = await import('../scripts/project.mjs');
+  const { dataPath, hasData, layoutRole, ROLE_DOMAIN } = await import('../scripts/layout.mjs');
+  const { loadContext } = await import('../scripts/config.mjs');
+  const fx = setup();
+  try {
+    fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    const ctx = loadContext({ project: fx.root });
+    assert.equal(fs.realpathSync(ctx.brainDir), fs.realpathSync(fx.brain));
+    assert.equal(layoutRole(fx.root), ROLE_DOMAIN);
+    assert.equal(hasData(fx.root, 'materialy'), false);
+    assert.throws(() => dataPath(fx.root, 'topics'), /does not exist/);
+    const r = fx.hook('session-start.mjs', {}, { cwd: fx.root });
+    assert.match(r.context, /Dáta domény .*projekt = koreň domény .*repá domény: project/);
+    assert.doesNotMatch(r.context, /brain: none|work refused/);
+    assert.equal(fs.existsSync(path.join(fx.root, '.gitignore')), false, 'no stray .gitignore in the root');
+    assert.equal(t3ProjectDir(fx.project), path.resolve(fx.root));
+    assert.equal(t3ProjectDir(fx.brain), path.resolve(fx.brain), 'the brain is no repo of the T3 project of its root');
+    // create and connect left the adapter's files untracked (domains created 2026-11-23 and 2026-12-19).
+    const { commitSettings } = await import('../scripts/project.mjs');
+    fs.writeFileSync(path.join(fx.project, '.workflow.json'), '{"brain":"../brain","domain":".."}\n');
+    assert.match(commitSettings(fx.project), /\.workflow\.json.* committed/);
+    assert.match(fx.git(fx.project, 'ls-files', '.workflow.json'), /\.workflow\.json/);
+    assert.equal(commitSettings(fx.project), null, 'nothing changed: no commit');
+  } finally { fx.cleanup(); }
+});

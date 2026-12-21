@@ -2,7 +2,8 @@
 // repositories, adopt an older setup, or create a new one. Repositories live under the operator's account; probe and
 // connect with `owner` find and clone those of another account or organization where the operator is a collaborator.
 // Layout (operator 2026-11-04): ~/agentic/<Project>/ (upper case first letter, domainDirName, operator 2026-11-07)
-// holds the code repositories of the project and one shared brain ~/agentic/<Project>/<project>-brain; each code repository is a T3 project. Older projects sit flat in
+// holds the code repositories of the project and one shared brain ~/agentic/<Project>/<project>-brain; the folder is one T3
+// project (t3ProjectDir, operator 2026-12-21), T3 finds the repositories inside. Older projects sit flat in
 // ~/agentic (<name> next to <name>-brain); restore still handles them.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN_ROOT, git, gitRemote, exists, readJson, toPosix, escapeRe, realPathLoose } from './util.mjs';
 import { WORKFLOW_CONFIG, BRAIN_COMMIT_TAG, brainScriptEnv, domainDir, domainDirName, checkDomainName, DOMAIN_MARKER, machineRoot, classifyNames, brainExists } from './config.mjs';
-import { LAYOUT, ALL_MAPS, dataPath, dataLayoutVersion, dataName, layoutFor, splitRoles, VERSION_FILES, ROLE_REPO } from './layout.mjs';
+import { LAYOUT, ALL_MAPS, dataPath, dataLayoutVersion, dataName, layoutFor, splitRoles, VERSION_FILES, ROLE_REPO, domainRootBrainDir } from './layout.mjs';
 // The projects root saved for this machine lives in config.mjs: the write hook reads it without this module's GitHub code.
 export { ROOT_FILE, rootFile, machineRoot, setMachineRoot } from './config.mjs';
 import { brainInit } from '../bin/brain-init.mjs';
@@ -137,7 +138,7 @@ export async function probe(stem, { root = DEFAULT_ROOT, roots = null, apiUrl, t
   return { stem, root: dirs[0], roots: dirs, branch, local, owner: remote.owner, github: remote.repos, githubError };
 }
 
-function adapter(projectDir, brainRel) {
+function runAdapter(projectDir, brainRel) {
   const args = [path.join(PLUGIN_ROOT, 'bin', 'adapter.mjs'), 'claude-code', '--project', projectDir];
   if (brainRel) args.push('--brain', brainRel);
   const r = spawnSync(process.execPath, args, { cwd: projectDir, encoding: 'utf8' });
@@ -146,11 +147,48 @@ function adapter(projectDir, brainRel) {
 }
 
 /**
+ * The T3 project of a repository: the root of its domain when the repo lies in one (operator 2026-12-21: one T3 project
+ * per domain, the operator writes to the domain and the agent picks the repo; T3 finds the repos inside on its own),
+ * else the repository itself (a project outside a domain, a persona whose brain is its project).
+ */
+export function t3ProjectDir(dir) {
+  const parent = path.dirname(path.resolve(dir));
+  const brain = domainRootBrainDir(parent);
+  // A persona's domain keeps its projects (the persona brain is the project of its root, config.mjs domainRootProject).
+  const persona = brain && readJson(path.join(brain, WORKFLOW_CONFIG), {})?.brain === '.';
+  return brain && !persona && path.resolve(brain) !== path.resolve(dir) ? parent : path.resolve(dir);
+}
+
+/** Settings of a repository and, in a domain, of the domain root: the session of the domain's T3 project loads the plugin there. */
+function adapter(projectDir, brainRel) {
+  const out = runAdapter(projectDir, brainRel);
+  const root = t3ProjectDir(projectDir);
+  if (root !== path.resolve(projectDir)) runAdapter(root, null);
+  return out;
+}
+
+/**
  * The data version of a new code repo of a domain whose brain is in data 2.1 (doma-pc 2026-11-16): a repo without a policy
  * file reads as data 1, and the session start refused it beside the brain ("one clone is not current; pull"), so every
  * repo connect or create brought in was blocked. The repo gets .brain/policy.json with the brain's data_layout, committed
  * and pushed. A repo with a policy keeps it; one with agentic/ of data 1 is moved by migrate.mjs, not stamped.
  */
+/**
+ * The files the adapter writes into a repo (.workflow.json, .claude/settings.json, .gitignore), committed and pushed: create
+ * and connect left them untracked, so a clone on another machine had no brain and no plugin (domains created 2026-11-23
+ * and 2026-12-19; migrate refused the dirty tree). A fork commits no workflow file (scripts/fork.mjs).
+ */
+export function commitSettings(projectDir) {
+  if (forkOf(projectDir)) return null;
+  const files = [WORKFLOW_CONFIG, '.claude/settings.json', '.gitignore'].filter((f) => exists(path.join(projectDir, ...f.split('/'))));
+  if (!files.length || !git(['status', '--porcelain', '--', ...files], { cwd: projectDir }).stdout) return null;
+  const add = git(['add', '--', ...files], { cwd: projectDir });
+  const commit = add.ok ? git(['commit', '--quiet', '--no-verify', '-m', 'workflow settings (project.mjs)', '--', ...files], { cwd: projectDir }) : add;
+  if (!commit.ok) return `settings: ${files.join(', ')} not committed (${(commit.stderr || '').split('\n')[0]}); commit and push them`;
+  const push = gitRemote(['push', '--quiet'], { cwd: projectDir });
+  return `settings: ${files.join(', ')} committed${push.ok ? ' and pushed' : `, push failed: ${(push.stderr || '').split('\n')[0]}`}`;
+}
+
 export function stampRepoLayout(projectDir, brainDir) {
   let bv;
   try { bv = dataLayoutVersion(brainDir); if (!splitRoles(bv)) return null; } catch { return null; }
@@ -466,6 +504,8 @@ export async function connect({ project, repo = null, brain = null, renameBrain 
   if (marker) lines.push(marker);
   adapter(projectDir, `../${brainName}`);
   lines.push('settings generated');
+  const settingsCommit = commitSettings(projectDir);
+  if (settingsCommit) lines.push(settingsCommit);
   const stamp = stampRepoLayout(projectDir, brainDir);
   if (stamp) lines.push(stamp);
   // A public code repo keeps no workflow knowledge (repoPublic): records, decisions and runbooks would be pushed publicly
@@ -474,6 +514,8 @@ export async function connect({ project, repo = null, brain = null, renameBrain 
   if (info.status === 200 && info.json?.private === false) {
     const cfgFile = path.join(projectDir, WORKFLOW_CONFIG);
     fs.writeFileSync(cfgFile, `${JSON.stringify({ ...(readJson(cfgFile, {}) || {}), visibility: 'public' }, null, 2)}\n`);
+    const visibilityCommit = commitSettings(projectDir);
+    if (visibilityCommit) lines.push(visibilityCommit);
     lines.push(`visibility: ${owner}/${repoName} is PUBLIC: its knowledge stays in brain (save --repo refuses it), secrets in local/; check its history for secrets and that its deploy leaves out the workflow files (skill project, public repo)`);
   }
   return { owner, projectDir, brainDir, lines, previous };
@@ -515,6 +557,8 @@ async function joinDomain({ base, brainName, owner, me, repoName, foreign, setAs
   lines.push(...(await cloneCodeRepo({ apiUrl, token, owner, repoName, agentTokenFile, foreign, remoteFor, projectDir })));
   adapter(projectDir, `../${brainName}`);
   lines.push('settings generated');
+  const settingsCommit = commitSettings(projectDir);
+  if (settingsCommit) lines.push(settingsCommit);
   const stamp = stampRepoLayout(projectDir, brainDir);
   if (stamp) lines.push(stamp);
   lines.push(`brain ${brainName}: add ${repoName} to topics.shared_checkouts of its policy if threads of the domain work in it (a topic names its repos itself)`);
@@ -522,6 +566,8 @@ async function joinDomain({ base, brainName, owner, me, repoName, foreign, setAs
   if (info.status === 200 && info.json?.private === false) {
     const cfgFile = path.join(projectDir, WORKFLOW_CONFIG);
     fs.writeFileSync(cfgFile, `${JSON.stringify({ ...(readJson(cfgFile, {}) || {}), visibility: 'public' }, null, 2)}\n`);
+    const visibilityCommit = commitSettings(projectDir);
+    if (visibilityCommit) lines.push(visibilityCommit);
     lines.push(`visibility: ${owner}/${repoName} is PUBLIC: its knowledge stays in brain (save --repo refuses it), secrets in local/`);
   }
   return { owner: owner || me, projectDir, brainDir, lines, joined: true, previous: aside.from || [] };
@@ -567,6 +613,8 @@ export async function create({ name, repo = null, purpose, domain = null, root =
   lines.push(ensureDomainMarker(base, `${name}-brain`));
   adapter(projectDir, `../${name}-brain`);
   lines.push('settings generated');
+  const settingsCommit = commitSettings(projectDir);
+  if (settingsCommit) lines.push(settingsCommit);
   const stamp = stampRepoLayout(projectDir, brainDir);
   if (stamp) lines.push(stamp);
   return { owner, projectDir, brainDir, lines };

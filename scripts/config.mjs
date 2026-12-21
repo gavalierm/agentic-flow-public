@@ -239,13 +239,23 @@ export function resolveBrain(projectDir) {
       source = WORKFLOW_CONFIG;
     }
   }
-  if (!cfg || typeof cfg.brain !== 'string') return null;
+  if (!cfg || typeof cfg.brain !== 'string') return domainRootBrain(projectDir);
   if (path.isAbsolute(cfg.brain) || /^[A-Za-z]:[\\/]/.test(cfg.brain)) {
     return { error: `absolute brain path is not allowed in ${source} (P-024)`, brainRel: cfg.brain, source };
   }
   if (cfg.brain.replace(/\/+$/, '') === PERSONA_BRAIN) return { brainRel: PERSONA_BRAIN, brain: mainCheckout(projectDir), source, persona: true };
   // Relative to the main checkout: in a topic worktree (`<domain>/.worktrees/<repo>/<id>`) `../<brain>` means the same brain.
   return { brainRel: cfg.brain, brain: path.resolve(mainCheckout(projectDir), cfg.brain), source };
+}
+
+/**
+ * The brain of a domain root (the T3 project of a whole domain, operator 2026-12-21: the operator writes to the domain,
+ * the agent picks the repo): the domain brain its DOMAIN_MARKER names. Without it a session there had no brain, no
+ * topics and read the folder as data 1. `domainRoot` marks it: the project is the domain folder, not a repository.
+ */
+function domainRootBrain(dir) {
+  const brain = domainRootBrainDir(dir);
+  return brain ? { brainRel: toPosix(path.relative(dir, brain)), brain, source: DOMAIN_MARKER, domainRoot: true } : null;
 }
 
 /** Ensure <project>/.workflow.json exists with a relative brain path (P-024). Returns { brainInfo, written }. */
@@ -547,7 +557,8 @@ export function allowOutside(policy, home = os.homedir()) {
   return { paths, sudo: allow.includes('sudo') };
 }
 
-export const DOMAIN_MARKER = '.agentic-domain';
+export { DOMAIN_MARKER } from './layout.mjs';
+import { DOMAIN_MARKER, domainRootBrainDir } from './layout.mjs';
 /**
  * Folder name of a domain, the folder wrapping a persona's or a project's repositories: always with an upper case
  * first letter ("bob" -> "Bob", operator 2026-11-07). Repository names inside stay lower case (agent-bob, bob-brain).

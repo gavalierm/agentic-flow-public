@@ -156,6 +156,13 @@ export const NEW_BRAIN_LAYOUT = 3;
 /** Roles of a repository in a layout with two maps. */
 export const ROLE_BRAIN = 'brain';
 export const ROLE_REPO = 'repo';
+/**
+ * A domain root (domainRootBrainDir): no repository, so it keeps no data; only local/ (machine files, secrets) exists
+ * there. Every other name is null: a write of sources, outputs or a topic there would land outside git, so dataPath
+ * refuses it and hasData says the brain or the topic's repo holds it.
+ */
+export const ROLE_DOMAIN = 'domain';
+const DOMAIN_ROOT_MAP = Object.freeze(Object.fromEntries(Object.keys(LAYOUT_1).map((k) => [k, ['local', 'catalog'].includes(k) ? LAYOUT_3[k] : null])));
 /** Key of the layout version in a repository's policy file. */
 export const LAYOUT_KEY = 'data_layout';
 
@@ -190,7 +197,7 @@ export const layoutVersions = () => [...KNOWN_VERSIONS];
  */
 export function layoutFor(version = DEFAULT_LAYOUT_VERSION, role = ROLE_BRAIN) {
   const v = parseDataVersion(version) ?? Number(version);
-  const map = KNOWN_VERSIONS.includes(v) ? (role === ROLE_REPO && REPO_LAYOUTS[v]) || LAYOUTS[v] : null;
+  const map = KNOWN_VERSIONS.includes(v) ? (role === ROLE_DOMAIN ? DOMAIN_ROOT_MAP : (role === ROLE_REPO && REPO_LAYOUTS[v]) || LAYOUTS[v]) : null;
   if (!map) throw new Error(`data ${dataName(version)} is not known to this workflow (known: ${KNOWN_VERSIONS.map(dataName).join(', ')}); update the workflow`);
   return map;
 }
@@ -199,8 +206,30 @@ export function layoutFor(version = DEFAULT_LAYOUT_VERSION, role = ROLE_BRAIN) {
 export const splitRoles = (version) => layoutFor(version, ROLE_BRAIN) !== layoutFor(version, ROLE_REPO);
 
 /** Where the version of a repository is written: { version, file } (file null when no policy file names one). */
+/** Marker of a domain folder (D-0025): `{"brain": "<brain folder>"}`. config.mjs re-exports it. */
+export const DOMAIN_MARKER = '.agentic-domain';
+
+/**
+ * The brain a domain root names, when the folder is a domain root and no repository (no .git): the T3 project of a whole
+ * domain (operator 2026-12-21). It holds no data of its own; it reads as a project repo of the brain's data.
+ */
+export function domainRootBrainDir(root) {
+  if (!root || fs.existsSync(path.join(root, '.git'))) return null;
+  let cfg;
+  try { cfg = JSON.parse(fs.readFileSync(path.join(root, DOMAIN_MARKER), 'utf8')); } catch { return null; }
+  if (!cfg || typeof cfg.brain !== 'string' || path.isAbsolute(cfg.brain) || /^[A-Za-z]:[\\/]/.test(cfg.brain)) return null;
+  const brain = path.resolve(root, cfg.brain);
+  return path.resolve(brain) !== path.resolve(root) && fs.existsSync(path.join(brain, '.git')) ? brain : null;
+}
+
 function versionSource(root) {
   if (!root) return { version: DEFAULT_LAYOUT_VERSION, file: null };
+  // A domain root carries the data version of its brain, in the role of a project repo (no brain files of its own).
+  const domainBrain = domainRootBrainDir(root);
+  if (domainBrain) {
+    const b = versionSource(domainBrain);
+    return { version: b.version, file: null, domainRoot: true };
+  }
   for (const rel of VERSION_FILES) {
     let json;
     try { json = JSON.parse(fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8')); } catch { continue; }
@@ -214,7 +243,8 @@ export const dataLayoutVersion = (root) => versionSource(root).version;
 
 /** Role of a repository: a project repo keeps its policy in .brain/ (layouts 2 and 3), a brain of layout 3 in its root. */
 export function layoutRole(root) {
-  const { version, file } = versionSource(root);
+  const { version, file, domainRoot } = versionSource(root);
+  if (domainRoot) return ROLE_DOMAIN;
   return file && path.posix.dirname(file) === path.posix.dirname(layoutFor(version, ROLE_REPO).policy) && splitRoles(version) ? ROLE_REPO : ROLE_BRAIN;
 }
 
@@ -300,7 +330,8 @@ const inside = (parent, child) => {
  * material (zdroje/) and outputs (vystupy/) stay in the project repo by its own layout (dataPath/dataRel).
  */
 export function topicHome(brainDir, projectDir) {
-  if (brainDir && !hasScratch(brainDir)) return brainDir;
+  // A domain root keeps no data: the brain is the home even in data 1 (its scratch/).
+  if (brainDir && (!hasScratch(brainDir) || domainRootBrainDir(projectDir))) return brainDir;
   return projectDir || brainDir || null;
 }
 

@@ -25,7 +25,7 @@
 //   project.mjs tidy --project <dir> --plan <file.json>              apply the agreed removals and moves in the brain
 //   project.mjs wizard start <name> | end                           open (2 h) or close the window of the wizard (T3 setup left is named at the end)
 //   project.mjs t3 <dir> [--name <project>] [--no-welcome] [--adopt] | t3 <dir> --registered   trust, T3 project and welcome thread of a
-//     repository folder (restore, connect and create do it themselves; --no-t3 skips it); --registered: the steps left
+//     repository folder, in a domain of the domain root (one T3 project per domain; restore, connect and create do it themselves; --no-t3 skips it); --registered: the steps left
 //     for the T3 tools (no `t3` CLI) were done; --adopt (connect --adopt too): the welcome thread starts at `wizard end`;
 //     --welcome: start the welcome thread of an adopted project now (an adoption outside a workflow thread)
 // Plan for tidy: { "remove": ["RULES.md", ...], "move": [{ "from": "artifacts/x", "to": "docs/x" }],
@@ -35,13 +35,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, optionValues, fail, toPosix, readJson, PLUGIN_ROOT } from '../scripts/util.mjs';
-import { loadContext, loadPolicy, inSubagent, isWakeTurn, readThreadState, updateThreadState, WORKFLOW_CONFIG } from '../scripts/config.mjs';
+import { loadContext, loadPolicy, inSubagent, isWakeTurn, readThreadState, updateThreadState, WORKFLOW_CONFIG, DOMAIN_MARKER } from '../scripts/config.mjs';
+import { domainRootBrainDir } from '../scripts/layout.mjs';
 import { setupT3, startWelcome, pendingT3Line } from '../scripts/t3-setup.mjs';
 import { brainWrite, formatWriteResult } from '../scripts/brain.mjs';
 import { commsSettings, servicesClient } from '../scripts/comms.mjs';
 import { setWizard } from '../scripts/wizard.mjs';
 import { turnLifts } from '../scripts/bypass.mjs';
-import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain } from '../scripts/project.mjs';
+import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain, t3ProjectDir } from '../scripts/project.mjs';
 
 const args = parseArgs(process.argv.slice(2), { repeat: { root: true } });
 const [cmd, target] = args._;
@@ -106,11 +107,17 @@ function brainOf(dir) {
 function t3Step(dirs, name, previous = {}) {
   if (args['no-t3']) return ['t3: skipped (--no-t3): trust, T3 project and welcome thread were not set up'];
   const lines = []; const update = {}; const deferred = {};
+  // One T3 project per domain (t3ProjectDir, operator 2026-12-21): the repos of one domain share the project of its root.
+  const targets = new Map();
   for (const dir of dirs) {
+    const t = t3ProjectDir(dir);
+    targets.set(t, [...(targets.get(t) || []), ...(previous[dir] || [])]);
+  }
+  for (const [dir, prev] of targets) {
     // wakeJob: the issue check job in this machine's wake.json (D-0024), idempotent for every project of the machine.
     let wakeJob = null;
     try { wakeJob = loadContext({ project: dir, requireBrain: false }); } catch { /* no context: no job line */ }
-    const r = setupT3(dir, { name, policy: wakeJob?.policy || policyOf(dir), welcome: !args['no-welcome'], deferWelcome: !!args.adopt, wakeJob, previous: previous[dir] || [] });
+    const r = setupT3(dir, { name, policy: wakeJob?.policy || policyOf(dir), welcome: !args['no-welcome'], deferWelcome: !!args.adopt, wakeJob, previous: prev });
     lines.push(...r.lines.map((l) => `${path.basename(dir)}: ${l}`));
     update[dir] = r.pending;
     if (r.deferred) deferred[dir] = name;
@@ -204,8 +211,10 @@ try {
   } else if (cmd === 't3') {
     if (!target) fail('usage: project.mjs t3 <dir> [--name <project>] [--no-welcome] [--adopt] | t3 <dir> --registered | t3 <dir> --welcome');
     guardWrite();
-    const dir = path.resolve(target);
-    if (!fs.existsSync(path.join(dir, WORKFLOW_CONFIG))) fail(`${dir} is not a workflow project (no ${WORKFLOW_CONFIG})`);
+    const given = path.resolve(target);
+    // A repo of a domain names the T3 project of its domain root (t3ProjectDir): pending steps are kept under that one.
+    const dir = t3ProjectDir(given);
+    if (!fs.existsSync(path.join(given, WORKFLOW_CONFIG)) && !domainRootBrainDir(given)) fail(`${dir} is not a workflow project (no ${WORKFLOW_CONFIG}) nor a domain root (${DOMAIN_MARKER} with a brain)`);
     if (args.registered) { recordPending({ [dir]: null }); out(`t3: ${dir} recorded as set up in T3`); }
     else if (args.welcome) {
       // The welcome thread of an adopted project, started by hand after the adoption (no thread state recorded it).
@@ -213,7 +222,7 @@ try {
       if (r.pending.length) recordPending({ [dir]: r.pending });
       out(list(r.lines));
     }
-    else out(list(t3Step([dir], typeof args.name === 'string' ? args.name : path.basename(path.dirname(dir)))));
+    else out(list(t3Step([dir], typeof args.name === 'string' ? args.name : path.basename(domainRootBrainDir(dir) ? dir : path.dirname(dir)))));
   } else if (cmd === 'mail-machine') {
     guardWrite();
     // The health check uses the mail client this machine has: --client, the installed release, else the one the session's

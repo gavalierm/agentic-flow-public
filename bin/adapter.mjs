@@ -14,7 +14,7 @@ import { forkOf } from '../scripts/fork.mjs';
 import { adapterSkillSources } from '../scripts/repo-knowledge.mjs';
 import { generateCodex } from '../adapters/codex/generate.mjs';
 import { ensureIssueWatchJob, ensureTimerCheckJob, ensureOverviewJob } from '../scripts/wake-job.mjs';
-import { dataRel, workIgnoreLine } from '../scripts/layout.mjs';
+import { dataRel, workIgnoreLine, domainRootBrainDir } from '../scripts/layout.mjs';
 import { ensureSecretsDir } from '../scripts/secrets.mjs';
 import { workDir } from '../scripts/topic-files.mjs';
 import { threadId } from '../scripts/config.mjs';
@@ -100,7 +100,8 @@ export function generateClaudeCode({ projectDir, brainRel: brainRelArg = null, c
   ensureSecretsDir(projectDir);
   // Work files (P-052): layout 1 scratch/, layout 2 temy/<topic>/tmp/ of the held topic (main without one), both ignored.
   fs.mkdirSync(workDir({ projectDir, brainDir: hasBrain ? brainDir : null, thread: threadId() }), { recursive: true });
-  if (ensureGitignore(projectDir, ['.claude/skills/', `${dataRel(projectDir, 'local')}/`, workIgnoreLine(projectDir)])) written.push('.gitignore');
+  // A domain root is no repository: no .gitignore there (ensureGitignore), and it has no work files of its own.
+  if (!domainRootBrainDir(projectDir) && ensureGitignore(projectDir, ['.claude/skills/', `${dataRel(projectDir, 'local')}/`, workIgnoreLine(projectDir)])) written.push('.gitignore');
   if (hasBrain && brainInfo.persona) notes.push(commitPersonaFiles({ brainDir, policy, files: [WORKFLOW_CONFIG, '.claude/settings.json', '.gitignore'] }));
 
   if (hasBrain) {
@@ -145,7 +146,7 @@ if (process.argv[1]?.endsWith('adapter.mjs')) {
       try { process.stdout.write(`note: ${ensureTimerCheckJob(loadContext({ project: projectDir, requireBrain: false })).line}\n`); } catch (err) { process.stdout.write(`note: wake job timer-check not written (${err.message})\n`); }
       // The supervisor's overview without an agent (spec 3.9, plan B6): job overview, one for the machine.
       try { process.stdout.write(`note: ${ensureOverviewJob(loadContext({ project: projectDir, requireBrain: false })).line}\n`); } catch (err) { process.stdout.write(`note: wake job overview not written (${err.message})\n`); }
-      process.stdout.write(res.brainRel === '.' || forkOf(projectDir) ? 'restart the session so the plugin loads\n' : `commit .claude/settings.json${res.brainRel ? ' and .workflow.json' : ''}; restart the session so the plugin loads\n`);
+      process.stdout.write(res.brainRel === '.' || forkOf(projectDir) || domainRootBrainDir(projectDir) ? 'restart the session so the plugin loads\n' : `commit .claude/settings.json${res.brainRel ? ' and .workflow.json' : ''}; restart the session so the plugin loads\n`);
     } else if (harness === 'codex') {
       const projectDir = resolveTargetProject(args.project);
       const res = generateCodex({ projectDir, brainRel: typeof args.brain === 'string' ? args.brain : null });

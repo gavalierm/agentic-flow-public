@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { PLUGIN_ROOT, copyDir, readJson, writeJson, readText, writeText, escapeRe } from './util.mjs';
 import { withLock } from './lock.mjs';
-import { dataPath, dataRel } from './layout.mjs';
+import { dataPath, dataRel, domainRootBrainDir } from './layout.mjs';
 import { resolveBrain } from './config.mjs';
 import { PERSONA_REPO_RE, PERSONA_PREFIX } from './persona-name.mjs';
 import { forkOf, excludeLocal } from './fork.mjs';
@@ -77,6 +77,8 @@ export function repoSkillDirs(sources = []) {
 }
 
 export function ensureGitignore(projectDir, entries) {
+  // A domain root is no repository: nothing there is committed, a .gitignore would only be a stray file.
+  if (domainRootBrainDir(projectDir)) return false;
   // A fork: .gitignore is the upstream's file, the lines go to info/exclude (scripts/fork.mjs).
   if (forkOf(projectDir)) { excludeLocal(projectDir, entries); return false; }
   const file = path.join(projectDir, '.gitignore');

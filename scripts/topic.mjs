@@ -15,7 +15,7 @@ import { turnFields } from './topic-state.mjs';
 import { pendingBuffers, flushBuffer } from './logs.mjs';
 import { readTopics } from './records.mjs';
 import { isValidId } from './keys.mjs';
-import { dataPath, dataRel, layoutOf, topicWorkDir } from './layout.mjs';
+import { dataPath, dataRel, layoutOf, topicWorkDir, domainRootBrainDir } from './layout.mjs';
 import { ASSIGNED_OPERATOR, ASSIGNED_TECHNICAL, hasTriage } from './triage.mjs';
 import { topicOp, holderOp, fieldsOp, MODES, openTopicExists, closedTopicExists, closedTopicDir, readTopicRecord, holderFromText, workDir, workTopic } from './topic-files.mjs';
 import { registerTopic, releaseTopicInMail, mailCount, mailLines, isMainTopic, MAIN_TOPIC, runClient, commsConfigured, commsProjectName, commsSettings, readObligations, topicProject, supervisorOf } from './comms.mjs';
@@ -301,7 +301,9 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   if (kind === 'code' && !explicitProject && isPersonaProject(ctx)) throw new Error(`code topic ${id} would be created in persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir> (or --project ${ctx.projectDir} if the persona repo itself is the code)`);
   // A code topic changes one repo: from a folder that is none (the root of a domain) the worktree failed after the topic
   // was written and held (2026-12-19). Refused before any write, with the repos to pass.
-  if (kind === 'code' && !git(['rev-parse', '--git-dir'], { cwd: ctx.projectDir }).ok) {
+  // The root of a domain counts as none even inside another repo (the pilot domain lies in the maintainer repo: a code
+  // topic from its root made a worktree of that repo, 2026-12-21).
+  if (kind === 'code' && (domainRootBrainDir(ctx.projectDir) || !git(['rev-parse', '--git-dir'], { cwd: ctx.projectDir }).ok)) {
     const brain = ctx.brainDir ? realPathLoose(ctx.brainDir) : null;
     const repos = fs.readdirSync(ctx.projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && fs.existsSync(path.join(ctx.projectDir, e.name, '.git')) && realPathLoose(path.join(ctx.projectDir, e.name)) !== brain).map((e) => e.name);
     throw new Error(`code topic ${id}: ${toPosix(ctx.projectDir)} is not a git repository; a code topic changes one repo: pass --project <repo dir>${repos.length ? ` (repos here: ${repos.join(', ')})` : ''}; nothing written`);

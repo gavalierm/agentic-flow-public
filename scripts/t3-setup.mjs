@@ -7,6 +7,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { spawnTarget } from './topic.mjs';
 import { toPosix } from './util.mjs';
+import { domainRootBrainDir } from './layout.mjs';
+import { domainRepos } from './repo-knowledge.mjs';
 import { pluginInstallDir, PLUGIN_NAME } from './config.mjs';
 import { t3Home } from './t3-clear.mjs';
 import { claudeHomes } from './t3-projects.mjs';
@@ -81,9 +83,10 @@ export function linkPluginToProviders({ env = process.env, settingsFile = path.j
 // the same work and both threads deleted CLAUDE.md and edited the same skills (alice 2026-11-11).
 export const ADOPTED_NOTE = 'Projekt je prevzatý zo staršieho nastavenia: upratanie starých súborov (CLAUDE.md, starý brain, staré skilly) robí téma prevzatia; nenavrhuj ho ani nerob, navrhni prácu na samotnom projekte.';
 
-export function welcomeMessage(name, repo, { adopted = false } = {}) {
+export function welcomeMessage(name, repo, { adopted = false, repos = null } = {}) {
   return [
-    `Vitaj v projekte ${name} (repo ${repo}).`,
+    // The T3 project of a domain root covers the whole domain: the agent picks the repo of each work (operator 2026-12-21).
+    repos ? `Vitaj v doméne ${name} (repá: ${repos.join(', ') || 'zatiaľ žiadne'}; repo práce vyberáš podľa úlohy).` : `Vitaj v projekte ${name} (repo ${repo}).`,
     ...(adopted ? [ADOPTED_NOTE] : []),
     'Toto je uvítacie vlákno projektu: over kontext session (brain, pravidlá, témy) a v jednej odpovedi zhrň účel projektu, čo je v repe a v brain, a navrhni prvú tému práce. Nič nemeň.',
     // A summary by reading the data file by file ran into the hooks (doma-pc 2026-11-16): records through find, sources
@@ -121,7 +124,7 @@ export function setupT3(dir, { name, repo = path.basename(dir), policy = {}, wel
   if (previous.length) {
     const olds = previous.map((p) => toPosix(p)).join(' or ');
     pending.push(`t3_project_update (project with workspaceRoot ${olds}): workspaceRoot ${toPosix(dir)}; t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when no T3 project has that workspaceRoot`);
-    lines.push(`t3: project not added: the setup set aside may have a T3 project with its threads at ${olds}; with the T3 tools: t3_project_list, then t3_project_update its workspaceRoot to ${toPosix(dir)} (its threads stay); t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when none points there; then project.mjs t3 ${toPosix(dir)} --registered`);
+    lines.push(`t3: project not added: the setup set aside may have a T3 project with its threads at ${olds}; with the T3 tools: t3_project_list, then t3_project_update its workspaceRoot to ${toPosix(dir)} (its threads stay) when no T3 project has that workspaceRoot yet (a domain has one project, the threads of the other stay where they are); t3_project_create (title ${repo}, workspaceRoot ${toPosix(dir)}) only when none points there; then project.mjs t3 ${toPosix(dir)} --registered`);
     if (deferWelcome) lines.push(`t3: welcome thread "${WELCOME_TITLE}" starts at wizard end (adoption: records and tidying come first)`);
     return { lines, pending, added: false, deferred: !!(welcome && deferWelcome) };
   }
@@ -151,7 +154,9 @@ export function setupT3(dir, { name, repo = path.basename(dir), policy = {}, wel
  * the records and the adoption topic exist: started with connect, it proposed the adoption's own tidying (alice 2026-11-11).
  */
 export function startWelcome(dir, { name, repo = path.basename(dir), policy = {}, run = spawnSync, platform = process.platform, ready = true, adopted = false } = {}) {
-  const message = welcomeMessage(name || repo, repo, { adopted });
+  const domainBrain = domainRootBrainDir(dir);
+  const repos = domainBrain ? domainRepos({ root: dir }, domainBrain).map((r) => r.name) : null;
+  const message = welcomeMessage(domainBrain ? path.basename(dir) : name || repo, repo, { adopted, repos });
   const startCmd = policy?.topics?.thread_start_command ?? 't3 thread start --json';
   const start = ready ? runCli(startCmd, ['--title', WELCOME_TITLE, dir, '-'], { run, platform, input: message }) : { ok: false, reason: 'the T3 project is not added yet' };
   if (start.ok) return { lines: [`t3: welcome thread "${WELCOME_TITLE}" started`], pending: [] };
