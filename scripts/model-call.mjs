@@ -15,13 +15,32 @@ const childEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filt
 /** The account has no tokens left now: a second try only fails again. */
 export const LIMIT_RE = /\b429\b|usage limit|hit your|rate.?limit|credits/i;
 
+/** The JSON object in the text of an answer: a model can write a sentence or a code fence around it. */
+function objectIn(text) {
+  const m = /\{[\s\S]*\}/.exec(text);
+  if (!m) throw new Error('no JSON object in the answer');
+  return JSON.parse(m[0]);
+}
+
 /** The JSON object of a model answer: the answer of `claude -p --output-format json`, or the object itself (a test command). */
 function answerOf(stdout) {
   let out = JSON.parse(stdout);
   if (Array.isArray(out)) out = out.find((x) => x.type === 'result');
   if (!out || typeof out.result !== 'string') return { data: out, usd: 0 };
   if (out.is_error) throw new Error(out.result);
-  return { data: JSON.parse(/\{[\s\S]*\}/.exec(out.result)[0]), usd: out.total_cost_usd || 0 };
+  return { data: objectIn(out.result), usd: out.total_cost_usd || 0 };
+}
+
+/**
+ * The object a judge answered (`claude -p --json-schema`, overlap.mjs, rule-gate.mjs, drift.mjs): its structured output,
+ * else the object in its text (a judge that wrote a sentence before the JSON lost its answer; 2026-12-21), else the object
+ * a test command printed. Throws when there is none.
+ */
+export function judgeData(stdout) {
+  const data = JSON.parse(stdout);
+  if (data && data.structured_output) return data.structured_output;
+  if (data && typeof data.result === 'string') return objectIn(data.result);
+  return data;
 }
 
 /**

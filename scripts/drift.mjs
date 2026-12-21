@@ -13,7 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readJson, writeJson } from './util.mjs';
 import { dataPath } from './layout.mjs';
-import { modelArgs } from './model-call.mjs';
+import { modelArgs, judgeData } from './model-call.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const JOB_ENV = 'WORKFLOW_DRIFT_JOB';
@@ -94,9 +94,7 @@ export function judgeDrift(job, { run = spawnSync } = {}) {
     : run('claude', modelArgs('haiku', '--json-schema', JSON.stringify(SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 90_000, cwd: '/', windowsHide: true });
   if (!res || res.status !== 0 || !res.stdout) return null;
   try {
-    let data = JSON.parse(res.stdout);
-    if (data && data.structured_output) data = data.structured_output;
-    else if (data && typeof data.result === 'string') data = JSON.parse(data.result.replace(/^```(json)?|```$/g, '').trim());
+    const data = judgeData(res.stdout);
     if (typeof data.fits !== 'boolean') return null;
     const ids = new Set((job.others || []).map((t) => t && t.id));
     const named = typeof data.belongs_to === 'string' ? data.belongs_to.trim() : '';

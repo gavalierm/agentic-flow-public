@@ -7,7 +7,7 @@ import { listFiles, readText, PLUGIN_ROOT } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { splitBlocks, ruleLayers } from './rules.mjs';
 import { normalizeKey } from './keys.mjs';
-import { modelArgs } from './model-call.mjs';
+import { modelArgs, judgeData } from './model-call.mjs';
 
 /** Share of the new rule's word stems found in an existing rule at which they are one subject. */
 export const SIMILAR_AT = 0.4;
@@ -123,9 +123,7 @@ export function judgeRule(rule, corpus, { spawn } = {}) {
     : spawn('claude', modelArgs('haiku', '--json-schema', JSON.stringify(JUDGE_SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 120_000, cwd: '/', windowsHide: true });
   if (res.status !== 0 || !res.stdout) return lexical();
   try {
-    let data = JSON.parse(res.stdout);
-    if (data && data.structured_output) data = data.structured_output;
-    else if (data && typeof data.result === 'string') data = JSON.parse(data.result.replace(/^```(json)?|```$/g, '').trim());
+    const data = judgeData(res.stdout);
     const ids = new Set(corpus.map((r) => r.id));
     const clean = (a) => (Array.isArray(a) ? a.filter((x) => x && ids.has(String(x.id).trim())).map((x) => ({ id: String(x.id).trim(), how: String(x.how || '').slice(0, 200) })) : []);
     return { overlaps: clean(data.overlaps), conflicts: clean(data.conflicts), code_instead: String(data.code_instead || '').slice(0, 300), by: custom ? 'judge-cmd' : 'llm' };

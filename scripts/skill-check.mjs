@@ -286,7 +286,12 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     // task stays and is shortened, since in another file read every time it is the same text.
     if (level) add(level, 0, 'growth', `${file} ${String(content).length} chars, budget ${docLimit}${level === 'error' ? ': a text file over the budget is saved only when it does not grow' : ''}: split it by situation: a part read only in one situation goes into another text file of the skill and leaves here one line "<situation>: <file>.md"; a part read before every task stays here, shortened or merged (in another file read every time it is the same text)`);
   }
-  for (const f of own) if (!referenced.has(f)) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);
+  // SKILL.md names the scripts the agent runs. A test and a module another file of the skill imports (a library, a fixture
+  // of a test) are no entry point (2026-12-21: one save warned about 30 such files of one skill).
+  const fileText = (f) => { if (f in scriptTexts) return String(scriptTexts[f]); try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
+  const unnamed = own.filter((f) => !referenced.has(f));
+  const imported = new Set(unnamed.length ? own.flatMap((f) => [...fileText(f).matchAll(/['"]\.\/([^'"/]+)['"]/g)].map((m) => m[1])) : []);
+  for (const f of unnamed) if (!imported.has(f) && !isTestFile(f, fileText(f))) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);
   if (dir) for (const [level, message] of loginFindings(dir, own, scriptTexts)) add(level, 0, 'login', message);
   // A skill with tens of scripts is a program kept as a procedure (operator 2026-11-30; measured 2026-11-29: two skills
   // with 143 and 51 scripts, copied whole into every project and brain that uses them).

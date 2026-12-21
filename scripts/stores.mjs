@@ -202,9 +202,11 @@ export function removedDecisions(store) {
  * Files whose text may reference decisions: memory, decisions, rules and the handovers (a brain's topic handovers, a
  * repo's HANDOVER.md). knowledge: the folder to read (a repo's checkout the write lands in), default the store's own.
  */
+/** The record files of a knowledge folder that carry links (relates_to): memory, decisions, rules. */
+export const linkedRecordFiles = (knowledge) => ['memory', 'decisions', 'rules'].flatMap((sub) => listFiles(dataPath(knowledge, sub), (f) => f.endsWith('.md')));
+
 export function refFiles(store, knowledge = store.knowledge) {
-  const md = (sub) => listFiles(dataPath(knowledge, sub), (f) => f.endsWith('.md'));
-  const files = [...md('memory'), ...md('decisions'), ...md('rules')];
+  const files = linkedRecordFiles(knowledge);
   if (store.kind === 'repo') {
     const ho = dataPath(knowledge, 'repoHandover');
     if (fs.existsSync(ho)) files.push(ho);

@@ -7,7 +7,7 @@ import { readTopics } from './records.mjs';
 import { isHolderOf } from './brain.mjs';
 import { stems } from './rule-gate.mjs';
 import { isMainTopic } from './comms.mjs';
-import { modelArgs } from './model-call.mjs';
+import { modelArgs, judgeData } from './model-call.mjs';
 
 const oneLine = (s, n = 160) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -46,9 +46,7 @@ export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSyn
   if (res.error) return { ok: false, cause: res.error.code === 'ETIMEDOUT' ? `judge timed out after ${Math.round(timeout / 1000)} s` : `judge did not run: ${res.error.message}` };
   if (res.status !== 0 || !res.stdout) return { ok: false, cause: `judge exit ${res.status}${res.stderr ? `: ${oneLine(res.stderr, 120)}` : ''}` };
   try {
-    let data = JSON.parse(res.stdout);
-    if (data && data.structured_output) data = data.structured_output;
-    else if (data && typeof data.result === 'string') data = JSON.parse(data.result.replace(/^```(json)?|```$/g, '').trim());
+    const data = judgeData(res.stdout);
     const known = new Set(ids);
     const overlaps = (Array.isArray(data?.overlaps) ? data.overlaps : []).filter((x) => x && known.has(String(x.id).trim())).map((x) => ({ id: String(x.id).trim(), how: oneLine(x.how, 200) }));
     return { ok: true, overlaps, ...Object.fromEntries(Object.keys(fields).map((k) => [k, data?.[k] ?? null])) };

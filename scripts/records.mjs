@@ -1,11 +1,11 @@
 // Reading brain records (memory, decisions, rules, skills, topics) into a uniform shape (P-031, P-039).
 import fs from 'node:fs';
 import path from 'node:path';
-import { listFiles, readJson, readText, relPosix } from './util.mjs';
+import { git, listFiles, readJson, readText, relPosix } from './util.mjs';
 import { parseFrontmatter, asList } from './frontmatter.mjs';
 import { normalizeKey } from './keys.mjs';
 import { handoverNextStep } from './brain-checks.mjs';
-import { PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, knowledgeFiles, historyDecisionMax } from './repo-knowledge.mjs';
+import { PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, knowledgeFiles, historyDecisionMax, topicChanges } from './repo-knowledge.mjs';
 import { dataPath, dataRel, layoutOf } from './layout.mjs';
 import { listTopicRecords } from './topic-files.mjs';
 
@@ -107,10 +107,16 @@ export function projectRecords(domain, brainDir) {
 export function repoRecords(domain, repoName, base = domain.root) {
   const out = [];
   const [main, ...worktrees] = knowledgeDirs(domain, repoName);
+  let mainHead;
   for (const k of [main, ...worktrees]) {
     if (!fs.existsSync(k.dir)) continue;
+    let changed; // git asked only once a record differs from main
     for (const { file: f, rel, kind } of knowledgeFiles(k.dir)) {
-      if (k.topic && readText(path.join(main.dir, ...rel.split('/')), null) === readText(f, '')) continue;
+      if (k.topic) {
+        if (readText(path.join(main.dir, ...rel.split('/')), null) === readText(f, '')) continue;
+        if (changed === undefined) changed = topicChanges(mainHead ??= git(['rev-parse', 'HEAD'], { cwd: main.root }).stdout || false, k.root, k.dir);
+        if (changed && !changed.has(relPosix(k.root, f))) continue;
+      }
       const r = record(base, f, kind);
       r.repo = repoName;
       if (k.topic) r.topic = k.topic;

@@ -113,6 +113,19 @@ test('decision gets a sequential ID, needs relates_to, supersedes deletes the ol
     assert.equal(r.status, 0, r.out);
     r = fx.run('save.mjs', ['memory', 'project', 'libs', '--content', 'Knižnicu určilo D-0042.', '--relates-to', 'src/app.js']);
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /D-0042/);
+    // 2026-12-21: the links of other records follow the successor in the same write; their text and body stay.
+    r = fx.run('save.mjs', ['decision', 'Library G', '--what', 'G uses E', '--reason', 'r', '--relates-to', 'D-0004,src/app.js', '--origin', 'operator']);
+    assert.equal(r.status, 0, r.out);
+    r = fx.run('save.mjs', ['memory', 'tool', 'kniznica-e', '--content', 'Knižnica E podľa D-0004.', '--relates-to', 'D-0004']);
+    assert.equal(r.status, 0, r.out);
+    const before = parseFrontmatter(fx.read('decisions/d-0005-library-g.md'));
+    r = fx.run('save.mjs', ['decision', 'Library H', '--what', 'H', '--reason', 'newer', '--relates-to', 'src/app.js', '--supersedes', 'D-0004']);
+    assert.equal(r.status, 0, r.out); assert.match(r.stdout, /links moved to D-0006: .*d-0005-library-g\.md/);
+    const after = parseFrontmatter(fx.read('decisions/d-0005-library-g.md'));
+    assert.deepEqual(after.data.relates_to, ['D-0006', 'src/app.js']); assert.equal(after.body, before.body); assert.equal(after.data.origin, 'operator');
+    const mem = parseFrontmatter(fx.read('memory/tool-kniznica-e.md'));
+    assert.deepEqual(mem.data.relates_to, ['D-0006']); assert.match(mem.body, /podľa D-0004/, 'a text reference is history');
+    assert.equal(fx.git(fx.brain, 'status', '--porcelain'), '', 'one commit, nothing left over');
   } finally { fx.cleanup(); }
 });
 
@@ -251,6 +264,12 @@ test('memory --repo: written in the own clone and pushed to the origin of the re
     assert.deepEqual(decisions(), ['vystupy/rozhodnutia/d-0003-three.md']);
     assert.match(fx.git(origin, 'log', '-1', '--format=%s', 'main'), /supersede decision D-0002 by D-0003; replaced decisions removed: D-0002$/);
     assert.equal(fx.git(fx.srv, 'status', '--porcelain'), '');
+    // 2026-12-21: the links of the repo follow the successor in the same commit.
+    d = fx.run('save.mjs', ['decision', 'Four', '--what', 'Four', '--reason', 'r', '--relates-to', 'D-0003', '--repo', 'srv']);
+    assert.equal(d.status, 0, d.out);
+    d = dec('Five', ['--supersedes', 'D-0003']);
+    assert.equal(d.status, 0, d.out); assert.match(d.stdout, /links moved to srv\/D-0005: .*d-0004-four\.md/);
+    assert.match(fx.git(origin, 'show', 'main:vystupy/rozhodnutia/d-0004-four.md'), /relates_to: \[D-0005\]/);
   } finally { fx.cleanup(); }
 });
 

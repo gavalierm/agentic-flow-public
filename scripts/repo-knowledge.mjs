@@ -114,7 +114,20 @@ export function repoWorktrees(domain, repo) {
 
 /** Knowledge folders of a repo: its main checkout first, then every topic worktree (topic: null for the main one). */
 export function knowledgeDirs(domain, repo) {
-  return [{ topic: null, dir: dataPath(path.join(domain.root, repo), 'projectKnowledge') }, ...repoWorktrees(domain, repo).map((w) => ({ topic: w.topic, dir: dataPath(w.dir, 'projectKnowledge') }))];
+  const main = path.join(domain.root, repo);
+  return [{ topic: null, root: main, dir: dataPath(main, 'projectKnowledge') }, ...repoWorktrees(domain, repo).map((w) => ({ topic: w.topic, root: w.dir, dir: dataPath(w.dir, 'projectKnowledge') }))];
+}
+
+/**
+ * Files (git paths) of a topic worktree's knowledge folder that the topic changed since it left the main checkout at
+ * `mainHead` (`git diff main...HEAD`). A record that differs from main but is not in it is a stale copy: main changed or
+ * removed it after the fork (2026-12-21: find gave three old copies of a replaced decision, and the save check reported
+ * one as a conflict). Knowledge is never written into a topic worktree (repoWrite), so its records are commits of
+ * the topic. null when git cannot tell: every copy that differs from main then counts, as before.
+ */
+export function topicChanges(mainHead, topicRoot, dir) {
+  const res = mainHead ? git(['diff', '--name-only', `${mainHead}...HEAD`, '--', toPosix(path.relative(topicRoot, dir)) || '.'], { cwd: topicRoot }) : null;
+  return res?.ok ? new Set(res.stdout.split('\n').filter(Boolean)) : null;
 }
 
 /**

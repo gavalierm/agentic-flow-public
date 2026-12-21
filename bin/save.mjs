@@ -6,7 +6,7 @@
 //   save.mjs decision "<title>" --what "..." --alternatives "..." --reason "..." --relates-to x,y [--origin operator|agent] [--sources f1,f2] [--supersedes D-0001[,D-0002]] [--lasting "<words>"]
 //     --lasting: the operator's words that say it holds for later work too, for a decision refused as an order for one work
 //   save.mjs decision --supersede D-0001[,D-0002] --by D-0003 [--repo [<repo>]]   (an older decision the saved D-0003 replaces)
-//     a replaced decision is deleted by the write that replaces it (--supersedes, --supersede); git keeps it
+//     a replaced decision is deleted by the write that replaces it (--supersedes, --supersede); git keeps it; the links (relates_to) of the records of its store move to the successor in that write
 //   sources (D-0036) of memory (derived: required, observed: optional, operator: none) and of a decision: a file tracked
 //   in git, D-NNNN, P-NNN or a URL; a new source in scratch/, local/, outside git or missing is refused (scripts/links.mjs)
 //   save.mjs decision --relink D-XXXX [--repo [<repo>]] (--relates-to x,y | --unrelate x,y)   changes only the links of a decision
@@ -90,7 +90,7 @@ import { skillPlan, budgetLine, removedNote, coreRoomError, isTestFile, header a
 import { scriptAbout, similarScriptsLine, SCRIPT_FILE, ABOUT_MIN } from '../scripts/skill-scripts.mjs';
 import { unseenSkillCommits, recordSkillSave, UNSEEN_REASON } from '../scripts/skill-base.mjs';
 import { personRedirect, requireOperatorRepo, operatorRepo, operatorProfile, readPeople, findPeople, newPerson, changePerson, shortIdProblem, proposedId } from '../scripts/people.mjs';
-import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, replacedSuffix, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
+import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRefs, replacedSuffix, decisionRefs, rewriteDecisionRefs, subjectMatch, saveHint, displayPath, refFiles, linkedRecordFiles, isTombstone, SUBJECT_TYPES, ID_LINE, lc } from '../scripts/stores.mjs';
 
 // A list option given more than once is one list (report-d0e80285: the parser kept the last value and the items of the
 // others were lost); --sed applies every expression in order (2026-11-12). Any other repeated option stops the call.
@@ -429,7 +429,7 @@ function saveMemory(ctx) {
   const notes = [
     oldBad.length ? `links of ${data.key} that resolve to nothing (drop or replace them: --unrelate x [--relates-to <key>]): ${oldBad.join('; ')}` : null,
     oldBadSources.length ? `sources of ${data.key} that do not last (replace them in --sources: a file in git, ${dataRel(ctx.projectDir, 'materialy')}/<topic>/, D-NNNN, P-NNN or a URL): ${oldBadSources.join('; ')}` : null,
-    existing && !linksOnly && args.origin === undefined && origin !== 'operator' ? `origin ${origin} kept${args.sources === undefined && sources.length ? ` with its sources (${sources.join(', ')})` : ''}; the content is now what the operator said: save it again with --origin operator` : null,
+    existing && !linksOnly && args.origin === undefined && origin !== 'operator' ? `origin ${origin} kept${args.sources === undefined && sources.length ? ` with its sources (${sources.join(', ')})` : ''}; if the operator said the new content, save it again with --origin operator` : null,
   ].filter(Boolean);
   const note = notes.length ? `note: ${notes.join('; ')}` : null;
   const hint = () => { if (!linksOnly) itemsHint(ctx, `${name} ${args.content}`); };
@@ -593,6 +593,25 @@ const replacedWrite = (gone) => (gone.length ? { env: { [DECISION_REMOVED_ENV]: 
 const goneIds = (gone) => gone.map((d) => d.id || d.key);
 
 /**
+ * Ops that move the links (relates_to) of the records in `files` from the replaced decisions `gone` to their successor
+ * `by`, in the same write as the replace (2026-12-21: after a replace 9 decisions linked the deleted one and were relinked
+ * by hand). A link is no choice (relinkDecision), so an operator record is relinked too; references in a text stay, they
+ * are history (refProblem). `skip`: the paths the write removes or writes. `name`: the store, for links written <name>/D-NNNN.
+ */
+function relinkOps(files, gone, by, { relOf, skip = [], name = null }) {
+  const to = (l) => (gone.includes(l) ? by : name && gone.some((g) => l === `${name}/${g}`) ? `${name}/${by}` : l);
+  return files.flatMap((f) => {
+    const rel = relOf(f);
+    if (skip.includes(rel)) return [];
+    const parsed = parseFrontmatter(readText(f, ''));
+    const links = asList(parsed.data.relates_to);
+    if (!links.some((l) => to(l) !== l)) return [];
+    return [{ path: rel, content: serializeFrontmatter({ ...parsed.data, relates_to: [...new Set(links.map(to))] }, parsed.body) }];
+  });
+}
+const relinkedLine = (ops, by) => (ops.length ? `links moved to ${by}: ${ops.map((o) => o.path).join(', ')}` : null);
+
+/**
  * An older decision the saved one replaces, marked after the save (save decision names the candidates only when it has
  * written the new one): save.mjs decision --supersede D-0001[,D-0002] --by D-0003 [--repo [<repo>]].
  */
@@ -613,9 +632,17 @@ function supersedeDecision(ctx) {
   const all = [...new Set([...asList(nextParsed.data.supersedes), ...ids])];
   ops.push({ path: rel(next), content: serializeFrontmatter({ ...nextParsed.data, supersedes: all.length === 1 ? all[0] : all, updated: today() }, nextParsed.body) });
   const message = `supersede decision ${ids.join(', ')} by ${by}${replacedSuffix(goneIds(gone))}`;
-  if (repo) out(formatRepoWrite(repoWrite(ctx, repo, { ops, message })));
-  else finish(ctx, brainWrite(ctx, { ops, message, ...replacedWrite(gone) }), ops.map((o) => o.path));
+  const store = targetStore(ctx, repo);
+  const skip = ops.map((o) => toPosixPath(o.path));
+  let relinked = [];
+  if (repo) out(formatRepoWrite(repoWrite(ctx, repo, { ops, message, rewrite: (kdir) => (relinked = relinkOps(linkedRecordFiles(kdir), ids, by, { relOf: (f) => relPosix(kdir, f), skip, name: repo })) })));
+  else {
+    relinked = relinkOps(linkedRecordFiles(ctx.brainDir), ids, by, { relOf: (f) => relPosix(ctx.brainDir, f), skip, name: store.name });
+    finish(ctx, brainWrite(ctx, { ops: [...ops, ...relinked], message, ...replacedWrite(gone) }), [...ops, ...relinked].map((o) => o.path));
+  }
   out(`decision ${ids.join(', ')}: replaced by ${by} and deleted (git keeps it)`);
+  const moved = relinkedLine(relinked, by);
+  if (moved) out(moved);
 }
 
 /** The open items of the handovers this write may resolve (scripts/item-overlap.mjs); never fails the save. */
@@ -735,7 +762,7 @@ function saveDecision(ctx) {
   // machine that could not take origin in (no connection, a conflict that waits for the operator) numbered from its old
   // state, and both decisions landed on origin under one ID (reproduced 2026-12-09). Such a save is refused; a number a
   // second machine took between this sync and this push is given up before anybody reads it (renumber below).
-  let id; let rel; let refused = null;
+  let id; let rel; let refused = null; let relinked = [];
   const res = withBrainLock(ctx.brainDir, () => {
     const first = hasRemote(ctx.brainDir) ? brainSync(ctx.brainDir) : null;
     // No fail() here: process.exit skips the release of the lock.
@@ -750,16 +777,25 @@ function saveDecision(ctx) {
       const data = { key: id, id, title, status: 'valid', ...meta, relates_to: relates, aliases: asList(args.aliases), supersedes: supers.length > 1 ? supers : supers[0], ...(topic ? { topic } : {}), created: today() };
       return { path: rel, content: serializeFrontmatter(data, decisionBody(lasting)) };
     };
-    let write = brainWrite(ctx, { ops: [...gone.map((old) => ({ path: old.path, remove: true })), record()], message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
+    const files = supers.length ? linkedRecordFiles(ctx.brainDir) : [];
+    const links = (from, op) => relinkOps(files, from, id, { relOf: (f) => relPosix(ctx.brainDir, f), skip: [...gone.map((d) => d.path), op.path], name: path.basename(path.resolve(ctx.brainDir)) });
+    let op = record();
+    relinked = links(supers, op);
+    let write = brainWrite(ctx, { ops: [...gone.map((old) => ({ path: old.path, remove: true })), op, ...relinked], message: `save decision ${id} ${slug}${replacedSuffix(goneIds(gone))}`, ...replacedWrite(gone) });
     for (let turn = 0; turn < 3 && numberTaken(dataPath(ctx.brainDir, 'decisions'), rel); turn++) {
       const was = { id, path: rel };
-      write = brainWrite(ctx, { ops: [{ path: was.path, remove: true }, record()], message: `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)`, ...replacedWrite([was]) });
+      op = record();
+      // The links moved to the number given up follow the new one.
+      relinked = relinked.length ? links([was.id], op) : [];
+      write = brainWrite(ctx, { ops: [{ path: was.path, remove: true }, op, ...relinked], message: `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)`, ...replacedWrite([was]) });
     }
     return write;
   });
   if (refused) fail(`decision not saved: the brain could not be brought to the state of origin (${refused}), and the number of a decision is free only by that state (two machines would give one ID to two decisions). Settle the brain (node ${toPosixPath(ctx.pluginRoot)}/bin/brain.mjs sync), then save the decision again`);
   finish(ctx, res, [rel]);
   out(`decision ${id}: reference it in the commit message of the change it drives (P-008)`);
+  const moved = relinkedLine(relinked, id);
+  if (moved) out(moved);
   checked(rel);
   // Report 2026-11-17: a decision of one topic set the output of a skill another topic edited, and never reached it.
   try { const line = boundLine(id, boundSkills(ctx.brainDir, { id, title, body: `${args.what} ${args.reason || ''}` })); if (line) out(line); } catch { /* a hint never fails the save */ }
@@ -800,15 +836,19 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta, lasting) {
     return { path: rel, content: serializeFrontmatter(data, decisionBody(lasting)) };
   };
   const message = () => `save decision ${id} ${slug}${replacedSuffix(old ? [decisionKey(repo, args.supersedes)] : [])}`;
-  let write = repoWrite(ctx, repo, { ops: () => [...(old ? [{ path: knowledgeRel(ctx, old.path), remove: true }] : []), record()], message });
+  let relinked = [];
+  const links = (from) => (from.length ? (kdir) => (relinked = relinkOps(linkedRecordFiles(kdir), from, id, { relOf: (f) => relPosix(kdir, f), skip: [...(old ? [toPosixPath(knowledgeRel(ctx, old.path))] : []), toPosixPath(rel)], name: repo })) : null);
+  let write = repoWrite(ctx, repo, { ops: () => [...(old ? [{ path: knowledgeRel(ctx, old.path), remove: true }] : []), record()], message, rewrite: links(old ? [decisionKey(repo, args.supersedes)] : []) });
   // A push refused by a newer commit is put on top of it as it is: a number that commit took is given up here.
   const decisions = () => dataPath(dataPath(write.clone, 'projectKnowledge'), 'decisions');
   for (let turn = 0; turn < 3 && write.clone && numberTaken(decisions(), rel); turn++) {
     const was = { id, rel };
-    write = repoWrite(ctx, repo, { ops: () => [{ path: was.rel, remove: true }, record()], message: () => `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)` });
+    write = repoWrite(ctx, repo, { ops: () => [{ path: was.rel, remove: true }, record()], message: () => `save decision ${id} ${slug} (was ${was.id}: another machine took the number at the same time)`, rewrite: links(relinked.length ? [was.id] : []) });
   }
   out(formatRepoWrite(write));
   out(`decision ${repo}/${id}: reference it as ${repo}/${id} in the commit message of the change it drives (P-008)`);
+  const moved = relinkedLine(relinked, `${repo}/${id}`);
+  if (moved) out(moved);
   return id;
 }
 
