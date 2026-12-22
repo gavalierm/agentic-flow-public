@@ -286,6 +286,34 @@ function prefixSkillDir(dir, opts) {
  * save.mjs skill said "deployed". `inUse` of the result names every skill whose copy could not be updated at all.
  * `rename`: tests only, a rename that fails as on Windows.
  */
+/**
+ * Domain mode (v2.0.287): the session at the domain root deploys the skills of every repo of the domain, and no session
+ * starts in a repo root any more, so the copy a repo-root session made earlier stays old. report-547bb76c (Skarper
+ * 2026-12-22): skarper-web/.claude/skills held ftp-deploy.sh from 12-16, which read the removed local/ftp.env, and an
+ * agent ran it. A sync rewrites its marker each time, so a copy whose marker is a day old has no session that keeps it:
+ * it goes. A session that starts in that repo root again deploys it again. Returns `<repo>/<skill>` of what went.
+ */
+export const REPO_COPY_IDLE_MS = 24 * 3600 * 1000;
+export function dropRepoCopies(repoDirs, { harness = 'claude-code', now = Date.now() } = {}) {
+  const target = (dir) => path.join(dir, harnessSkills(harness).dir);
+  const dropped = [];
+  for (const dir of repoDirs) {
+    const marker = path.join(target(dir), GENERATED_MARKER);
+    let age;
+    try { age = now - fs.statSync(marker).mtimeMs; } catch { continue; }
+    if (age < REPO_COPY_IDLE_MS) continue;
+    const names = (readJson(marker, {}).generated || []).filter((n) => typeof n === 'string' && n && !/[\\/]|^\.\.?$/.test(n));
+    try {
+      withLock(path.join(target(dir), SYNC_LOCK), { waitMs: 0, staleMs: SYNC_WAIT.staleMs }, () => {
+        for (const n of names) fs.rmSync(path.join(target(dir), n), { recursive: true, force: true });
+        fs.rmSync(marker, { force: true });
+      });
+      dropped.push(...names.map((n) => `${path.basename(dir)}/${n}`));
+    } catch { /* a sync runs there now, or a copy is open: the next start tries again */ }
+  }
+  return dropped;
+}
+
 export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code', repoSources = [], domainBrainDir = null, rename = fs.renameSync }) {
   const h = harnessSkills(harness);
   const target = path.join(projectDir, h.dir);

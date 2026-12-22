@@ -10,7 +10,7 @@ import { recordAuthors, foreignAuthor } from './authors.mjs';
 import { heldTopics, mailboxTopics, finishedHeld, topicRel } from './topic.mjs';
 import { handoverAgeLine } from './compact.mjs';
 import { noMailConfigLine, maintainerMailLine, mailCount, formatMail, mailNoticeLine, registerTopic, commsConfigured, closeArchivedTopics, isMainTopic, noticesCount, discussionMail } from './comms.mjs';
-import { syncBrainSkills } from './skills-sync.mjs';
+import { syncBrainSkills, dropRepoCopies } from './skills-sync.mjs';
 import { policyIgnoredLine } from './policy-layers.mjs';
 import { gitAccessProblem, readHolder } from './brain.mjs';
 import { readTopics } from './records.mjs';
@@ -421,6 +421,8 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   if (ctx.brainDir) {
     try {
       notices.push(...syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, harness, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse);
+      // The domain root deploys the skills of all repos: an old copy in a repo root goes (dropRepoCopies, report-547bb76c).
+      if (ctx.domain?.root && path.resolve(ctx.projectDir) === path.resolve(ctx.domain.root)) dropRepoCopies(domainRepos(ctx.domain, ctx.brainDir).map((r) => r.dir), { harness });
     } catch (err) {
       notices.push(err.message);
     }
