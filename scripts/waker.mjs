@@ -200,14 +200,19 @@ const LATER_SPAN = /(?<![\p{L}\d])(?:(?:o|po|in|after|within)\s+(?:(?:\d+|jeden|
 /** A check or a return in the first person, future: "skontrolujem", "overím", "vyhodnotím", "I will check". */
 const LATER_VERB = /(?<![\p{L}])(?:(?:s|pre)?kontrolujem|(?:pre)?over[ií]m|vyhodnot[ií]m|zhodnot[ií]m|porovn[aá]m|pozriem|(?:z|pre)meriam|vrátim sa|ozvem sa|pripomeniem|zopakujem|budem (?:sledovať|kontrolovať|merať|vyhodnocovať)|I(?:['’]ll| will| am going to|['’]m going to)\s+(?:re-?)?(?:check|verify|compare|evaluate|review|measure|report|follow up|come back|look|revisit|assess))(?![\p{L}])/iu;
 
+/** The sentences of a reply for the word checks of the Stop hook: code blocks and quoted lines left out. */
+export function replySentences(text) {
+  const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]*>.*$/gm, ' ');
+  return plain.split(/\n+|(?<=[.!?])\s+(?=[\p{Lu}„"])/u);
+}
+
 /**
  * The sentence of a reply that promises a later step of the agent, a day or more ahead, or null (operator 2026-12-04: a
  * report said "po 2 až 3 týždňoch porovnám" and the turn ended hotovo; nothing would have rung the thread, the operator had
  * to order a schedule). Code blocks and quoted lines do not count. Words, not meaning: the Stop hook asks once per turn.
  */
 export function laterPromise(text) {
-  const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]*>.*$/gm, ' ');
-  const hit = plain.split(/\n+|(?<=[.!?])\s+(?=[\p{Lu}„"])/u).find((s) => LATER_SPAN.test(s) && LATER_VERB.test(s));
+  const hit = replySentences(text).find((s) => LATER_SPAN.test(s) && LATER_VERB.test(s));
   return hit ? hit.replace(/\s+/g, ' ').trim().slice(0, 200) : null;
 }
 

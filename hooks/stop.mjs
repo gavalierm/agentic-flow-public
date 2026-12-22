@@ -10,6 +10,7 @@
 //    of a topic outside mode discussion is asked with AskUserQuestion (10.3 item 3, 10.6);
 // 4. a forged harness notification (a <task-notification> block in the reply).
 // 5. the thread's own edits left uncommitted in a shared checkout (scripts/own-files.mjs uncommittedShared, operator 2026-12-15).
+// 6. a sentence that says "brain" and not which one (vagueBrain, operator 2026-12-22).
 // A last message that is only the skeleton (no result before the state line) is a skeleton error (the answer stayed folded
 // away, flow-public#37; plan O3), except in a turn the prompt hook told to end with only the state line (turn_protocol_only).
 // At most one block per turn (10.3): the second attempt passes (stop_hook_active), whatever it holds.
@@ -26,6 +27,7 @@
 // handover (scripts/handover-write.mjs). The checks below then see the new handover. The block never stops the turn: what
 // the hook could not write goes to the next turn as a signal and the checks are left out (operator 2026-12-13).
 import fs from 'node:fs';
+import path from 'node:path';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
@@ -43,9 +45,12 @@ import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
-import { laterPromise, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScans, resumeAtFor } from '../scripts/waker.mjs';
+import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
-import { topicHome, topicWorkDir, hasScratch } from '../scripts/layout.mjs';
+import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
+import { brainName } from '../scripts/brain-id.mjs';
+import { knownBrains } from '../scripts/update.mjs';
+import { escapeRe } from '../scripts/util.mjs';
 import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
@@ -65,7 +70,7 @@ export const T3_SHOWS_BLOCKED = '0.1.14';
 // the unchanged items, their line and the handover block again under the blocked reply; only a changed or new item is written.
 export const FINAL_TAIL = 'The operator sees the reply above as it stands: do not write it again. Write only what changes: a sentence that was wrong, what is new since that reply, and the state line; an item for the operator, the line that names the items or the handover block only where it changed or is new (the operator sees the others above). Never write about this hook, a timer, a waker or IDs (P-061)';
 /** What the agent writes after a block: the corrected end where T3 shows the blocked reply, else the complete answer. */
-export const finalRule = (violation, t3Version = t3ServerVersion()) => (violation !== STATE_ONLY_REASON && versionAtLeast(t3Version, T3_SHOWS_BLOCKED) ? FINAL_TAIL : FINAL_REPLY);
+export const finalRule = (violation, t3Version = t3ServerVersion()) => (!String(violation).includes(STATE_ONLY_REASON) && versionAtLeast(t3Version, T3_SHOWS_BLOCKED) ? FINAL_TAIL : FINAL_REPLY);
 // flow-public#37: after a block the reply was only its state line and the result stayed in an earlier, folded message.
 export const STATE_ONLY_REASON = 'the last message of this turn is only its skeleton (the state line): the answer stays in an earlier message the operator does not see; write the complete answer above the skeleton in this last message (spec 10.3 item 1, P-061, flow-public#37)';
 
@@ -80,6 +85,31 @@ export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value
 const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša|prečíta|zmera|porovna)(?:[ťt]|l)|(?:po|pre)zrie[ťt]|(?:po|pre)zrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
 export const verifyOffer = (reply) => (reply.questions || []).find((q) => VERIFY_OFFER_RE.test(q.trim())) || null;
 export const VERIFY_OFFER_REASON = (item) => `the item "${item.slice(0, 120)}" offers to verify or find out: that is the work, not a question for the operator (P-019, operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie, zdroje"). Do it now and answer with the result and its sources, and write the handover block again without that question. Ask the operator only for what the check needs from them (an input, access, a consent to change a live system, a cost), and name it`;
+// Operator 2026-12-22 ("Tvoje odpovede som uložil do brainu." -> "chcem aby brain bol menovaný konkrétne"): a domain holds
+// several stores of knowledge (its brain, the .brain/ of each repo, the brain of a persona), so a sentence that says "brain"
+// and not which one blocks once. A name: a folder name ending in -brain, the name of a brain of this machine or of its domain
+// folder, or a capitalized name after the word ("v braine Alice", "do brainu domény Acme"). The plural ("všetky
+// brainy"), code, link targets, „quotes“ and "second brain" do not count. 108 of 2190 final replies of 7 days (4.9 %); the
+// write line of a brain names it (formatWriteResult), so a save hands the agent the name.
+const BRAIN_WORD = /(?<![\p{L}\p{N}_\-\/.@])brain(?:u|e|om)?(?![\p{L}\p{N}_\-\/]|\.[\p{L}\p{N}])/iu;
+const BRAIN_NAMED = /[\p{L}\p{N}_.]+-brain(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_-])[Bb]rain(?:u|e|om)?\s+(?:domény\s+|persony\s+)?(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})/u;
+/** The first sentence of a reply that says "brain" without naming which one, or null; `names()` gives the known names. */
+export function vagueBrain(text, names = () => []) {
+  const prose = String(text || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/\]\((?:<[^>]*>|[^)\s]*)\)/g, ']').replace(/„[^“\n]*“/g, ' ');
+  let known;
+  for (const s of replySentences(prose)) {
+    if (!BRAIN_WORD.test(s.replace(/`[^`\n]*`/g, ' ').replace(/second\s+brain/giu, ' ')) || BRAIN_NAMED.test(s)) continue;
+    if (known === undefined) {
+      const list = [...new Set(names().filter(Boolean))];
+      known = list.length ? new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${list.map(escapeRe).join('|')})(?![\\p{L}\\p{N}_-])`, 'iu') : null;
+    }
+    if (!known?.test(s)) return s.replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+  return null;
+}
+/** Names of the brains of this machine and of their domain folders (only when the check needs them). */
+const machineBrainNames = (brainDir) => [brainDir, ...knownBrains()].flatMap((d) => [brainName(d), fs.existsSync(path.join(path.dirname(d), DOMAIN_MARKER)) ? path.basename(path.dirname(d)) : null]);
+export const VAGUE_BRAIN_REASON = (sentence, name) => `the reply says "brain" and not which one: "${sentence}". Name the brain in that sentence (${name ? `this session's brain is ${name}; ` : ''}another brain by the name of its folder), e.g. "do brainu ${name || '<meno>-brain'}" (operator 2026-12-22: "chcem aby brain bol menovaný konkrétne", P-061)`;
 export const GIVEN_SECRET_REASON = (item, label) => `the operator gave "${label}" through the card in this turn, and the item "${item.slice(0, 120)}" still asks for it (report-9f64524c, operator 2026-12-22: "pýtaš sa ma heslo k AP Cudy, pritom som ti ho práve poslal"). Drop it, or keep only the part still open, and write the handover block again with that change`;
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
@@ -304,7 +334,8 @@ export async function run(input) {
   const left = typeof msg === 'string' ? uncommittedShared(before.own_edits) : [];
   if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
   const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at) }) : null;
-  const violation = left.length && !input.stop_hook_active ? [UNCOMMITTED_REASON(left), other].filter(Boolean).join('. Also: ') : other;
+  const vague = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? vagueBrain(msg, () => machineBrainNames(ctx.brainDir)) : null;
+  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null].filter(Boolean).join('. Also: ');
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();

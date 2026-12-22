@@ -9,6 +9,7 @@ import { turnLifts } from './bypass.mjs';
 import { checkBrainFile } from './brain-checks.mjs';
 import { withLock as dirLock, stamp, live } from './lock.mjs';
 import { dataPath, dataRel, dataLayoutVersion, layoutFor } from './layout.mjs';
+import { brainName } from './brain-id.mjs';
 import { readHolderRecord, mergeTopicOps, splitTema, listTopicRecords } from './topic-files.mjs';
 import { INDEX_FILE, hasDataIndex, refreshIndex, commitIndexAfterMerge, indexWriteError, refreshDeployIgnores, formatDeployIgnores } from './data-index.mjs';
 
@@ -1017,7 +1018,7 @@ function applyOps(brainDir, ops, touched, deferred) {
 function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, spare, keep, journal, mtimes }) {
   const { brainDir } = ctx;
   const staged = git(['diff', '--cached', '--quiet'], { cwd: brainDir });
-  const result = { committed: false, sha: null, sync: null, unpushed: unpushedCount(brainDir), warnings: [], deployIgnores };
+  const result = { committed: false, sha: null, brain: brainName(brainDir), sync: null, unpushed: unpushedCount(brainDir), warnings: [], deployIgnores };
   if (deployIgnores.length) result.warnings.push(formatDeployIgnores(deployIgnores));
   if (!staged.ok) {
     const commit = gitRetry(['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} ${message}`], { cwd: brainDir, env });
@@ -1070,9 +1071,11 @@ export function writePolicyFile(brainDir, thread, next, message, { lifts } = {})
   return formatWriteResult(brainWrite({ brainDir, thread, policy: loadPolicy(brainDir), ...(lifts ? { lifts } : {}) }, { ops: [{ path: rel, content: `${JSON.stringify(next, null, 2)}\n` }], message }), [rel]);
 }
 
+/** The result of a brain write; the line names the brain (operator 2026-12-22: the reply names it, not only "do brainu"). */
 export function formatWriteResult(res, paths) {
   const lines = [];
-  lines.push(`${res.committed ? 'written' : 'unchanged'}: ${paths.join(', ')}${res.sha ? ` (${res.sha})` : ''}`);
+  const where = [res.brain, res.sha].filter(Boolean).join(' ');
+  lines.push(`${res.committed ? 'written' : 'unchanged'}: ${paths.join(', ')}${where ? ` (${where})` : ''}`);
   if (res.background) lines.push('pushed in the background: a push that fails comes back as a task (P-040)');
   else if (res.unpushed > 0) lines.push(`unpushed: ${res.unpushed}`);
   lines.push(...res.warnings);
