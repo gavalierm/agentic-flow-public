@@ -12,6 +12,7 @@ import { bellContinuation, activeTimer, turnRunning } from './waker.mjs';
 import { brainWrite, brainSync, readHolder, currentBranch, withBrainLock, isHolderOf } from './brain.mjs';
 import { freeHandover, renderHandover, checkHandover, handoverNextStep, handoverQuestions, handoverTasks, sectionItems } from './brain-checks.mjs';
 import { turnFields } from './topic-state.mjs';
+import { joinParentGroupLater } from './t3-group.mjs';
 import { pendingBuffers, flushBuffer } from './logs.mjs';
 import { readTopics } from './records.mjs';
 import { isValidId } from './keys.mjs';
@@ -571,6 +572,8 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
     thread = d?.threadId ?? d?.thread?.threadId ?? d?.thread?.id ?? d?.id ?? null;
   } catch { thread = String(r.stdout || '').trim().split(/\s+/)[0] || null; }
   if (!thread || !/^[A-Za-z0-9._:-]{1,200}$/.test(thread)) return failed(`no thread id in output of ${cmd.join(' ')}`);
+  // The T3 group of this thread, as the T3 tool gives it (alice 2026-12-22); only after a real start, not with a test's `run`.
+  if (run === spawnSync) joinParentGroupLater(thread, ctx.thread);
   return { ok: true, thread, model, effort };
 }
 

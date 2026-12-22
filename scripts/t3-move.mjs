@@ -32,9 +32,9 @@ export async function rpcCall(method, payload, { token, home = t3Home(), timeout
   });
 }
 
-/** A short token of this machine's T3 server for the move (read and operate, 15 minutes). */
-export function issueToken({ run, platform } = {}) {
-  const r = runCli('t3 auth session issue', ['--scope', 'orchestration:read', '--scope', 'orchestration:operate', '--ttl', '15m', '--token-only', '--label', 'workflow-t3-move'], { run, platform });
+/** A short token of this machine's T3 server (read and operate, 15 minutes); `label` names its use. */
+export function issueToken({ run, platform, label = 'workflow-t3-move' } = {}) {
+  const r = runCli('t3 auth session issue', ['--scope', 'orchestration:read', '--scope', 'orchestration:operate', '--ttl', '15m', '--token-only', '--label', label], { run, platform });
   const token = r.ok ? r.stdout.trim().split('\n').pop() : '';
   if (!token) throw new Error(`no T3 token (${r.reason})`);
   return token;
