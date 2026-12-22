@@ -73,6 +73,13 @@ const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.
 // report-b30f9120 (operator 2026-12-22: "Prepísal si heslo do chatu"): the text is shown when Stop runs, so the block cannot
 // take it back; it makes the agent say at once that the value is exposed, and not repeat it (the next reply named it again).
 export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value (${hit.word}, ${hit.length} characters). It is in the chat now: tell the operator in one sentence that this value counts as exposed, and do not write it again, also not to correct it. A secret goes into local/tajomstva/ and a reply names only its path (P-018, workflow:secrets); a secret from the operator comes through the request_secret card ("požiadaj o heslo" means the card)`;
+// Operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie,
+// zdroje". 7 of 9 offers to verify in 14 days followed an operator question, order or report ("skús vyhodnotiť, prečo
+// fotopasce klesajú" got "Mám zistiť príčinu poklesu?"). Only an item that offers the check within its first words ("Mám
+// vrátiť X a potom overiť" asks for a change); "Ako mám …?" asks for input.
+const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša)(?:[ťt]|l)|pozrie[ťt]|pozrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
+export const verifyOffer = (reply) => (reply.questions || []).find((q) => VERIFY_OFFER_RE.test(q.trim())) || null;
+export const VERIFY_OFFER_REASON = (item) => `the item "${item.slice(0, 120)}" offers to verify or find out: that is the work, not a question for the operator (P-019, operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie, zdroje"). Do it now and answer with the result and its sources, and write the handover block again without that question. Ask the operator only for what the check needs from them (an input, access, a consent to change a live system, a cost), and name it`;
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
 // blocks: the block re-ran the agent and the operator got a message about a line ("Opravujem jednu vec: … riadok stavu …
@@ -169,6 +176,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.onlyProtocol && !protocolOnly) return STATE_ONLY_REASON;
   if (reply.legacyOperator) return LEGACY_HEADING_REASON;
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
+  const offer = verifyOffer(reply);
+  if (offer) return VERIFY_OFFER_REASON(offer);
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
   // Operator 2026-12-11: the items of the reply are not counted. The items live in the handover and the reply names them

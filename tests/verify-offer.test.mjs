@@ -1,0 +1,19 @@
+// keep: guarded
+// An offer to verify is no answer (operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala
+// byť: overil som to a áno/nie, zdroje"): Stop blocks a question item that offers the check; a question for input passes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseReply } from '../scripts/protocol.mjs';
+import { violationOf, VERIFY_OFFER_REASON } from '../hooks/stop.mjs';
+
+const end = (item) => `Výsledok.\n\n**Otázky na operátora:**\n1. ${item}\n\n**Stav:** otázka`;
+const check = (item) => { const msg = end(item); return violationOf({ msg, reply: parseReply(msg), facts: [], alarms: { timers: [], background: [], awaiting: [] }, factsState: 'otázka', turnSource: 'operator' }); };
+
+test('Stop: a question item that offers to verify or find out blocks; a question for input passes', () => {
+  for (const item of ['Mám zistiť, či sa podpis dá vypnúť oficiálne v admine?', 'Mám to overiť skúškou na routri?', 'Chceš, aby som overil, či musíme uvádzať VOP?', 'Mám pozrieť vzhľady e-mailov a navrhnúť opravu?']) {
+    assert.equal(check(item), VERIFY_OFFER_REASON(item), item);
+  }
+  for (const item of ['Ako mám opravu overiť?', 'Kedy prejde účtovníčka na WG?', 'Mám v pätičke nahradiť telefón pevným číslom?']) {
+    assert.notEqual(check(item)?.startsWith('the item'), true, item);
+  }
+});
