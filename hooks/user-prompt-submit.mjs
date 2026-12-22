@@ -192,7 +192,7 @@ export const DIRECTION_LINE = 'a correction or praise of the operator is a direc
  * every turn with the operator's own text carries it at the end of the context, where the agent decides. The thread of
  * tymy.sk planned the access to Search Console from training and read lines 1-40 of the skill with the workaround on line 43.
  */
-export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, tool or person: search the brain first (find with its name, read the matching record whole), training after; the brain wins. No guess: every claim and every step of an instruction has a source read in this session or a try. A question, order or report of the operator orders the answer: find it out now and answer with the result and its sources, do not offer to check; say you do not know only after a failed try, with what you tried (P-019)';
+export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, tool or person: search the brain first (find with its name, read the matching record whole), training after; the brain wins. No guess: every claim and every step of an instruction has a source read in this session or a try. A try runs or reads what exists; to answer a question or report it builds nothing new (download, install, new script or code): that is a change, propose it (P-063). A question, order or report of the operator orders the answer: find it out now and answer with the result and its sources, do not offer to check; say you do not know only after a failed try, with what you tried (P-019)';
 
 /**
  * P-077 (operator 2026-12-17: „keď chcem nejaký artefakt, skoro vždy poviem, nech to spraví formou board … keď mu

@@ -169,7 +169,7 @@ export function threadLink(label, thread) {
 }
 
 /** The sentence a thread that only handed a request over gives its operator (operator 2026-11-30); `link` from threadLink. */
-export const passedLine = (link) => `tell the operator: "Tvoja úloha beží vo vlákne ${link}, ďalej komunikuj priamo tam." The request is that thread's now: do not work on it here, wait for it, watch it or pass its result on (operator 2026-11-30)`;
+export const passedLine = (link) => `tell the operator: "Tvoja úloha beží vo vlákne ${link}, ďalej komunikuj priamo tam." The request is that thread's now, with all it needs (research, a rule or persona change): do not work on it here, wait for it, watch it or pass its result on; end the turn with that sentence unless the operator asked for more here (operator 2026-11-30; P-079, Alice 2026-12-22: 130 s of work after the start)`;
 
 /**
  * A time for a human (agent text the operator reads): the machine's local time with its zone, "2026-11-14 00:30 CET".
