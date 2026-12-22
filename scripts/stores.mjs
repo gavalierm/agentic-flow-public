@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DOMAIN_MARKER, WORKFLOW_CONFIG, LOCAL_CONFIG, PERSONA_BRAIN, BRAIN_COMMIT_TAG, brainExists } from './config.mjs';
+import { DOMAIN_MARKER, WORKFLOW_CONFIG, LOCAL_CONFIG, PERSONA_BRAIN, BRAIN_COMMIT_TAG, brainExists, machineName } from './config.mjs';
 import { git, listFiles, readJson, realPathLoose, toPosix } from './util.mjs';
 import { domainRepos, knowledgeDirs, cloneDecisionIds } from './repo-knowledge.mjs';
 import { dataPath, layoutOf } from './layout.mjs';
@@ -23,6 +23,11 @@ export const lc = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' 
 /** Visible subfolders, never through a symlink (an old name of a renamed domain points to the same folder). */
 export function subdirs(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => path.join(dir, e.name)); } catch { return []; }
+}
+
+/** A brain is shared when its logs name a machine other than this one (a domain brain 2026-12-22: logs of two machines). */
+export function sharedBrain(brainDir, here = machineName()) {
+  return Boolean(brainDir) && subdirs(dataPath(brainDir, 'logs')).some((d) => path.basename(d) !== here);
 }
 
 /** Brain a project folder points to (local/workflow.json, then .workflow.json; "." is the folder itself), without git. */

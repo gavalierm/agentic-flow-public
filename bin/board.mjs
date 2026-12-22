@@ -6,7 +6,8 @@
 //   board.mjs serve [--port <n>] [--root <dir>] [--follow-release]   run the server in this process; --follow-release
 //                                                   (under a service manager that restarts it) ends it when the plugin
 //                                                   moves to another version, so the page and the server are one code
-//   board.mjs url                                   print the link of the running board
+//   board.mjs url                                   print the link of the board; starts it when none runs (not under a
+//                                                   public address: a service keeps that one)
 //   board.mjs stop                                  stop the server
 //   board.mjs snapshot --out <page.html> [--root <dir>]   the page with the state inside, no server
 //   board.mjs public [<https://…>|--clear]          the public address of the board (a tunnel): print, set or clear it
@@ -77,8 +78,12 @@ try {
     process.stdout.write(`${pageLink(file) || fail('board: no address of the page; see `board.mjs url`')}\n`);
     process.exit(0);
   } else if (cmd === 'url') {
-    if (!(await answers(cfg))) fail('board: no board runs; start it with `board.mjs start`');
-    process.stdout.write(`${link(cfg)}\n`);
+    // The operator asks for the page, not for a state (report-6b6b8054: "no board runs" and the agent said the page was down).
+    if (!(await answers(cfg))) {
+      if (cfg.url) fail('board: no board runs; its public address is kept by a service on this machine (board.mjs public), start that service');
+      await startBoard(cfg);
+    }
+    process.stdout.write(`${link(boardConfig())}\n`);
   } else if (cmd === 'stop') {
     if (!(await answers(cfg)) || !alive(cfg.pid)) { process.stdout.write('board: no board runs\n'); process.exit(0); }
     process.kill(cfg.pid, 'SIGTERM');

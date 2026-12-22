@@ -11,6 +11,7 @@ import { readSkills } from './records.mjs';
 import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix, PART_GUIDE, SKILL_GUIDE, skillPartOf } from './skills-sync.mjs';
 import { dataLayoutVersion, topicHome, layoutFor, layoutVersions } from './layout.mjs';
 import { isTestFile, header, today, addDays, DEFAULT_TTL_DAYS, skillPlan, budgetLine } from './test-header.mjs';
+import { sharedBrain } from './stores.mjs';
 
 const TRIGGER = /^(Použi|Použij|Use)\b/i;
 
@@ -25,10 +26,10 @@ function principleIds() {
   try { return new Set(fs.readdirSync(dir).filter((f) => /^P-\d{3}\.md$/.test(f)).map((f) => f.slice(0, 5))); } catch { return null; }
 }
 
-/** Absolute paths (/..., ~/...) in a line, without trailing punctuation; placeholders (<x>, $X, *) are not checked. */
+/** Absolute paths (/..., ~/..., X:/..., X:\...) in a line, without trailing punctuation; placeholders (<x>, $X, *) are not checked. */
 function pathsIn(line) {
   const out = [];
-  for (const m of line.matchAll(/(?<![\w.$}-])(~\/|\/(?:home|root|opt|usr|etc|srv|var|tmp)\/)[^\s`'"()<>|;,]*/g)) {
+  for (const m of line.matchAll(/(?<![\w.$}-])(~\/|\/(?:home|root|Users|opt|usr|etc|srv|var|tmp)\/|(?<![\\/])[A-Za-z]:[\\/](?![\\/]))[^\s`'"()<>|;,]*/g)) {
     const p = m[0].replace(/[.:)\]]+$/, '');
     if (/[<>$*{}]/.test(p) || p.length < 3 || line[m.index + m[0].length] === '<') continue; // events.<thread>.log
     out.push(p);
@@ -37,6 +38,38 @@ function pathsIn(line) {
 }
 
 const expand = (p, home) => (p.startsWith('~/') ? path.join(home, p.slice(2)) : p);
+
+/** A drive path (D:/..., D:\...); C:/Windows and C:/Program Files are the same on every Windows machine. */
+const DRIVE = /^[A-Za-z]:[\\/]/;
+const WINDOWS_SYSTEM = /^[A-Za-z]:[\\/](?:Windows|Program(?: Files)?|ProgramData)(?:[\\/]|$)/i;
+/** A script of a skill named by its deployed path (…/.claude/skills/<name>/<file>). */
+const SKILL_SCRIPT = /\/\.claude\/skills\/[^/]+\/[^/]+\.(mjs|js|sh|py)$/;
+
+/** A path into the home folder of one user (/home/<user>/..., /root/..., /Users/<user>/...); the bare folder is a mention (a pattern in a check). */
+const HOME_LIKE = /^(?:\/home\/[^/]+|\/root|\/Users\/[^/]+)\/[^/]/;
+
+/**
+ * A path of one machine in a skill, which other machines and projects deploy under their own root (report-fb6822da:
+ * D:/... in SKILL.md and .py passed; report-d6cdaf3d: the absolute path of a script of the skill; report-2fba168b: 25
+ * files of 11 skills in the brain of two machines). In a brain that several machines use (shared) every such path is an
+ * error; elsewhere a script path and a Windows path warn and a path of this machine passes. [level, message] or null;
+ * ~/... is the same on every machine, C:/Windows and C:/Program Files on every Windows one.
+ */
+function machinePath(p, home, shared) {
+  if (p.startsWith('~/')) return null;
+  const posix = p.replace(/\\/g, '/');
+  if (SKILL_SCRIPT.test(posix) && !posix.startsWith(path.join(home, '.claude').split(path.sep).join('/') + '/')) {
+    const [, name, file] = posix.match(/\/\.claude\/skills\/([^/]+)\/([^/]+)$/);
+    return [shared ? 'error' : 'warn', `${p}: path of a skill script on one machine; write <projekt>/.claude/skills/${name}/${file} (another machine and project deploy the skill under their own root)`];
+  }
+  const drive = DRIVE.test(p) && !WINDOWS_SYSTEM.test(p) && !/\.\.\.|…/.test(p);
+  if (shared && (drive || HOME_LIKE.test(posix))) return ['error', `${p}: path of one machine in a brain that several machines use; write it from <projekt>, from the folder of the script, or keep it as a setting of the machine in local/`];
+  if (drive) return ['warn', `${p}: path of one Windows machine; other machines do not have it (name it from <projekt>, or let the script find it beside itself)`];
+  return null;
+}
+
+/** The brain of a skill folder <brain>/skills/<owner>/<name>, else null. */
+const skillBrain = (dir) => { const m = dir && String(dir).split(path.sep).join('/').match(/^(.*)\/skills\/(?:agentic|operator)\/[^/]+\/?$/); return m ? m[1] : null; };
 
 /** ~/agentic/alice/... when ~/agentic/Alice exists: the path from before the domain rename (P-052). */
 function oldDomainPath(abs, home) {
@@ -198,7 +231,8 @@ function partFindings({ name, dir, data, whole }) {
  * -> findings [{ level, line, code, message }]. layout: data layout of the topic home (2: fixed work paths are errors);
  * scriptTexts: { <file>: content } of scripts being saved (others are read from dir). Pure apart from filesystem reads.
  */
-export function checkSkill({ name, dir, text, owner, projectDir, home = os.homedir(), limit = 300, pendingScripts = [], removedScripts = [], known = null, layout = null, scriptTexts = {}, docs = {}, before = undefined, bodyLimit = SKILL_BODY_CHARS, docLimit = SKILL_DOC_CHARS }) {
+export function checkSkill({ name, dir, text, owner, projectDir, home = os.homedir(), limit = 300, pendingScripts = [], removedScripts = [], known = null, layout = null, scriptTexts = {}, docs = {}, before = undefined, bodyLimit = SKILL_BODY_CHARS, docLimit = SKILL_DOC_CHARS, shared = null }) {
+  const sharedHere = shared ?? sharedBrain(skillBrain(dir));
   const findings = [];
   const add = (level, line, code, message) => findings.push({ level, line, code, message });
   // Work files per topic (no scratch/: layouts 2, 3): a fixed work files path is an error (P-068).
@@ -250,6 +284,9 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
     if (known) for (const m of line.matchAll(SKILL_REF)) if (!known.has(m[1])) add('error', n, 'reference', `skill ${m[1]} does not exist in this project`);
     if (principles) for (const m of line.matchAll(/\bP-(\d{3})\b/g)) if (!NIST_CURVES.has(m[1]) && !principles.has(`P-${m[1]}`)) add('error', n, 'reference', `P-${m[1]} does not exist`);
     for (const p of pathsIn(line)) {
+      const machine = machinePath(p, home, sharedHere);
+      if (machine) { add(machine[0], n, 'environment', machine[1]); continue; }
+      if (DRIVE.test(p)) continue;
       const abs = expand(p, home);
       const renamed = oldDomainPath(abs, home);
       if (renamed) { add('error', n, 'path', `${p}: path from before the domain rename; now ${renamed.replace(home, '~')}`); continue; }
@@ -272,6 +309,13 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
   });
   scan(body.split('\n'), bodyStart, null);
   for (const [file, content] of Object.entries(allDocs)) scan(String(content).split('\n'), 0, file);
+  // The scripts go to the other machines too (report-fb6822da): a path of one machine in them; a test may hold such a fixture.
+  const scriptText = (f) => { if (f in scriptTexts) return String(scriptTexts[f]); try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
+  for (const f of own) {
+    const t = scriptText(f);
+    if (isTestFile(f, t)) continue;
+    t.split('\n').forEach((raw, i) => { for (const p of pathsIn(raw)) { const m = machinePath(p, home, sharedHere); if (m) findings.push({ level: m[0], line: 0, code: 'environment', message: `${f}:${i + 1}: ${m[1]}` }); } });
+  }
   if (owner === 'agentic' && data.origin === 'error' && !hasNie) add('warn', 0, 'nie-line', 'skill from an error has no "nie <wrong way>, lebo <why>" line (P-003)');
   // An appended section makes the skill a pile of additions instead of one procedure (operator 2026-11-08).
   if (additions >= 1) add('warn', 0, 'growth', `${additions} "## Doplnenie" section(s): merge them into one coherent body without loss of meaning (save skill --replace)`);
@@ -288,7 +332,7 @@ export function checkSkill({ name, dir, text, owner, projectDir, home = os.homed
   }
   // SKILL.md names the scripts the agent runs. A test and a module another file of the skill imports (a library, a fixture
   // of a test) are no entry point (2026-12-21: one save warned about 30 such files of one skill).
-  const fileText = (f) => { if (f in scriptTexts) return String(scriptTexts[f]); try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
+  const fileText = scriptText;
   const unnamed = own.filter((f) => !referenced.has(f));
   const imported = new Set(unnamed.length ? own.flatMap((f) => [...fileText(f).matchAll(/['"]\.\/([^'"/]+)['"]/g)].map((m) => m[1])) : []);
   for (const f of unnamed) if (!imported.has(f) && !isTestFile(f, fileText(f))) add('warn', 0, 'script', `${f} in the skill folder is not called from SKILL.md or its text files`);

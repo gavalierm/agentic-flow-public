@@ -11,6 +11,7 @@
 // 4. a forged harness notification (a <task-notification> block in the reply).
 // 5. the thread's own edits left uncommitted in a shared checkout (scripts/own-files.mjs uncommittedShared, operator 2026-12-15).
 // 6. a sentence that says "brain" and not which one (vagueBrain, operator 2026-12-22).
+// 7. an error of its own the reply admits in a turn that saved no lesson (ownErrorAdmission, P-003, report-9ee67dd8).
 // A last message that is only the skeleton (no result before the state line) is a skeleton error (the answer stayed folded
 // away, flow-public#37; plan O3), except in a turn the prompt hook told to end with only the state line (turn_protocol_only).
 // At most one block per turn (10.3): the second attempt passes (stop_hook_active), whatever it holds.
@@ -46,7 +47,7 @@ import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mj
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
 import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScans, resumeAtFor } from '../scripts/waker.mjs';
-import { transcriptTail, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
+import { transcriptTail, transcriptTurnTools, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
 import { brainName } from '../scripts/brain-id.mjs';
 import { knownBrains } from '../scripts/update.mjs';
@@ -57,7 +58,7 @@ import { startSweep } from '../scripts/auto-close.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
 import { uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
 
-export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
+export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-003', 'P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
 // T3 before 0.1.14 shows the operator only the last message of a turn and folds the earlier ones under "Worked for …": a note written
 // after a block hid the answer (operator 2026-11-03: "the payload I want is hidden, I get the operational message").
@@ -95,9 +96,8 @@ const BRAIN_WORD = /(?<![\p{L}\p{N}_\-\/.@])brain(?:u|e|om)?(?![\p{L}\p{N}_\-\/]
 const BRAIN_NAMED = /[\p{L}\p{N}_.]+-brain(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_-])[Bb]rain(?:u|e|om)?\s+(?:domény\s+|persony\s+)?(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})/u;
 /** The first sentence of a reply that says "brain" without naming which one, or null; `names()` gives the known names. */
 export function vagueBrain(text, names = () => []) {
-  const prose = String(text || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/\]\((?:<[^>]*>|[^)\s]*)\)/g, ']').replace(/„[^“\n]*“/g, ' ');
   let known;
-  for (const s of replySentences(prose)) {
+  for (const s of replySentences(replyProse(text))) {
     if (!BRAIN_WORD.test(s.replace(/`[^`\n]*`/g, ' ').replace(/second\s+brain/giu, ' ')) || BRAIN_NAMED.test(s)) continue;
     if (known === undefined) {
       const list = [...new Set(names().filter(Boolean))];
@@ -107,6 +107,22 @@ export function vagueBrain(text, names = () => []) {
   }
   return null;
 }
+/** The prose of a reply: without the hidden handover block, link targets and „quotes“. */
+const replyProse = (text) => String(text || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/\]\((?:<[^>]*>|[^)\s]*)\)/g, ']').replace(/„[^“\n]*“/g, ' ');
+
+// report-9ee67dd8 (Alice 2026-12-22): the agent wrote that its earlier question "bola chybná", fixed it only in the handover and
+// ended the turn without workflow:error; the operator had to ask whether the error was fixed. 14 days of transcripts of this
+// machine: 66 admissions of an own error, 40 of them in a turn that saved no lesson (P-003).
+const OWN_ERROR_RE = /(?<![\p{L}\p{N}])(?:moja\s+chyba|môj\s+omyl|(?:po)?mýlil[a]?\s+som|(?:zle|chybne|nesprávne|omylom)\s+som|som\s+(?:zle|chybne|nesprávne|omylom)(?![\p{L}\p{N}])|prehliad(?:ol|la)\s+som|(?:môj|moja|moje|moji|predchádzajúc\p{L}*|predošl\p{L}*|pôvodn\p{L}*|skorš\p{L}*)\s+(?:\S+\s+){0,6}?bol[aoi]?\s+(?:chybn|nesprávn|zl[áéýí](?!\p{L}))|my\s+mistake|i\s+was\s+wrong|i\s+made\s+a\s+mistake|i\s+misread)/iu;
+/** The first sentence of a reply that admits an error of the agent's own, or null (code and quotes are no admission). */
+export function ownErrorAdmission(text) {
+  for (const s of replySentences(replyProse(text))) if (OWN_ERROR_RE.test(s.replace(/`[^`\n]*`/g, ' '))) return s.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return null;
+}
+/** The turn saved a lesson or reported an error (P-003): skill workflow:error, error.mjs, save.mjs skill or rule. */
+export const savedLesson = (tools) => tools.some((t) => (t.name === 'Skill' && /(?:^|:)error$/.test(String(t.input.skill || ''))) || (t.name === 'Bash' && /(?:^|[\s/'"])(?:error\.mjs|save\.mjs\s+(?:skill|rule))(?![\p{L}\p{N}])/u.test(String(t.input.command || ''))));
+export const OWN_ERROR_REASON = (sentence) => `the reply admits an error of your own: "${sentence}", and this turn saved no lesson. An error becomes a skill (P-003): when a way failed, save the working way now with skill workflow:error (a skill, a rule for behaviour, with the line "nie <zlý spôsob>, lebo <prečo>"); a fix in the handover alone is not enough (report-9ee67dd8). An error of the workflow or the mail is reported, not saved. A slip with no lesson (a typo, a count) needs nothing more`;
+
 /** Names of the brains of this machine and of their domain folders (only when the check needs them). */
 const machineBrainNames = (brainDir) => [brainDir, ...knownBrains()].flatMap((d) => [brainName(d), fs.existsSync(path.join(path.dirname(d), DOMAIN_MARKER)) ? path.basename(path.dirname(d)) : null]);
 export const VAGUE_BRAIN_REASON = (sentence, name) => `the reply says "brain" and not which one: "${sentence}". Name the brain in that sentence (${name ? `this session's brain is ${name}; ` : ''}another brain by the name of its folder), e.g. "do brainu ${name || '<meno>-brain'}" (operator 2026-12-22: "chcem aby brain bol menovaný konkrétne", P-061)`;
@@ -335,7 +351,10 @@ export async function run(input) {
   if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
   const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at) }) : null;
   const vague = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? vagueBrain(msg, () => machineBrainNames(ctx.brainDir)) : null;
-  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null].filter(Boolean).join('. Also: ');
+  // The transcript is read only for a reply that admits an error (about 5 turns a day on this machine).
+  const admitted = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? ownErrorAdmission(msg) : null;
+  const ownError = admitted && !savedLesson(transcriptTurnTools(input.transcript_path, before.turn_started_at || '')) ? admitted : null;
+  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null, ownError ? OWN_ERROR_REASON(ownError) : null].filter(Boolean).join('. Also: ');
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();

@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git, readJson, writeJson, localTime, fileLink } from './util.mjs';
 import { BRAIN_COMMIT_TAG, machineName } from './config.mjs';
-import { domainBrains, subdirs } from './stores.mjs';
+import { domainBrains, sharedBrain } from './stores.mjs';
 import { dataPath, dataRel } from './layout.mjs';
 import { listTopicRecords, topicRecordBefore } from './topic-files.mjs';
 import { localIdentity, sameIdentity } from './authors.mjs';
@@ -121,9 +121,6 @@ function documents(t, repos) {
   return docs.filter((d) => !d.url || (!urlSeen.has(d.url) && urlSeen.add(d.url)));
 }
 
-/** A brain is shared when its logs name a machine other than this one. */
-const sharedBrain = (b, here) => { try { return subdirs(dataPath(b.dir, 'logs')).some((d) => path.basename(d) !== here); } catch { return false; } };
-
 /**
  * The work of the others since the marks: { root, since, first, brains: [{ name, domain, topics, cancelled, decisions,
  * skills }], tips: { dir: sha }, pulled }. `since` (ms) reads a window and leaves the marks; `all` keeps the work of
@@ -134,7 +131,7 @@ export function missed({ root = null, ctx = null, since = null, all = false, pul
   if (!base) return { root: null, brains: [], tips: {} };
   const brains = domainBrains(base);
   const here = machineName(env);
-  const shared = brains.filter((b) => sharedBrain(b, here)).map((b) => b.dir);
+  const shared = brains.filter((b) => sharedBrain(b.dir, here)).map((b) => b.dir);
   const pulled = pull && shared.length ? pullBrains(shared) : {};
   const marks = readMarks(env);
   const tips = {};

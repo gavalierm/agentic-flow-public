@@ -149,7 +149,7 @@ export function nonEnglishScriptTokens(base, skillText = '', scriptNames = [base
 }
 function checkScriptName(src, base, skillText, scriptNames, flag = '--script') {
   const bad = nonEnglishScriptTokens(base, skillText, scriptNames);
-  if (bad.length) fail(`${flag} ${src}: the name must be English; not English: ${bad.join(', ')}. Name the action and its target, e.g. \`deploy-cloudflare.sh\`, not \`nasad-produkciu.sh\` or \`deploy-production.sh\`. A proper name (product, supplier, service) passes when the skill text names it with a capital letter, e.g. \`Cloudflare\` (P-049)`);
+  if (bad.length) fail(`${flag} ${src}: the name must be English; not English: ${bad.join(', ')}. Name the action and its target, e.g. \`deploy-cloudflare.sh\`, not \`nasad-produkciu.sh\` or \`deploy-production.sh\`. A proper name (product, supplier, service) passes when the skill text names it with a capital letter, e.g. \`Cloudflare\`. A saved script with such a name (also in a fix): save it under the English name, drop the old one in the same call (--remove-script <old name>) and change its calls in the text (--sed) (P-049)`);
 }
 
 /**
@@ -1253,7 +1253,13 @@ function sizesBefore(dir, oldText, pendingDocs) {
   return { body: oldText === null ? null : parseFrontmatter(oldText).body.length, docs: Object.fromEntries(Object.keys(pendingDocs).map((f) => [f, f in saved ? saved[f].length : null])) };
 }
 const skillBudget = (ctx) => ({ bodyLimit: ctx.policy?.limits?.skill_body_chars ?? SKILL_BODY_CHARS, docLimit: ctx.policy?.limits?.skill_doc_chars ?? SKILL_DOC_CHARS });
-const fileLine = (base, runner, file) => (SKILL_DOC.test(base) ? `text file read on demand: ${file} (name it in SKILL.md with the situation it is read in)` : `script runs as: ${runner} ${file} (write this path in the skill text)`);
+/**
+ * The deployed file of a skill (rel: .claude/skills/<name>/<file>). A script is called in the skill text by <projekt>/<rel>:
+ * the brain goes to other machines and projects and each deploys the skill under its own root (report-d6cdaf3d: the line
+ * named the absolute path of this machine, the agent wrote it into SKILL.md and the call failed on a Windows machine).
+ */
+const fileLine = (base, runner, projectDir, rel) => (SKILL_DOC.test(base) ? `text file read on demand: ${toPosixPath(path.join(projectDir, rel))} (name it in SKILL.md with the situation it is read in)`
+  : `script runs as: ${runner} <projekt>/${toPosixPath(rel)} (write it so in the skill text, not the path of this machine; <projekt> here: ${toPosixPath(projectDir)})`);
 
 /**
  * Core tests of the skill system and the tests a save writes, before and after the save (scripts/skill-tests.mjs): a
@@ -1422,8 +1428,8 @@ function saveSkill(ctx) {
   out(notDeployed ? `not deployed to the project (${notDeployed}); it reaches the project at the next session start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}${deployedName !== name ? ` as skill ${deployedName}` : ''}`);
   const savedPart = parseFrontmatter(ops[0].content).data.part_of;
   if (savedPart && !notDeployed) out(`part of skill ${savedPart}: the harness does not list it and the Skill tool does not load it; its deployed guide is ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, PART_GUIDE))}, named in skill ${savedPart}`);
-  // P-052: the skill text calls its script by the deployed absolute path, never relative to the cwd or from scratch.
-  for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s)))));
+  // P-052: the skill text calls its script in the deployed folder from the project root, never relative to the cwd or from scratch.
+  for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), ctx.projectDir, path.join(PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s))));
   // Report 2026-11-17: the skill was called consistent with the decisions it cites; a valid decision of another topic it does not cite set its output.
   try { const line = uncitedLine(uncitedDecisions(ctx.brainDir, fullText)); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
@@ -1514,7 +1520,7 @@ function saveRepoSkill(ctx, repo, name) {
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (repo and deployed copy)`);
   if (rotation.line) out(rotation.line);
   out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);
-  for (const base of scripts) out(fileLine(base, runners.get(base), toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, name, base))));
+  for (const base of scripts) out(fileLine(base, runners.get(base), ctx.projectDir, path.join(PROJECT_SKILLS_DIR, name, base)));
 }
 
 /** State of a repo for whoever takes it over (`<repo>/agentic/HANDOVER.md`); the handover of a topic stays in brain (P-011). */

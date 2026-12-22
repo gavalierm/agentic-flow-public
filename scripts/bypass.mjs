@@ -347,10 +347,10 @@ export function awaitTranscriptToolUse(transcriptPath, toolUseId, timeoutMs = 20
   }
 }
 
-/** The text the main agent wrote in this turn so far (P-061, flow-public#32: an open dialog covers it). Without a turn start the last operator prompt bounds it. */
-export function transcriptTurnText(transcriptPath, since = '') {
+/** The content blocks the main agent wrote in this turn so far. Without a turn start the last operator prompt bounds it. */
+function turnBlocks(transcriptPath, since = '') {
   const text = transcriptTail(transcriptPath);
-  if (!text) return '';
+  if (!text) return [];
   let parts = [];
   for (const line of text.split('\n')) {
     let e;
@@ -362,9 +362,19 @@ export function transcriptTurnText(transcriptPath, since = '') {
     }
     if (e.type !== 'assistant' || e.isSidechain || !Array.isArray(content)) continue;
     if (since && e.timestamp && e.timestamp < since) continue;
-    for (const c of content) if (c?.type === 'text' && typeof c.text === 'string') parts.push(c.text);
+    for (const c of content) if (c) parts.push(c);
   }
-  return parts.join('\n');
+  return parts;
+}
+
+/** The text the main agent wrote in this turn so far (P-061, flow-public#32: an open dialog covers it). */
+export function transcriptTurnText(transcriptPath, since = '') {
+  return turnBlocks(transcriptPath, since).filter((c) => c.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
+}
+
+/** The tool calls of the main agent in this turn so far: [{ name, input }]. */
+export function transcriptTurnTools(transcriptPath, since = '') {
+  return turnBlocks(transcriptPath, since).filter((c) => c.type === 'tool_use').map((c) => ({ name: String(c.name || ''), input: c.input || {} }));
 }
 
 /** Harness permission refusals of this turn, read from the session transcript. Without a turn start the last operator prompt bounds it. */

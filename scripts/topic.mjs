@@ -79,12 +79,33 @@ export function codeCopyPath(ctx, id, repo = null) {
  * the record has one, the repo of the session. `repo`: that repo of the domain (a target repo of the topic, spec 4.5).
  */
 export function topicRepoDir(ctx, id, repo = null) {
-  const name = ctx.domain && ctx.brainDir ? repo || readTopicRecord(ctx.brainDir, id)?.repo : null;
-  if (name) {
-    const dir = path.join(ctx.domain.root, name);
-    if (fs.existsSync(path.join(dir, '.git'))) return dir;
-  }
-  return mainCheckout(ctx.projectDir);
+  return namedRepoDir(ctx, id, repo) || mainCheckout(ctx.projectDir);
+}
+
+/**
+ * The repo of the domain a topic names, or null: `repo`, else its record's `repo`, else its own target repo (repos.main,
+ * or the repo its project names). A discussion has no `repo` before topic.mjs copy: the copy of one created at the domain
+ * root went to <domain>/.worktrees/<domain>/ and failed, `topic.mjs repos` did not help (report-fd1e83f4, 2026-12-22).
+ */
+function namedRepoDir(ctx, id, repo = null) {
+  if (!ctx.domain || !ctx.brainDir) return null;
+  const record = repo ? null : readTopicRecord(ctx.brainDir, id);
+  const own = record && !record.repo ? targetRepos(ctx, record) : null;
+  const name = repo || record?.repo || (own && own.from !== 'default' ? own.main : null);
+  const dir = name ? path.join(ctx.domain.root, name) : null;
+  return dir && fs.existsSync(path.join(dir, '.git')) ? dir : null;
+}
+
+/**
+ * Refusal when the session folder is no repo, with the repos there; else null. The root of a domain counts as none even
+ * inside another repo (the pilot domain lies in the maintainer repo: a code topic from its root made a worktree of that
+ * repo, 2026-12-21).
+ */
+function noRepoRefusal(ctx, what, fix) {
+  if (!domainRootBrainDir(ctx.projectDir) && git(['rev-parse', '--git-dir'], { cwd: ctx.projectDir }).ok) return null;
+  const brain = ctx.brainDir ? realPathLoose(ctx.brainDir) : null;
+  const repos = fs.readdirSync(ctx.projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && fs.existsSync(path.join(ctx.projectDir, e.name, '.git')) && realPathLoose(path.join(ctx.projectDir, e.name)) !== brain).map((e) => e.name);
+  return `${what}: ${toPosix(ctx.projectDir)} is not a git repository; ${fix}${repos.length ? ` (repos here: ${repos.join(', ')})` : ''}; nothing written`;
 }
 
 // codeStart: the action starts a new thread that holds the topic. Code without a thread id (cron, e.g. issues/watch.sh of a
@@ -310,13 +331,8 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   if (kind === 'code' && !explicitProject && isPersonaProject(ctx)) throw new Error(`code topic ${id} would be created in persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir> (or --project ${ctx.projectDir} if the persona repo itself is the code)`);
   // A code topic changes one repo: from a folder that is none (the root of a domain) the worktree failed after the topic
   // was written and held (2026-12-19). Refused before any write, with the repos to pass.
-  // The root of a domain counts as none even inside another repo (the pilot domain lies in the maintainer repo: a code
-  // topic from its root made a worktree of that repo, 2026-12-21).
-  if (kind === 'code' && (domainRootBrainDir(ctx.projectDir) || !git(['rev-parse', '--git-dir'], { cwd: ctx.projectDir }).ok)) {
-    const brain = ctx.brainDir ? realPathLoose(ctx.brainDir) : null;
-    const repos = fs.readdirSync(ctx.projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && fs.existsSync(path.join(ctx.projectDir, e.name, '.git')) && realPathLoose(path.join(ctx.projectDir, e.name)) !== brain).map((e) => e.name);
-    throw new Error(`code topic ${id}: ${toPosix(ctx.projectDir)} is not a git repository; a code topic changes one repo: pass --project <repo dir>${repos.length ? ` (repos here: ${repos.join(', ')})` : ''}; nothing written`);
-  }
+  const noRepo = kind === 'code' ? noRepoRefusal(ctx, `code topic ${id}`, 'a code topic changes one repo: pass --project <repo dir>') : null;
+  if (noRepo) throw new Error(noRepo);
   guardThread(ctx, 'create', { allowWake: true, codeStart: newThread && !forThread });
   const asked = newTopicAsked(ctx);
   // The finished topic this thread replaces in place (replaceLines); not in a turn a message started (done --topic refuses there).
@@ -1099,11 +1115,15 @@ export function ensureCodeCopy(ctx, id, { repo: repoName = null } = {}) {
   // before the hook existed).
   if (fs.existsSync(path.join(copy, '.git'))) {
     finishWorktree(copy);
-    return { path: copy, branch, created: false, hook: installPushHook(copy) };
+    return { path: copy, branch, repo: copyRepoName(ctx, copy), created: false, hook: installPushHook(copy) };
   }
+  const named = namedRepoDir(ctx, id, repoName);
+  // Refused before the folder of the copy is made: the failed copy left an empty <domain>/.worktrees/<domain>/ (report-fd1e83f4).
+  const noRepo = ctx.domain && !named ? noRepoRefusal(ctx, `code copy of topic ${id}`, `the topic names no repo: topic.mjs repos ${id} <repo>, or pass --project <repo dir>`) : null;
+  if (noRepo) throw new Error(noRepo);
   fs.mkdirSync(path.dirname(copy), { recursive: true });
   if (ctx.domain) {
-    const repo = topicRepoDir(ctx, id, repoName);
+    const repo = named || mainCheckout(ctx.projectDir);
     // The brain is never checked out twice: a persona repo is its brain (P-024) and a second checkout would share its
     // index of records with a topic branch (the reason worktrees were refused before v3).
     if (ctx.brainDir && fs.realpathSync(repo) === fs.realpathSync(ctx.brainDir)) throw new Error(`code topic ${id}: ${repo} is the brain; a worktree of the brain is not allowed (P-024). Pass --project <code repo>`);
@@ -1113,7 +1133,7 @@ export function ensureCodeCopy(ctx, id, { repo: repoName = null } = {}) {
     const add = addWorktree(repo, copy, local ? [copy, branch] : remote ? ['-b', branch, copy, `origin/${branch}`] : newBranchArgs(branch, copy, newBranchBase(repo)));
     if (!add.ok) throw new Error(`git worktree add ${copy} (${branch}) failed: ${add.stderr.split('\n')[0]}`);
     seedWorktree(repo, copy);
-    return { path: copy, branch, created: true, worktree: true, hook: installPushHook(copy) };
+    return { path: copy, branch, repo: path.basename(repo), created: true, worktree: true, hook: installPushHook(copy) };
   }
   const clone = git(['clone', '--quiet', ctx.projectDir, copy]);
   if (!clone.ok) throw new Error(`clone of project into ${copy} failed: ${clone.stderr.split('\n')[0]}`);
@@ -1122,8 +1142,11 @@ export function ensureCodeCopy(ctx, id, { repo: repoName = null } = {}) {
     ? git(['checkout', '--quiet', '-b', branch, `origin/${branch}`], { cwd: copy })
     : git(['checkout', '--quiet', '-b', branch], { cwd: copy });
   if (!checkout.ok) throw new Error(`checkout ${branch} failed: ${checkout.stderr}`);
-  return { path: copy, branch, created: true, hook: installPushHook(copy) };
+  return { path: copy, branch, repo: copyRepoName(ctx, copy), created: true, hook: installPushHook(copy) };
 }
+
+/** The repo a code copy is of: in a domain the folder <domain>/.worktrees/<repo>/ it lies in, else the session's repo. */
+const copyRepoName = (ctx, copy) => (ctx.domain ? path.basename(path.dirname(copy)) : path.basename(mainCheckout(ctx.projectDir)));
 
 /** Task name reserved by spec 4.6: `topic/<topic>--obsah` carries the non-code content of a protected target branch. */
 export const RESERVED_TASKS = ['obsah'];
@@ -1436,10 +1459,11 @@ function copyTopicUnlocked(ctx, id, { operatorApproved = false, explicitProject 
   const discussion = isDiscussionTopic(topic);
   if (discussion && !operatorApproved) throw new Error(`topic ${id} is a discussion: its implementation is approved by the operator (D-0020). Show the operator the proposal and ask; only after an explicit yes: topic.mjs copy ${id} --operator-approved, then delegate.mjs prepare --implement web|code|ops`);
   if (!explicitProject && isPersonaProject(ctx)) throw new Error(`code copy of topic ${id} would be made of persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir>`);
-  const copy = ensureCodeCopy(ctx, id);
+  // --project names the repo of the copy, also over the topic's own target repos.
+  const copy = ensureCodeCopy(ctx, id, explicitProject && ctx.domain ? { repo: path.basename(mainCheckout(ctx.projectDir)) } : {});
   const rel = relPosix(ctx.projectDir, copy.path);
-  if (topic.copy === rel) return { ...copy, recorded: false };
-  const next = { ...topic, copy: rel, repo: path.basename(mainCheckout(ctx.projectDir)), ...(discussion ? { copy_approved: { by: 'operator', at: nowIso(), thread: ctx.thread } } : {}), updated: nowIso() };
+  if (topic.copy === rel && topic.repo === copy.repo) return { ...copy, recorded: false };
+  const next = { ...topic, copy: rel, repo: copy.repo, ...(discussion ? { copy_approved: { by: 'operator', at: nowIso(), thread: ctx.thread } } : {}), updated: nowIso() };
   const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic copy ${id}${discussion ? ' (operator approved)' : ''} by ${ctx.thread}` });
   return { ...copy, recorded: true, write };
 }
