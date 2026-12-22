@@ -27,6 +27,10 @@ import { git, removeTreeExcept, lexicallyInside } from './util.mjs';
 
 export const BACKUP_DIRS = Object.freeze(new Set([BACKUP_DIR, 'zaloha', 'zalohy']));
 export const BACKUP_KEEP = 3;
+/** The lifetime of the helper folder, told to the agent after a shell call of `work-dir.mjs --helper` (hooks/post-tool-use.mjs):
+ * an agent kept in it the data a build read in the next turn (2026-12-15). Not on stderr of work-dir.mjs: an agent read the
+ * path with 2>&1 and made folders named by this note in the clone of the workflow (a machine with Windows, 2026-12-22). */
+export const HELPER_NOTE = 'the end of this turn empties the helper folder (work-dir.mjs --helper): put there only what one step makes again (an export to read, a download, a log); a file a later turn, a build or a page reads goes to the work files folder itself (work-dir.mjs without --helper); read the path from stdout only, without 2>&1';
 export const SIZE_CHECK_MS = 60 * 60 * 1000;
 const SKIP = new Set(['node_modules', '.git']);
 /** A work copy of a skill that holds nothing new stays this long after its last change. */

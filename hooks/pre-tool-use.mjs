@@ -48,7 +48,7 @@ import { republishDeny, cloudDeny, proposalDeny, isPageTool } from '../scripts/a
 import { foreignAccount } from '../scripts/t3-projects.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
 import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
-import { knownBrains } from '../scripts/update.mjs';
+import { knownBrains, devClone } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
 
@@ -495,6 +495,61 @@ export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchor
   const lead = LEAD.exec(text);
   const rest = lead ? text.slice(lead[0].length) : text;
   return [rest.split(' ').slice(0, 2).join(' ')].filter(Boolean);
+}
+
+// The targets a part of a shell command makes a file or a folder at: a write program, an output redirect, a download
+// ('.' is the current folder: curl -O, wget without -O). Programs that copy write to the last operand.
+const INSTALL_WRITE = /^(?:mkdir|md|touch|tee|dd|unzip|new-item|ni|set-content|sc|out-file|add-content|ac|mklink)$/i;
+const INSTALL_COPY = /^(?:cp|mv|ln|install|rsync|copy-item|copy|move-item|mi|move)$/i;
+function partTargets(words, masked) {
+  const prog = words[0] || '';
+  const operands = words.slice(1).filter((w) => !w.startsWith('-'));
+  const out = [];
+  if (INSTALL_WRITE.test(prog)) out.push(...operands);
+  else if (INSTALL_COPY.test(prog) && operands.length) out.push(operands[operands.length - 1]);
+  else if (/^(?:curl|wget)$/i.test(prog)) {
+    const i = words.findIndex((w) => /^(?:-o|--output|-O|--output-document)$/.test(w) && !(prog === 'curl' && w === '-O'));
+    if (i > 0 && words[i + 1]) out.push(words[i + 1]);
+    else if (prog === 'wget' || words.some((w) => w === '-O' || w === '--remote-name')) out.push('.');
+  }
+  for (const r of masked.matchAll(/(?:^|[^\d&<>])>>?\s*([^\s&>][^\s]*)/g)) out.push(unmask(r[1]));
+  return out.filter((t) => !/^(?:\/dev\/null|\$null|nul)$/i.test(t));
+}
+
+/**
+ * A write into a release install after the shell changed into it (cd, pushd, chdir, Set-Location, sl): the workflow
+ * (PLUGIN_ROOT) or a repo of ~/services (D-0003), with a detached HEAD; { dir, root } or null. The write checks cannot see
+ * a target in a variable: `cd <install> && W=$(… 2>&1 | tail -1); mkdir -p "$W"` made 7 folders in the workflow clone of
+ * a machine with Windows (2026-12-22). A cd there to read, to run a script of the flow or to write elsewhere by a written
+ * path passes (218 such calls in 21 days on one machine, 0 refused); a development clone (a branch) is the maintainer's
+ * work. git runs only for a write after such a cd.
+ */
+export function installCd(command, cwd = process.cwd(), root = PLUGIN_ROOT, services = servicesDir()) {
+  const releaseOf = (dir) => {
+    for (const r of [root, realPathLoose(root)]) if (isInside(r, dir)) return root;
+    for (const s of [services, realPathLoose(services)]) {
+      const rel = path.relative(s, dir).split(/[\\/]/)[0];
+      if (isInside(s, dir) && rel && rel !== '..') return path.join(services, rel);
+    }
+    return null;
+  };
+  let dir = cwd;
+  let inside = releaseOf(cwd);
+  // Like shellDirs: the first word of each part (quoted text and heredoc bodies are data, `echo cd <install>` is no cd).
+  for (const masked of maskShell(command).split(/\s*(?:&&|\|\||;|\n|\|)\s*/)) {
+    const words = masked.trim().replace(/^[({]+\s*/, '').split(/\s+/).filter(Boolean).map(unmask);
+    if (/^(?:cd|pushd|chdir|set-location|sl)$/i.test(words[0] || '')) {
+      const d = /^-(?:literal)?path$/i.test(words[1] || '') ? words[2] : words[1];
+      if (!d || /[$`%]/.test(d) || d === '-') { inside = null; continue; }
+      dir = path.resolve(dir, gitBashPath(d === '~' ? os.homedir() : d.startsWith('~/') ? path.join(os.homedir(), d.slice(2)) : d));
+      inside = releaseOf(dir) || releaseOf(realPathLoose(dir));
+      continue;
+    }
+    // A target in a variable may be anywhere, the folder of the install too; a written path is judged where it leads.
+    const unsafe = inside && partTargets(words, masked).some((t) => /[$`%]/.test(t) || isInside(inside, path.resolve(dir, gitBashPath(t.startsWith('~/') ? path.join(os.homedir(), t.slice(2)) : t))));
+    if (unsafe && fs.existsSync(path.join(inside, '.git')) && !devClone(inside)) return { dir, root: inside };
+  }
+  return null;
 }
 
 /** The text names the target: a path as namesPath (absolute, relative or its file name), another word as a whole word. */
@@ -2149,6 +2204,13 @@ export function run(input) {
   if (bypass) return permissionOutput('deny', bypassReason(bypass, cwd));
 
   if (tool === 'Bash' || tool === 'PowerShell') {
+    const inst = installCd(toolInput.command || '', cwd);
+    if (inst) {
+      const flow = inst.root === PLUGIN_ROOT;
+      const way = flow ? `run its scripts by the full path from the project: node ${toPosix(path.join(PLUGIN_ROOT, 'bin'))}/<script>.mjs …, read it by the full path or git -C; the update is node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'check.mjs'))}`
+        : `run and read it by the full path; its release checkout is git -C ${toPosix(inst.root)} …`;
+      return permissionOutput('deny', `${toPosix(inst.dir)} is ${flow ? 'the installed workflow' : 'an installed release (~/services, D-0003)'} (P-014): no call writes after a cd into it, a relative path or a variable there writes into the release (2026-12-22: mkdir -p "$W" after cd made 7 folders in the workflow clone); ${way}`);
+    }
     const p = pluginScopeCall(toolInput.command || '');
     if (p) return permissionOutput('deny', `${p.call}: scope ${p.scope || 'user (default)'} turns it on in every session of this machine; install only for this repository: cd "${ctx.projectDir}" && <the same command> --scope project (or --scope local when it must not be committed)`);
   }

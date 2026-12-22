@@ -21,7 +21,7 @@ import { ensureDomainIcon } from './domain-icon.mjs';
 import { workDir, workTopic } from './topic-files.mjs';
 import { overview, overviewLines, obligationLines, isSupervisorSession, readMarks, FIRST_DAYS } from './overview.mjs';
 import { openPosts, freshPosts } from './notes.mjs';
-import { knownBrains } from './update.mjs';
+import { knownBrains, devClone } from './update.mjs';
 import { repoWorkFinding, HELPER_DIR } from './work-classes.mjs';
 import { migrateLocalMail } from './comms-migrate.mjs';
 import { operatorProfile } from './people.mjs';
@@ -75,10 +75,27 @@ export function registerHeldTopics(ctx, info, brainCurrent = false) {
   return res;
 }
 
-export function pluginVersionLine() {
-  const sha = shortSha(PLUGIN_ROOT);
-  const dirty = git(['status', '--porcelain'], { cwd: PLUGIN_ROOT }).stdout;
-  return `workflow ${sha}${dirty ? ' (local changes in plugin clone, P-014)' : ''}`;
+/**
+ * Paths in an installed release that no release brought: untracked files and folders, empty ones too (git status lists
+ * no empty folder), and folders git cannot open (Windows: a name over the path limit). An agent read the stderr note of
+ * work-dir.mjs as a path and made 7 empty folders in the clone; git status was empty and only a warning of the next update
+ * showed them (a machine with Windows, 2026-12-22). [] on a development clone (a branch): its new files are its work.
+ */
+export function installStrays(root = PLUGIN_ROOT) {
+  if (devClone(root)) return [];
+  const r = git(['ls-files', '--others', '--directory', '--exclude-standard'], { cwd: root });
+  const unread = [...String(r.stderr || '').matchAll(/could not open directory '([^']+)'/g)].map((m) => m[1]);
+  return [...new Set([...String(r.stdout || '').split('\n').filter(Boolean), ...unread])];
+}
+
+export function pluginVersionLine(root = PLUGIN_ROOT) {
+  const sha = shortSha(root);
+  const dirty = git(['status', '--porcelain'], { cwd: root }).stdout;
+  const strays = installStrays(root);
+  const line = `workflow ${sha}${dirty || strays.length ? ' (local changes in plugin clone, P-014)' : ''}`;
+  if (!strays.length) return line;
+  const shown = strays.slice(0, 3).map((p) => p.length > 80 ? `${p.slice(0, 77)}...` : p).join(', ');
+  return `${line}; the installed workflow holds ${strays.length} path(s) no release brought (${shown}): an agent wrote into it. Report it now: node ${toPosix(path.join(root, 'bin', 'error.mjs'))} report --title "write into the installed workflow" --text "<the paths; the call that made them, if this thread knows it>"; do not change or remove them, the maintainer decides (P-014)`;
 }
 
 /**

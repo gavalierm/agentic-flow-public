@@ -19,9 +19,7 @@ try {
   if (!dir) fail(`work-dir: no work files folder for ${ctx.projectDir}`);
   fs.mkdirSync(dir, { recursive: true });
   process.stdout.write(`${dir}\n`);
-  // The lifetime on stderr (stdout stays the path a script reads): an agent kept in _pomocne the data a build read in the
-  // next turn, and the end of the turn removed it (2026-12-15, a request for a domain skill to work around it).
-  if (args.helper) process.stderr.write(`the end of this turn empties ${dir}: put there only what one step makes again (an export to read, a download, a log); a file a later turn, a build or a page reads goes to the work files folder itself (work-dir.mjs without --helper)\n`);
+  // stdout is only the path: the lifetime of --helper comes from hooks/post-tool-use.mjs (HELPER_NOTE, scripts/work-classes.mjs).
 } catch (err) {
   fail(err.message);
 }

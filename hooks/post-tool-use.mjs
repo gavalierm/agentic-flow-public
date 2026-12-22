@@ -29,6 +29,7 @@ import { isMainTopic } from '../scripts/comms.mjs';
 import { contextTokens, compactNudge, sessionWindow, keptLine } from '../scripts/compact.mjs';
 import { takeScout } from '../scripts/scout.mjs';
 import { readImages, recordShown } from '../scripts/shown-images.mjs';
+import { HELPER_NOTE } from '../scripts/work-classes.mjs';
 
 export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
 
@@ -189,8 +190,14 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [shown, browserLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
+  const lines = [shown, browserLine(input), helperLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
+}
+
+/** HELPER_NOTE after a shell call that ran `work-dir.mjs --helper`, or null. */
+export function helperLine(input) {
+  if ((input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') || input.hook_event_name === 'PostToolUseFailure') return null;
+  return /\bwork-dir\.mjs\b[^\n;&|]*\s--helper\b/.test(String(input.tool_input?.command || '')) ? HELPER_NOTE : null;
 }
 
 /**

@@ -59,3 +59,37 @@ test('the stamp: only a dialog whose chosen option shows the whole text; the rec
     assert.equal(handStamp('node bin/comms.mjs send --stamp --text "a"'), null);
   } finally { await comms.stop(); fx.cleanup(); }
 });
+
+test('a standing approval (operator 2026-12-22): a dialog that says it stands stamps every later send of this exact text to this recipient', { skip: skipMail }, async () => {
+  const fx = setup({ second: true });
+  const cfg = path.join(fx.root, 'claude');
+  const transcript = path.join(cfg, 'projects', 'p', 'sid-2.jsonl');
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  // The approval lives in ~/.config/agentic-flow: a home of the fixture, never the machine's own (it got one in the first run).
+  const home = path.join(fx.root, 'home-b');
+  fs.mkdirSync(home, { recursive: true });
+  const env = { CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_SESSION_ID: 'sid-2', HOME: home };
+  const later = { CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_SESSION_ID: 'sid-3', HOME: home };
+  const comms = await startComms(fx, { senders: ['alice', 'bob'], brains: [[fx.project, fx.brain, 'alice'], [fx.projectB, fx.brainB, 'bob']] });
+  try {
+    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'discussion']).status, 0);
+    const stand = () => fx.runB('comms.mjs', ['standing', '--to', 'project/alpha', '--text', TEXT], { env });
+    const send = (text, e = later) => fx.runB('comms.mjs', ['send', '--level', 'steer', '--to', 'project/alpha', '--text', text, '--stamp'], { env: e });
+    // A yes for one send is no standing approval.
+    fs.writeFileSync(transcript, `${dialog('Áno, pošli')}\n`);
+    assert.match(stand().out, /standing refused/);
+    fs.appendFileSync(transcript, `${dialog('Áno, pošli', TEXT, 'Posielať tento pokyn trvalo, pri každom vydaní, bez otázky?')}\n`);
+    const kept = stand();
+    assert.equal(kept.status, 0, kept.out);
+    // A later session without a dialog: this text to this recipient goes stamped; another text or recipient does not.
+    const s = send(TEXT);
+    assert.equal(s.status, 0, s.out);
+    const id = /sent (\S+) \(steer\)/.exec(s.stdout)[1];
+    assert.match(fx.run('comms.mjs', ['receive', '--id', id]).stdout, /--- body \(instruction of an operator/);
+    assert.match(send(`${TEXT} Aj toto.`).out, /--stamp refused/);
+    assert.match(fx.runB('comms.mjs', ['send', '--level', 'steer', '--to', 'project/beta', '--text', TEXT, '--stamp'], { env: later }).out, /--stamp refused/);
+    assert.match(fx.runB('comms.mjs', ['standing', '--revoke', '--to', 'project/alpha'], { env: later }).stdout, /removed: 1/);
+    assert.match(send(TEXT).out, /--stamp refused/);
+    assert.ok(fs.existsSync(path.join(home, '.config', 'agentic-flow', 'standing-stamps.json')), 'the approval was kept in the home of the fixture');
+  } finally { await comms.stop(); fx.cleanup(); }
+});

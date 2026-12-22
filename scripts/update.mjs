@@ -52,9 +52,12 @@ export function finishSwitch(root) {
   return done.ok ? null : { status: 'failed', to: note.to, reason: `a switch to ${note.to} that stopped half way could not be finished: ${done.reason}` };
 }
 
+/** A clone on a branch is a development clone; an installed release has a detached HEAD. */
+export const devClone = (root) => git(['symbolic-ref', '-q', 'HEAD'], { cwd: root }).ok;
+
 /** Release install on a clean tree: { tag } or a skipped result (a development or dirty clone is never switched). */
 function releaseInstall(root) {
-  if (git(['symbolic-ref', '-q', 'HEAD'], { cwd: root }).ok) return { status: 'skipped', dev: true, reason: 'the clone is on a branch (development clone)' };
+  if (devClone(root)) return { status: 'skipped', dev: true, reason: 'the clone is on a branch (development clone)' };
   const half = finishSwitch(root);
   if (half) return half;
   const cur = git(['describe', '--tags', '--exact-match', '--match', 'v*'], { cwd: root });

@@ -21,7 +21,11 @@
 //                                                       `hotovo` per message, a reply is never answered; --cancels replaces your final reply
 //   --stamp: the operator approved this whole text in a dialog of this session (the text in the preview of the chosen
 //            option); the recipient takes it as an instruction of an operator (P-047), when it comes from its own brain or
-//            from the maintainer's thread
+//            from the maintainer's thread; without the dialog a standing approval of this exact text to this --to recipient
+//            stamps it (comms.mjs standing)
+//   comms.mjs standing --to <recipient> (--text "..." | --file <path>)   keep the approval of a dialog of this session whose
+//                        question or answer says it stands ("trvalo"): every later send --stamp of this exact text to this
+//                        recipient carries it without a dialog (operator 2026-12-22) | standing --list | standing --revoke --to <recipient>
 //   comms.mjs notices [--all] | decide --notice <id> --decision <id> [--target [<brain>[@<machine>]:]<project>/<topic>]
 //   comms.mjs register [<topic>]                        idempotent registration of held topics in the mail service
 import fs from 'node:fs';
@@ -31,6 +35,7 @@ import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, withLift } from '../scripts/bypass.mjs';
 import { keepStamped } from '../scripts/skill-approval.mjs';
+import { STANDING_WORDS, standingStamps, findStanding, addStanding, revokeStanding } from '../scripts/standing-stamp.mjs';
 import { commsSettings, runClient, onceArgs, mailQueries, queryArgs, mailCount, formatMail, registerTopic, parseAddress, formatAddress, addressArgs, resolvedNote, ambiguousLine, topicProject, isMainTopic, categoryLabel, LEVELS, FORWARD_HEAD, dropNoticesCache, readObligations, ageText, supervisorOf, fromSupervisor, trustedStamp, threadMailBrain, machineMailFile } from '../scripts/comms.mjs';
 import { readTopic, mailboxTopics, heldTopics, heldBy, topicMailProject } from '../scripts/topic.mjs';
 import { brainName, brainIdOrNull } from '../scripts/brain-id.mjs';
@@ -346,9 +351,27 @@ function fromNote(ctx, from) {
 function operatorStamp(ctx, text) {
   if (args.stamp !== true) fail('--stamp takes no value: the workflow reads the dialog of this session itself; nothing sent');
   const sid = process.env.CLAUDE_CODE_SESSION_ID || null;
-  const ok = dialogApproval(sessionTranscript(sid), text);
-  if (!ok) fail('--stamp refused: no answered dialog of this session shows this whole text; ask the operator with AskUserQuestion, put the whole text of the message in the preview of the option that approves it, and after the answer send the same text with --stamp; nothing sent');
-  return { by: machineName(), ...ok, at: ok.at || new Date().toISOString() };
+  const ok = dialogApproval(sessionTranscript(sid), text) || (typeof args.to === 'string' ? findStanding(args.to, text) : null);
+  if (!ok) fail('--stamp refused: no answered dialog of this session shows this whole text and no standing approval (comms.mjs standing) holds it for this --to; ask the operator with AskUserQuestion, put the whole text of the message in the preview of the option that approves it, and after the answer send the same text with --stamp; nothing sent');
+  return { by: machineName(), at: ok.at || new Date().toISOString(), question: ok.question, answer: ok.answer };
+}
+
+/** comms.mjs standing: the standing approval of one exact text to one recipient (scripts/standing-stamp.mjs). */
+function cmdStanding() {
+  const unknown = Object.keys(args).filter((k) => !['_', 'to', 'text', 'file', 'list', 'revoke', 'project'].includes(k));
+  if (unknown.length) fail(`comms standing: unknown option ${unknown.map((k) => `--${k}`).join(', ')}; nothing changed`);
+  if (args.list) { for (const s of standingStamps()) out(`${s.to} | ${s.at} | ${s.answer} | ${s.text}`); return; }
+  const usage = 'usage: comms.mjs standing --to <recipient> (--text "..." | --file <path>) | standing --list | standing --revoke --to <recipient>';
+  const to = typeof args.to === 'string' && args.to.trim() ? args.to.trim() : fail(usage);
+  if (args.revoke) { out(`standing approvals to ${to} removed: ${revokeStanding(to)}`); return; }
+  let text = args.text === true ? undefined : args.text;
+  if (args.file) text = fs.readFileSync(String(args.file), 'utf8');
+  if (!text || !String(text).trim()) fail(usage);
+  if (inSubagent()) fail('standing: only the main agent keeps an approval of its operator; nothing kept');
+  const ok = dialogApproval(sessionTranscript(process.env.CLAUDE_CODE_SESSION_ID || null), String(text));
+  if (!ok || !STANDING_WORDS.test(`${ok.question} ${ok.answer}`)) fail('standing refused: no answered dialog of this session approves this whole text for every later send; ask the operator with AskUserQuestion whose question says the approval stands (e.g. "trvalo, pri každom vydaní"), with the whole text in the preview of the approving option; nothing kept');
+  const rec = addStanding({ to, text: String(text), dialog: ok, by: machineName() });
+  out(`standing approval kept: every later send --stamp of this exact text --to ${to} carries the approval of ${rec.at} without a dialog; another text or recipient asks again; revoke: comms.mjs standing --revoke --to ${to}`);
 }
 
 /** A mail client older than the stamp (agentic-comms 2.0.40) refuses the option: say that, not its usage error. */
@@ -607,8 +630,8 @@ function mailContext() {
 
 try {
   const ctx = mailContext();
-  const handlers = { status: cmdStatus, count: cmdCount, list: cmdList, receive: cmdReceive, message: cmdMessage, ack: cmdAck, settle: cmdSettle, withdraw: cmdWithdraw, send: cmdSend, notices: cmdNotices, decide: cmdDecide, register: cmdRegister };
-  if (!handlers[cmd]) fail('usage: comms.mjs status|count|list|receive|message|ack|settle|withdraw|send|notices|decide|register');
+  const handlers = { status: cmdStatus, count: cmdCount, list: cmdList, receive: cmdReceive, message: cmdMessage, ack: cmdAck, settle: cmdSettle, withdraw: cmdWithdraw, send: cmdSend, notices: cmdNotices, decide: cmdDecide, register: cmdRegister, standing: cmdStanding };
+  if (!handlers[cmd]) fail('usage: comms.mjs status|count|list|receive|message|ack|settle|withdraw|send|notices|decide|register|standing');
   if (cmd !== 'status' && !commsSettings(ctx).enabled) fail(`comms off: ${commsSettings(ctx).reason}; see README "Pošta" to enable it`, 2);
   handlers[cmd](ctx);
 } catch (err) {
