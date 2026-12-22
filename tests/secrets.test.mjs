@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply } from '../scripts/secrets.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, givenSecrets, itemAsksGiven } from '../scripts/secrets.mjs';
 import { violationOf } from '../hooks/stop.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
@@ -92,4 +92,19 @@ test('a reply that writes out a secret value is blocked once at Stop, a path or 
   const reason = violationOf({ msg, reply: {}, facts: [], alarms: { awaiting: [] } });
   assert.match(reason, /secret value \(Heslo, 10 characters\).*do not write it again.*request_secret/);
   assert.doesNotMatch(reason, /8172635409/, 'the reason does not repeat the value');
+});
+
+test('an item that still asks for a secret the card gave in this turn is blocked once (report-9f64524c, operator 2026-12-22)', () => {
+  const call = { tool_name: 'mcp__t3-code__request_secret', tool_input: { label: 'Heslo správcu AP Office (Peter)', delivery: 'file' }, tool_response: { structuredContent: { status: 'saved', file: '/x/secrets/files/' + 'a'.repeat(32) } } };
+  const labels = givenSecrets(call);
+  assert.deepEqual(labels, ['Heslo správcu AP Office (Peter)']);
+  assert.deepEqual(givenSecrets({ ...call, tool_response: { structuredContent: { status: 'cancelled' } } }), [], 'a cancelled card gave nothing');
+  const stale = 'Pri návšteve u Petra zistiť heslo k AP Office a SSID, zabezpečenie a režim mesh.';
+  assert.equal(itemAsksGiven([stale], labels), stale);
+  for (const item of ['Pri návšteve zistiť SSID, zabezpečenie a režim mesh AP Office (heslo správcu už mám).', 'Zistiť heslo k routru Mikrotik.', 'Kedy prejde účtovníčka na WG?']) assert.equal(itemAsksGiven([item], labels), null, item);
+  const msg = `Heslo je uložené.\n\n**Úlohy pre operátora:**\n1. ${stale}\n\n**Stav:** otázka`;
+  const reply = { state: 'otázka', operator: [stale], questions: null, tasks: [stale], oldForm: [] };
+  const base = { msg, reply, facts: [], alarms: { timers: [], background: [], awaiting: [] }, factsState: 'otázka', turnSource: 'operator' };
+  assert.match(violationOf({ ...base, given: [{ label: labels[0] }] }), /gave "Heslo správcu AP Office \(Peter\)" through the card.*still asks for it/);
+  assert.equal(violationOf({ ...base, given: [] }), null, 'without a card in this turn the item stays');
 });

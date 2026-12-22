@@ -10,7 +10,7 @@ const end = (item) => `Výsledok.\n\n**Otázky na operátora:**\n1. ${item}\n\n*
 const check = (item) => { const msg = end(item); return violationOf({ msg, reply: parseReply(msg), facts: [], alarms: { timers: [], background: [], awaiting: [] }, factsState: 'otázka', turnSource: 'operator' }); };
 
 test('Stop: a question item that offers to verify or find out blocks; a question for input passes', () => {
-  for (const item of ['Mám zistiť, či sa podpis dá vypnúť oficiálne v admine?', 'Mám to overiť skúškou na routri?', 'Chceš, aby som overil, či musíme uvádzať VOP?', 'Mám pozrieť vzhľady e-mailov a navrhnúť opravu?']) {
+  for (const item of ['Mám zistiť, či sa podpis dá vypnúť oficiálne v admine?', 'Mám to overiť skúškou na routri?', 'Chceš, aby som overil, či musíme uvádzať VOP?', 'Mám pozrieť vzhľady e-mailov a navrhnúť opravu?', 'Mám cez router prečítať SSID a zabezpečenie AP (iba čítanie)?']) {
     assert.equal(check(item), VERIFY_OFFER_REASON(item), item);
   }
   for (const item of ['Ako mám opravu overiť?', 'Kedy prejde účtovníčka na WG?', 'Mám v pätičke nahradiť telefón pevným číslom?']) {

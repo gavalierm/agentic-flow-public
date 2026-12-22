@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
-import { removeSecretFiles, secretInReply } from '../scripts/secrets.mjs';
+import { removeSecretFiles, secretInReply, itemAsksGiven } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight } from '../scripts/brain.mjs';
@@ -77,9 +77,10 @@ export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value
 // zdroje". 7 of 9 offers to verify in 14 days followed an operator question, order or report ("skús vyhodnotiť, prečo
 // fotopasce klesajú" got "Mám zistiť príčinu poklesu?"). Only an item that offers the check within its first words ("Mám
 // vrátiť X a potom overiť" asks for a change); "Ako mám …?" asks for input.
-const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša)(?:[ťt]|l)|pozrie[ťt]|pozrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
+const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša|prečíta|zmera|porovna)(?:[ťt]|l)|(?:po|pre)zrie[ťt]|(?:po|pre)zrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
 export const verifyOffer = (reply) => (reply.questions || []).find((q) => VERIFY_OFFER_RE.test(q.trim())) || null;
 export const VERIFY_OFFER_REASON = (item) => `the item "${item.slice(0, 120)}" offers to verify or find out: that is the work, not a question for the operator (P-019, operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie, zdroje"). Do it now and answer with the result and its sources, and write the handover block again without that question. Ask the operator only for what the check needs from them (an input, access, a consent to change a live system, a cost), and name it`;
+export const GIVEN_SECRET_REASON = (item, label) => `the operator gave "${label}" through the card in this turn, and the item "${item.slice(0, 120)}" still asks for it (report-9f64524c, operator 2026-12-22: "pýtaš sa ma heslo k AP Cudy, pritom som ti ho práve poslal"). Drop it, or keep only the part still open, and write the handover block again with that change`;
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
 // blocks: the block re-ran the agent and the operator got a message about a line ("Opravujem jednu vec: … riadok stavu …
@@ -166,7 +167,7 @@ export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unrea
 export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null, given = [] }) {
   const secret = secretInReply(msg);
   if (secret) return SECRET_REPLY_REASON(secret);
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
@@ -178,6 +179,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const offer = verifyOffer(reply);
   if (offer) return VERIFY_OFFER_REASON(offer);
+  const stale = given.length ? itemAsksGiven(reply.operator, given.map((g) => g.label)) : null;
+  if (stale) return GIVEN_SECRET_REASON(stale, given.map((g) => g.label).join('", "'));
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
   if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
   // Operator 2026-12-11: the items of the reply are not counted. The items live in the handover and the reply names them
@@ -300,7 +303,7 @@ export async function run(input) {
   // the second attempt passes (10.3) and the next turn gets the line.
   const left = typeof msg === 'string' ? uncommittedShared(before.own_edits) : [];
   if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
-  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg) }) : null;
+  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at) }) : null;
   const violation = left.length && !input.stop_hook_active ? [UNCOMMITTED_REASON(left), other].filter(Boolean).join('. Also: ') : other;
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.

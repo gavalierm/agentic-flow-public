@@ -159,6 +159,33 @@ export function t3SecretFiles(input) {
   return [...out];
 }
 
+/** Labels of the values the operator gave through a request_secret card (status saved or a file); [] for any other call. */
+export function givenSecrets(input) {
+  if (!/(^|__)request_secret$/.test(String(input?.tool_name || ''))) return [];
+  const answer = JSON.stringify(input.tool_response ?? '');
+  if (!/saved|secretRef|secrets[\\/]+files/.test(answer)) return [];
+  const ti = input.tool_input || {};
+  return [ti.label, ...(ti.fields || []).map((f) => f?.label)].filter((l) => typeof l === 'string' && l.trim());
+}
+
+/*
+ * report-9f64524c (operator 2026-12-22: "pýtaš sa ma heslo k AP Cudy, pritom som ti ho práve poslal"): an item for the
+ * operator that still asks for a secret given through the card in this turn. The item asks (zistiť, zadať, poslať, aké…)
+ * for a secret word within 3 words and names the thing of the card (a word of 4+ letters of its label). "Zistiť SSID …
+ * (heslo už mám)" names the password far from the verb and passes.
+ */
+const plain = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const ASKS_SECRET_RE = /(?<![a-z])(?:zist|zad|posl|posle|dod|vypyt|zisk|najd|najs|napis|daj|das|ake|aky|aka|what|send|give|provide|enter|share|find)[a-z]*\s+(?:\S+\s+){0,3}?(?:hesl|kluc|token|pin(?![a-z])|password|passphrase|prihlasovac)/;
+const SECRET_WORDS = /^(hesl|kluc|token|pin$|password|passphrase|prihlasovac)/;
+export function itemAsksGiven(items, labels) {
+  const names = labels.flatMap((l) => plain(l).split(/[^a-z0-9]+/)).filter((w) => w.length >= 4 && !SECRET_WORDS.test(w));
+  if (!names.length) return null;
+  return (items || []).find((item) => {
+    const t = plain(item);
+    return ASKS_SECRET_RE.test(t) && t.split(/[^a-z0-9]+/).some((w) => w.length >= 4 && names.some((n) => w.startsWith(n.slice(0, Math.max(4, n.length - 2)))));
+  }) || null;
+}
+
 /** The target is a secret file this thread got from request_secret (thread state `secret_files`). */
 export const ownSecretFile = (state, abs) => isT3SecretFile(abs) && (state?.secret_files || []).includes(path.resolve(abs));
 
