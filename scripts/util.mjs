@@ -201,6 +201,9 @@ const GIT_CHANGES = new Set(['remote', 'checkout', 'switch', 'init', 'clone', 'w
 const gitMemo = new Map();
 const stableQuery = (args) => GIT_STABLE.some((q) => (q[0] === 'remote' ? args.length === 3 : args.length === q.length) && q.every((a, i) => args[i] === a));
 
+// The git hook of the repo a command runs: its time is part of the command (a timeout above names it, report-b06e5017).
+const GIT_HOOKED = { commit: 'pre-commit', push: 'pre-push', merge: 'pre-merge-commit' };
+
 export function git(args, { cwd, env, input, maxBuffer } = {}) {
   const memo = !env && input === undefined && stableQuery(args) ? `${path.resolve(cwd || process.cwd())}\0${args.join('\0')}` : null;
   if (memo && gitMemo.has(memo)) return { ...gitMemo.get(memo) };
@@ -217,7 +220,7 @@ export function git(args, { cwd, env, input, maxBuffer } = {}) {
   const out = {
     status: res.status,
     stdout: (res.stdout || '').trim(),
-    stderr: res.error?.code === 'ETIMEDOUT' ? `git ${args[0]} was stopped: the hook ran out of its time` : (res.stderr || '').trim(),
+    stderr: res.error?.code === 'ETIMEDOUT' ? `git ${args[0]} was stopped: the workflow hook ran out of its time${GIT_HOOKED[args[0]] ? ` (the ${GIT_HOOKED[args[0]]} hook of the repo runs inside git ${args[0]})` : ''}` : (res.stderr || '').trim(),
     ok: res.status === 0,
     error: res.error,
   };

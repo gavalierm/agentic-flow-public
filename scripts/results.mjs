@@ -484,9 +484,10 @@ const repoWrite = (ctx, g, message, opts = {}) => contentWrite(ctx, g.repo.dir, 
 /**
  * The second way of a write that began without a fetch (lazyFetch): the same write on a fetched clone. Not after a failure
  * of origin (own-clone.mjs remoteError): that one ends the same way and waits for the network a second time (10 s in
- * place of 5 with origin away, measured 2026-12-08).
+ * place of 5 with origin away, measured 2026-12-08). Nor after a commit the repo refused on the same origin (`refused`):
+ * its hook runs again and refuses again (report-b06e5017, 2026-12-22).
  */
-const again = (err, write) => { if (err?.remote) throw err; return write(); };
+const again = (err, write) => { if (err?.remote || err?.refused) throw err; return write(); };
 
 export function writeRepoResults(ctx, plans, { message }) {
   const failed = new Map();

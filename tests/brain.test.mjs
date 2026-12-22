@@ -246,6 +246,22 @@ test('own clone: a repo without origin is refused with the command, nothing writ
   } finally { fx.cleanup(); }
 });
 
+// report-b06e5017 (2026-12-22, twice): the lazy write of results that the repo's pre-commit refused was written again on a
+// fetched clone, so the 22 s hook ran twice and the end of the turn ran out of its time.
+test('results: a commit the repo hook refused is not written a second time', async () => {
+  const fx = cloneFixture();
+  try {
+    const hook = path.join(fx.repo, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(hook, `#!/bin/sh\necho run >> "${fx.root}/runs"\necho "hook refuses" >&2\nexit 1\n`);
+    fs.chmodSync(hook, 0o755);
+    const { startRepoResults } = await import('../scripts/results.mjs');
+    const repo = startRepoResults({}, [{ id: 't1', res: { repo: { dir: fx.repo, name: 'repo', ops: [{ path: 'topics/t1/a.sh', content: 'x\n' }] } } }], { message: 'results t1' });
+    await repo.done;
+    assert.match(repo.failed.get('t1') || '', /commit into repo \(main\) failed, nothing written: hook refuses/);
+    assert.equal(fs.readFileSync(path.join(fx.root, 'runs'), 'utf8'), 'run\n', 'the hook ran once');
+  } finally { fx.cleanup(); }
+});
+
 test('the removal of a closed topic that a stopped close left uncommitted is committed by the sync; a topic with a file left is not touched', () => {
   // doma-pc 2026-11-22: the thread held no topic any more, so no write of the workflow could commit or restore
   // the removal, and every update from origin was refused for good.

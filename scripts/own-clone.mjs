@@ -158,7 +158,16 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
   }
   // `message` as a function: read after `ops`, which may set what it names (the number of a decision, repo-knowledge.mjs).
   const commit = gitRetry(['commit', '--quiet', '-m', typeof message === 'function' ? message() : message], { cwd: dir, env });
-  if (!commit.ok) { drop(); throw new Error(`commit into ${name} (${branch}) failed, nothing written: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}`); }
+  if (!commit.ok) {
+    // The repo refused the commit (its own pre-commit hook, mostly): the same tree is refused again, so `refused` tells the
+    // caller not to write it a second time (report-b06e5017, 2026-12-22: the second run of a 22 s hook of the repo's tests
+    // ran the end of the turn out of its time). A lazy write pulls first: a newer origin is another tree, worth one more write.
+    const tip = () => git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${start()}`], { cwd: dir }).stdout;
+    const was = f ? null : tip();
+    const moved = !f && fetch().ok && tip() !== was;
+    drop();
+    throw Object.assign(new Error(`commit into ${name} (${branch}) failed, nothing written: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}`), { refused: !moved });
+  }
   result.committed = true;
   const pushArgs = ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`];
   const finish = (first) => {
