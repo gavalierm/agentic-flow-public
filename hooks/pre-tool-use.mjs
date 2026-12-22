@@ -50,6 +50,7 @@ import { renameGate } from '../scripts/thread-title.mjs';
 import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
+import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
 
 export const HOOK_META = { event: 'PreToolUse', class: 'block+c', limit: '1 line', principles: ['P-012', 'P-013', 'P-018', 'P-024', 'P-025', 'P-031', 'P-036', 'P-052', 'P-053', 'P-041', 'P-054'] };
 
@@ -2247,6 +2248,20 @@ export function run(input) {
   return out;
 }
 
+const OPERATOR_NOTE = 'the text gets a last line with the operator (Operator: <GitHub login>, scripts/operator-note.mjs): do not write it yourself';
+
+/**
+ * Operator 2026-12-22: the text a tool of T3 writes into a tracker or a pull request (create_issue, comment_on_issue,
+ * pull_request_*) names the operator, after every other check of the call (a refusal or a question stays as it is).
+ */
+export function withOperatorTool(input, out, line = () => operatorLine(identity())) {
+  const h = out?.hookSpecificOutput || {};
+  if (h.permissionDecision === 'deny' || h.permissionDecision === 'ask' || !operatorTextTool(input?.tool_name)) return out;
+  const updated = operatorToolInput(input.tool_name, h.updatedInput || input.tool_input, line());
+  if (!updated) return out;
+  return { ...out, hookSpecificOutput: { ...h, hookEventName: 'PreToolUse', permissionDecision: h.permissionDecision || 'allow', permissionDecisionReason: h.permissionDecisionReason || OPERATOR_NOTE, updatedInput: updated } };
+}
+
 /** Catalog of project data (scripts/catalog/pretool.mjs): deny of a write into a read-only source, one refused reader command per session. Never throws. */
 function catalogCheck(input, ctx, cwd) {
   try {
@@ -2281,14 +2296,18 @@ function pathChecks(input, ctx, cwd) {
   const shellTool = tool === 'Bash' || tool === 'PowerShell';
   const padShell0 = shellTool ? shellScratchpadRewrite(toolInput.command, input.session_id, ctx) : null;
   const slotted = shellTool ? slotShellRewrite(padShell0 ? padShell0.command : toolInput.command, ctx.policy?.harness?.worker_full_test_commands) : null;
-  const padShell = slotted ? { command: slotted.command, to: padShell0?.to || null, slot: slotted.run } : padShell0;
+  const padShell1 = slotted ? { command: slotted.command, to: padShell0?.to || null, slot: slotted.run } : padShell0;
+  // Operator 2026-12-22: a text that gh writes into an issue or a pull request names the operator (scripts/operator-note.mjs).
+  const noted = shellTool ? operatorShellRewrite(padShell1 ? padShell1.command : toolInput.command) : null;
+  const padShell = noted ? { command: noted, to: padShell1?.to || null, slot: padShell1?.slot || null, operator: true } : padShell1;
   if (padShell) {
     const updated = { ...toolInput, command: padShell.command };
     const out = pathChecks({ ...input, tool_input: updated }, ctx, cwd);
     const h = out?.hookSpecificOutput || {};
     if (h.permissionDecision === 'deny') return out;
     const note = [padShell.to ? `the harness scratchpad is not used here: the command runs with ${padShell.to}/ in its place; files are there (work files, P-052)` : null,
-      padShell.slot ? `the full test run (${padShell.slot}) goes through the machine's test queue (one full run at a time, lower CPU priority, P-079); it may wait for a run of another thread` : null].filter(Boolean).join('; ');
+      padShell.slot ? `the full test run (${padShell.slot}) goes through the machine's test queue (one full run at a time, lower CPU priority, P-079); it may wait for a run of another thread` : null,
+      padShell.operator ? OPERATOR_NOTE : null].filter(Boolean).join('; ');
     return { ...out, hookSpecificOutput: { ...h, hookEventName: 'PreToolUse', permissionDecision: h.permissionDecision || 'allow', permissionDecisionReason: h.permissionDecisionReason || note, additionalContext: [h.additionalContext, note].filter(Boolean).join('\n'), updatedInput: updated } };
   }
 
@@ -2508,7 +2527,7 @@ export async function unreadableDeny(input) {
 if (isMain(import.meta.url)) {
   try {
     const input = readHookInput();
-    const out = (await unreadableDeny(input)) || run(input);
+    const out = (await unreadableDeny(input)) || withOperatorTool(input, run(input));
     // Every deny/ask goes to <brain>/local/denials.jsonl, so false positives are counted, not only felt (bin/denials.mjs).
     if (['deny', 'ask'].includes(out?.hookSpecificOutput?.permissionDecision)) {
       try {
