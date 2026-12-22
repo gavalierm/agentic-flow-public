@@ -34,7 +34,7 @@ const TOKEN_RE = new RegExp([
 
 /** `password|token|secret|api_key = "value"` with a literal value that is not a placeholder. */
 const ASSIGN_RE = /(password|passwd|token|secret|api[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']([^"'\s]{12,})["']/gi;
-const PLACEHOLDER_RE = /^(x+|\*+|\.+|<.*>|\$.*|\{.*\}|changeme|example.*|dummy.*|test.*|fake.*|your.*)$/i;
+const PLACEHOLDER_RE = /^(x+|\*+|\.+|…+|•+|<.*>|\$.*|\{.*\}|%.*|changeme|example.*|dummy.*|test.*|fake.*|your.*)$/i;
 
 /** Kind of the first secret in text, or null. */
 export function findSecret(text) {
@@ -42,6 +42,43 @@ export function findSecret(text) {
   const t = TOKEN_RE.exec(s);
   if (t) return 'token';
   for (const m of s.matchAll(ASSIGN_RE)) if (!PLACEHOLDER_RE.test(m[2])) return `${m[1].toLowerCase()} value`;
+  return null;
+}
+
+/*
+ * A secret value written into a reply (report-b30f9120, operator 2026-12-22: "Prepísal si heslo do chatu … nech hľadá
+ * prepisy typu 'heslo … je …' alebo 'heslo: …'"): a word for a secret, then within 5 words a separator (`:`, `=`, je, bolo,
+ * ostáva, zostáva, znie, is, was) and the value, or the value quoted (backticks, quotes). The value looks like a secret: 6+
+ * characters with a digit, or after a separator 10+ of three kinds; not a path, a placeholder, a version, an address, an id or code. Measured
+ * on the replies of 14 days (9 636 text blocks): 2 hits, both a Wi-Fi password written out; a bare "key" or "kľúč" names a
+ * field too often to count.
+ */
+const SECRET_WORD_RE = /(?<![\p{L}\p{N}_`])(hesl(?:o|a|e|om|ami|á)|passw(?:or)?ds?|passphrase|psk|pre-?shared[ -]key|pin(?: ?k[oó]d)?|(?:api|access|secret|private|prístupov[ýé]|pristupov[ye]|tajn[ýé]|tajn[ye]|súkromn[ýé]|sukromn[ye])[ _-]?(?:key|kľúč|kluc|klúč)|(?:kľúč|kluc|klúč) (?:k )?api|token|secret|tajomstvo)(?![\p{L}\p{N}_`])/giu;
+const REPLY_PART_RE = /`[^`\n]*`|„[^“”\n]*[“”]|"[^"\n]*"|'[^'\n]*'|\*\*|[:=]|[^\s`"'„:=*]+/gu;
+const VALUE_SEPARATORS = new Set([':', '=', 'je', 'bolo', 'ostáva', 'zostáva', 'znie', 'is', 'was']);
+const NOT_SECRET_RE = /^(v?\d+(?:[.-]\d+)+|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?|[A-Z]{1,4}-\d{2,}|\d{8}T\d+Z.*|(?:report|mcp|thread|run|topic)[-:].*)$/i;
+const quoted = (part) => /^[`"'„]/.test(part);
+const unquote = (part) => (quoted(part) ? part.slice(1, -1) : part).replace(/[,;.]+$/, '');
+function secretLike(v, afterSeparator) {
+  if (v.length < 6 || v.length > 128 || /[\s()]/.test(v) || PLACEHOLDER_RE.test(v) || NOT_SECRET_RE.test(v)) return false;
+  if (/[/\\]|^[~.]|\.(md|txt|env|json|mjs|js|ts|py|sh|ya?ml|conf)$/i.test(v)) return false;
+  const kinds = [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter((r) => r.test(v)).length;
+  // A quoted word without a separator is often a name (a device `Office_Main_Router`): only a value with a digit counts there.
+  return /\d/.test(v) || (afterSeparator && v.length >= 10 && kinds >= 3);
+}
+
+/** The first secret value written out in a reply: { word, length }, or null. The value itself is not returned. */
+export function secretInReply(text) {
+  const s = String(text || '');
+  for (const m of s.matchAll(SECRET_WORD_RE)) {
+    const clause = s.slice(m.index + m[0].length).split(/\n|[.!?](?=\s)/)[0].slice(0, 160);
+    const parts = (clause.match(REPLY_PART_RE) || []).filter((p) => p !== '**');
+    for (let i = 0; i < Math.min(parts.length, 5); i++) {
+      const separated = VALUE_SEPARATORS.has(parts[i].toLowerCase());
+      const value = separated ? parts[i + 1] && unquote(parts[i + 1]) : quoted(parts[i]) ? unquote(parts[i]) : null;
+      if (value && secretLike(value, separated)) return { word: m[1], length: value.length };
+    }
+  }
   return null;
 }
 

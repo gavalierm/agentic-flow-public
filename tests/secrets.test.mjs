@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { findSecret, findPersonalData, ensureSecretsDir, secretsDir } from '../scripts/secrets.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply } from '../scripts/secrets.mjs';
+import { violationOf } from '../hooks/stop.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
 const decision = (r) => r.json?.hookSpecificOutput?.permissionDecision || null;
@@ -80,4 +81,15 @@ test('ensureSecretsDir: local/tajomstva with mode 700, also over an existing fol
     assert.equal(dir, path.join(fx.project, 'local', 'tajomstva'));
     if (process.platform !== 'win32') assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
   } finally { fx.cleanup(); }
+});
+
+test('a reply that writes out a secret value is blocked once at Stop, a path or a name passes (report-b30f9120, operator 2026-12-22)', () => {
+  const leaks = ['Heslo Wi-Fi `Domov` je `8172635409`. Je to to isté.', 'Staré heslo `8172635409` je teraz neplatné.', '- **Heslo:** `Abc12345`', 'password is `hunter2xx9`', 'PSK = 8172635409'];
+  for (const t of leaks) assert.ok(secretInReply(t), t);
+  const fine = ['Heslo je v `local/tajomstva/wifi-domov.txt`.', 'Heslo Wi-Fi `Domov` nemením.', 'heslo používateľa `bob` na `Office_Main_Router`', 'token: `GH_TOKEN`', 'heslo má 10 číslic', 'SMB heslo ostáva (rozhodnutie D-0012).'];
+  for (const t of fine) assert.equal(secretInReply(t), null, t);
+  const msg = `${leaks[0]}\n\n**Stav:** hotovo`;
+  const reason = violationOf({ msg, reply: {}, facts: [], alarms: { awaiting: [] } });
+  assert.match(reason, /secret value \(Heslo, 10 characters\).*do not write it again.*request_secret/);
+  assert.doesNotMatch(reason, /8172635409/, 'the reason does not repeat the value');
 });

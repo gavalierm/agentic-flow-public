@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
-import { removeSecretFiles } from '../scripts/secrets.mjs';
+import { removeSecretFiles, secretInReply } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight } from '../scripts/brain.mjs';
@@ -70,6 +70,9 @@ export const finalRule = (violation, t3Version = t3ServerVersion()) => (violatio
 export const STATE_ONLY_REASON = 'the last message of this turn is only its skeleton (the state line): the answer stays in an earlier message the operator does not see; write the complete answer above the skeleton in this last message (spec 10.3 item 1, P-061, flow-public#37)';
 
 const STATES_HELP = 'The state comes from the facts, not from the text (spec 10.2): otázka = an item in the handover sections Otvorené otázky or Úlohy pre operátora (an item of the blocks **Otázky na operátora:** and **Úlohy pre operátora:** goes there), also when a next step goes on (the continuation runs anyway); čakám = no such item, and a held topic\'s handover has a next step ("**Stav:** čakám (na pokračovanie)") or an alarm armed by code runs (timer.mjs, a background task, a blocker you sent that waits for its answer; an assist or a steer you sent is no alarm: you have no step until its result, and the reply rings you); hotovo = none of that. A step is only the handover\'s Ďalší krok (next: in the handover block of the reply, `<!-- handover … -->`), a step that waits for the operator\'s answer is a question';
+// report-b30f9120 (operator 2026-12-22: "Prepísal si heslo do chatu"): the text is shown when Stop runs, so the block cannot
+// take it back; it makes the agent say at once that the value is exposed, and not repeat it (the next reply named it again).
+export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value (${hit.word}, ${hit.length} characters). It is in the chat now: tell the operator in one sentence that this value counts as exposed, and do not write it again, also not to correct it. A secret goes into local/tajomstva/ and a reply names only its path (P-018, workflow:secrets); a secret from the operator comes through the request_secret card ("požiadaj o heslo" means the card)`;
 export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
 // blocks: the block re-ran the agent and the operator got a message about a line ("Opravujem jednu vec: … riadok stavu …
@@ -157,6 +160,8 @@ export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
 export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null }) {
+  const secret = secretInReply(msg);
+  if (secret) return SECRET_REPLY_REASON(secret);
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   if (!reply.state) return NO_STATE_REASON;
