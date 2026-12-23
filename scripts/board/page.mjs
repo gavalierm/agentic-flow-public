@@ -11,22 +11,13 @@ import { git, isInside, toPosix } from '../util.mjs';
 import { dataRel } from '../layout.mjs';
 import { anyTopicRecord } from '../topic-files.mjs';
 import { tmpOwner, RESULTS_FIELD } from '../results.mjs';
-import { pageSig, PAGE_FILE_RE } from './link.mjs';
+import { pageSig, PAGE_FILE_RE, PAGE_FONTS } from './link.mjs';
 
 /** System fonts and data inside the page; the fonts of Google are the one outside source the pages use (22 of 32 pages, 2026-12-19). */
 export const PAGE_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads; default-src 'none'; "
-  + "script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src data: https://fonts.gstatic.com; "
+  + `script-src 'unsafe-inline'; style-src 'unsafe-inline' ${PAGE_FONTS.style}; font-src data: ${PAGE_FONTS.font}; `
   + "img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n';
-
-/** { file, sig } of the path of a request, or null when it is no page address. */
-export function pageRequest(pathname) {
-  const m = /^\/page\/([\w-]{22})(\/.+)$/.exec(pathname);
-  if (!m) return null;
-  let file;
-  try { file = decodeURIComponent(m[2]); } catch { return null; }
-  return { file: file.replace(/^\/(?=[A-Za-z]:\/)/, ''), sig: m[1] };
-}
 
 /** The last content of `rel` in the history of a repo, or null. */
 function lastInGit(dir, rel) {

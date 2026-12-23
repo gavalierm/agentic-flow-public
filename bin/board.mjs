@@ -23,7 +23,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
-import { boardLink, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion } from '../scripts/board/link.mjs';
+import { boardLink, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
@@ -76,6 +76,8 @@ try {
       await startBoard(cfg);
     }
     process.stdout.write(`${pageLink(file) || fail('board: no address of the page; see `board.mjs url`')}\n`);
+    const out = fileOutsideLoads(file);
+    if (out.length) process.stdout.write(`note: ${outsideLine(file, out)}\n`);
     process.exit(0);
   } else if (cmd === 'url') {
     // The operator asks for the page, not for a state (report-6b6b8054: "no board runs" and the agent said the page was down).

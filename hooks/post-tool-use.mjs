@@ -22,7 +22,7 @@ import { blockedLines } from '../scripts/foreign-edits.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { recordPublish, loadsProposal, isArtifactTool } from '../scripts/artifacts.mjs';
-import { pageLink, PAGE_FILE_RE } from '../scripts/board/link.mjs';
+import { pageLink, PAGE_FILE_RE, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
 import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
@@ -204,13 +204,13 @@ export function helperLine(input) {
  * P-077 (operator 2026-12-19: "have them locally, open them in the system browser"): the page the thread just showed
  * (html_render, once a showing; html_preview runs at every iteration) with its address on the board, or null.
  */
-export function browserLine(input, link = pageLink) {
+export function browserLine(input, link = pageLink, loads = fileOutsideLoads) {
   const file = input.tool_input?.path;
   if (!/(^|__)html_render$/.test(String(input.tool_name || '')) || input.hook_event_name === 'PostToolUseFailure' || typeof file !== 'string' || !PAGE_FILE_RE.test(file)) return null;
   const abs = path.resolve(input.cwd || process.cwd(), file);
   const address = link(abs);
-  return address ? `this page opens in the browser: ${address} ; give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)`
-    : `the address that opens this page in the browser: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${toPosix(abs)} ; give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)`;
+  const out = loads(abs);
+  return `${address ? `this page opens in the browser: ${address} ;` : `the address that opens this page in the browser: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${toPosix(abs)} ;`} give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)${out.length ? `. But ${outsideLine(toPosix(abs), out)}` : ''}`;
 }
 
 /** The lines of scripts/foreign-edits.mjs for a shell call whose output holds git's refusal over local changes, or []. */

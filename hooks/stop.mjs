@@ -12,6 +12,7 @@
 // 5. the thread's own edits left uncommitted in a shared checkout (scripts/own-files.mjs uncommittedShared, operator 2026-12-15).
 // 6. a sentence that says "brain" and not which one (vagueBrain, operator 2026-12-22).
 // 7. an error of its own the reply admits in a turn that saved no lesson (ownErrorAdmission, P-003, report-9ee67dd8).
+// 8. a board page link whose signature is of another file (scripts/board/link.mjs forgedPageLinks, Alice 2026-12-23: 403).
 // A last message that is only the skeleton (no result before the state line) is a skeleton error (the answer stayed folded
 // away, flow-public#37; plan O3), except in a turn the prompt hook told to end with only the state line (turn_protocol_only).
 // At most one block per turn (10.3): the second attempt passes (stop_hook_active), whatever it holds.
@@ -57,6 +58,7 @@ import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
 import { uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
+import { forgedPageLinks } from '../scripts/board/link.mjs';
 
 export const HOOK_META = { event: 'Stop', class: 'c', limit: '2 lines (queued to next prompt); 1 block reason', principles: ['P-003', 'P-026', 'P-030', 'P-037', 'P-040', 'P-042', 'P-043', 'P-061', 'P-062', 'P-078'] };
 
@@ -354,7 +356,8 @@ export async function run(input) {
   // The transcript is read only for a reply that admits an error (about 5 turns a day on this machine).
   const admitted = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? ownErrorAdmission(msg) : null;
   const ownError = admitted && !savedLesson(transcriptTurnTools(input.transcript_path, before.turn_started_at || '')) ? admitted : null;
-  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null, ownError ? OWN_ERROR_REASON(ownError) : null].filter(Boolean).join('. Also: ');
+  const forged = typeof msg === 'string' && !input.stop_hook_active ? forgedPageLinks(msg) : [];
+  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null, ownError ? OWN_ERROR_REASON(ownError) : null, forged.length ? `${forged.join('; ')}. Write the reply again with the right address` : null].filter(Boolean).join('. Also: ');
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
