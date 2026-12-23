@@ -5,7 +5,7 @@
 //   --profile <service> (text, shot, run before the script, path): the browser keeps its login (cookies, storage) in
 //       <project>/local/tajomstva/prehliadac/<service>/, so a site is logged in once, not on every run
 //   browser.mjs text <url> [<url> ...] [--out <dir>] [--html] [--wait <css selector>]
-//       the rendered text (--html: the rendered HTML) of each page, 4 pages at a time; --out writes one file per page
+//       the rendered text (--html: the rendered HTML) of each page, 4 sites at a time, the pages of one site one by one with a pause; --out writes one file per page
 //       and prints "<url> -> <file> (<n> chars)", so a batch does not fill the context
 //   browser.mjs shot <url> <file.png> [--full] [--width <px>] [--height <px>]
 //   browser.mjs run [--profile <service>] <script.mjs> [args ...]
@@ -16,10 +16,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fail } from '../scripts/util.mjs';
+import { fail, parseFlags } from '../scripts/util.mjs';
 import { mainCheckout, resolveProject } from '../scripts/config.mjs';
-import { withLock, LockBusy } from '../scripts/lock.mjs';
-import { DRIVER, browserDir, findBrowser, installBrowser, loadPuppeteer, pageFileName, profileDir, savedCookies, saveCookies } from '../scripts/browser.mjs';
+import { DRIVER, browserDir, findBrowser, installBrowser, pageFileName, profileDir, withProfile } from '../scripts/browser.mjs';
+import { projectRoot } from '../scripts/site-session.mjs';
+import { browserVisit, createPace, isLocalUrl, stopOf } from '../scripts/web.mjs';
 
 const USAGE = 'usage: browser.mjs text <url> [<url> ...] [--out <dir>] [--html] [--wait <selector>] [--profile <service>] | shot <url> <file.png> [--full] [--width <px>] [--height <px>] [--profile <service>] | run [--profile <service>] <script.mjs> [args ...] | path [--profile <service>] | install-browser';
 const [cmd, ...rest] = process.argv.slice(2);
@@ -27,43 +28,12 @@ const out = (s) => process.stdout.write(`${s}\n`);
 const PARALLEL = 4;
 const NAV = { waitUntil: 'networkidle2', timeout: 45000 };
 
-/** Options with a value and flags out of the arguments; the rest stays in order. */
-function parse(argv, valued, flags) {
-  const opts = {}; const pos = [];
-  for (let i = 0; i < argv.length; i += 1) {
-    const k = argv[i].startsWith('--') ? argv[i].slice(2) : null;
-    if (k && valued.includes(k)) { if (argv[i + 1] === undefined) fail(`--${k} needs a value`); opts[k] = argv[i += 1]; } else if (k && flags.includes(k)) opts[k] = true; else if (k) fail(`unknown option --${k}\n${USAGE}`); else pos.push(argv[i]);
-  }
-  return { opts, pos };
-}
+const parse = (argv, valued, flags) => parseFlags(argv, valued, flags, USAGE);
 const asUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : fs.existsSync(u) ? pathToFileURL(path.resolve(u)).href : `https://${u}`);
 
 const profileOf = (name) => { try { return profileDir(mainCheckout(resolveProject()), name); } catch (err) { return fail(err.message); } };
 
-// One run of a profile at a time (serial): chrome-headless-shell does not lock its profile, and two runs at once both
-// wrote cookies.json, the later one over the login of the earlier (measured 2026-12-14). A run of a big batch takes minutes.
-const PROFILE_LOCK = { waitMs: 15 * 60 * 1000, staleMs: 60 * 60 * 1000, sleepMs: 500, busy: (d, age) => `browser profile ${path.basename(d, '.lock')} is used by another run for ${Math.round(age / 1000)} s; run again when it ends` };
-
-async function withBrowser(work, profile = null) {
-  const dir = profile && profileOf(profile);
-  if (!dir) return withProfile(work, null);
-  try { return await withLock(`${dir}.lock`, PROFILE_LOCK, () => withProfile(work, dir)); } catch (err) { if (err instanceof LockBusy) fail(err.message); throw err; }
-}
-
-async function withProfile(work, dir) {
-  let loaded;
-  try { loaded = loadPuppeteer(); } catch (err) { fail(err.message); }
-  const browser = await loaded.puppeteer.launch(dir ? { ...loaded.launchOptions, userDataDir: dir } : loaded.launchOptions);
-  try {
-    const kept = dir ? savedCookies(dir) : [];
-    if (kept.length) await browser.setCookie(...kept);
-    return await work(browser, loaded.puppeteer);
-  } finally {
-    // Saved also after a failed script: its login may have passed before the failure.
-    if (dir) saveCookies(dir, await browser.cookies().catch(() => savedCookies(dir)));
-    await browser.close().catch(() => {});
-  }
-}
+const withBrowser = (work, profile = null) => withProfile(work, profile && profileOf(profile));
 
 async function text(argv) {
   const { opts, pos } = parse(argv, ['out', 'wait', 'profile'], ['html']);
@@ -71,18 +41,20 @@ async function text(argv) {
   if (opts.out) fs.mkdirSync(opts.out, { recursive: true });
   const urls = pos.map(asUrl);
   const results = new Array(urls.length);
+  const root = projectRoot();
+  const pace = createPace({ root });
   await withBrowser(async (browser) => {
-    // Pages are independent (own tab, own file by index), so they load in parallel; the output is printed after, in order.
+    // Sites are independent, so 4 pages load beside each other; the pages of one site go one at a time with a pause and
+    // stop at 429, 503 or a captcha (scripts/web.mjs, operator 2026-12-23). The output is printed after, in order.
     let next = 0;
     const worker = async () => {
       for (let i = next++; i < urls.length; i = next++) {
-        const page = await browser.newPage();
         try {
-          await page.goto(urls[i], NAV);
-          if (opts.wait) await page.waitForSelector(opts.wait, { timeout: NAV.timeout });
-          const body = opts.html ? await page.content() : await page.evaluate(() => `${document.title}\n\n${document.body ? document.body.innerText : ''}`);
-          results[i] = { body };
-        } catch (err) { results[i] = { error: String(err.message).split('\n')[0] }; } finally { await page.close().catch(() => {}); }
+          const r = await pace.send(urls[i], () => browserVisit(browser, urls[i], { wait: opts.wait }));
+          const stop = isLocalUrl(urls[i]) ? null : stopOf(r);
+          if (stop) { pace.stop(urls[i], stop); throw new Error(`${stop.reason}; the site is stopped (site.mjs status)`); }
+          results[i] = { body: opts.html ? r.html : r.text };
+        } catch (err) { results[i] = { error: String(err.message).split('\n')[0] }; }
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL, urls.length) }, worker));

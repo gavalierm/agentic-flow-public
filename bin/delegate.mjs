@@ -47,7 +47,7 @@ const out = (s) => process.stdout.write(s + '\n');
 /** The brief line on the browser of the machine: a worker has no skills, so the command with its path is here (skill browser). */
 function browserLine() {
   const b = `node ${toPosixPath(path.join(PLUGIN_ROOT, 'bin', 'browser.mjs'))}`;
-  return `- Stránku, ktorej obsah načíta JavaScript, a dávku stránok čítaj prehliadačom stroja: \`${b} text <url> [<url> ...] --out <priečinok pracovných súborov>\` (jeden príkaz, 4 stránky naraz; súbory čítaj cez Grep alebo Read); klik, formulár a stránkovanie skriptom \`${b} run <skript.mjs>\` (\`export default async ({ browser, page, args }) => ...\`, API Puppeteer). Neinštaluj puppeteer ani playwright: prehliadač na stroji je, hook inštaláciu zamietne.`;
+  return `- Stránku, ktorej obsah načíta JavaScript, a dávku stránok čítaj prehliadačom stroja: \`${b} text <url> [<url> ...] --out <priečinok pracovných súborov>\` (jeden príkaz; súbory čítaj cez Grep alebo Read); stránku, ktorá nejde, príkazom \`${b.replace('browser.mjs', 'site.mjs')} get <url>\` (sám skúsi fetch, curl a prehliadač; po 429, 503 či captche web nechaj); klik, formulár a stránkovanie skriptom \`${b} run <skript.mjs>\` (\`export default async ({ browser, page, args }) => ...\`, API Puppeteer). Neinštaluj puppeteer ani playwright: prehliadač na stroji je, hook inštaláciu zamietne.`;
 }
 
 /**

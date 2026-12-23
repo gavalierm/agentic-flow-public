@@ -479,6 +479,16 @@ const OPTION_VALUES = new WeakMap();
 /** Every value of an option in the order given (parseArgs keeps one value under `args[key]`). */
 export const optionValues = (args, key) => OPTION_VALUES.get(args)?.[key] || [];
 
+/** Named options with a value and flags out of the arguments, the rest in order: { opts, pos }; an unknown option fails (a flag never takes the next word, unlike parseArgs). */
+export function parseFlags(argv, valued, flags, usage) {
+  const opts = {}; const pos = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const k = argv[i].startsWith('--') ? argv[i].slice(2) : null;
+    if (k && valued.includes(k)) { if (argv[i + 1] === undefined) fail(`--${k} needs a value`); opts[k] = argv[i += 1]; } else if (k && flags.includes(k)) opts[k] = true; else if (k) fail(`unknown option --${k}\n${usage}`); else pos.push(argv[i]);
+  }
+  return { opts, pos };
+}
+
 /**
  * Minimal argv parser: positionals and --flag value / --flag (boolean). `help: false`: the caller prints its own help.
  * An option given more than once with different values kept only the last one, without a word (report-d0e80285: two

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { machineCacheDir, readJson, sleepSync } from './util.mjs';
 import { ensureSecretsDir } from './secrets.mjs';
+import { withLock } from './lock.mjs';
 
 /** Pinned: a later version is taken by changing this line, never by a floating range (a driver update is a code change). */
 export const DRIVER = { name: 'puppeteer-core', version: '25.19.0' };
@@ -162,4 +163,48 @@ export function loadPuppeteer(env = process.env) {
   // Chrome refuses its sandbox for root; a server agent that runs as root has no other way to start it.
   const args = typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : [];
   return { puppeteer, launchOptions: { executablePath: found.path, args }, browser: found, driverDir: dir };
+}
+
+/**
+ * Runs work(browser, puppeteer) with a started browser and closes it. dir: a profile folder (profileDir), whose cookies
+ * stay between runs. One run of a profile at a time (serial): chrome-headless-shell does not lock its profile, and two
+ * runs at once both wrote cookies.json, the later one over the login of the earlier (measured 2026-12-14). A run of a big
+ * batch takes minutes, so the next one waits up to waitMs.
+ */
+export async function withProfile(work, dir = null, { waitMs = 15 * 60 * 1000 } = {}) {
+  const start = async () => {
+    const loaded = loadPuppeteer();
+    const browser = await loaded.puppeteer.launch(dir ? { ...loaded.launchOptions, userDataDir: dir } : loaded.launchOptions);
+    try {
+      const kept = dir ? savedCookies(dir) : [];
+      if (kept.length) await browser.setCookie(...kept);
+      return await work(browser, loaded.puppeteer);
+    } finally {
+      // Saved also after a failed script: its login may have passed before the failure.
+      if (dir) saveCookies(dir, await browser.cookies().catch(() => savedCookies(dir)));
+      await browser.close().catch(() => {});
+    }
+  };
+  if (!dir) return start();
+  return withLock(`${dir}.lock`, { waitMs, staleMs: 60 * 60 * 1000, sleepMs: 500, busy: (d, age) => `browser profile ${path.basename(d, '.lock')} is used by another run for ${Math.round(age / 1000)} s; run again when it ends` }, start);
+}
+
+/**
+ * Browsers of several profiles that stay open during one run: use(dir, fn) starts the browser of dir at its first use,
+ * close() closes all (a start per page would cost a second or more for each page of a batch).
+ */
+export function browserPool({ open = withProfile } = {}) {
+  const pool = new Map();
+  return {
+    async use(dir, fn) {
+      if (!pool.has(dir)) {
+        const slot = {};
+        // A short wait: a run that holds one profile and waits long for another could wait for a run that waits for it.
+        slot.ready = new Promise((resolve, reject) => { slot.run = open((browser) => new Promise((release) => { slot.release = release; resolve(browser); }), dir, { waitMs: 60000 }); slot.run.catch(reject); });
+        pool.set(dir, slot);
+      }
+      return fn(await pool.get(dir).ready);
+    },
+    async close() { for (const s of pool.values()) { s.release?.(); await s.run.catch(() => {}); } pool.clear(); },
+  };
 }
