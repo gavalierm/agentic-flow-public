@@ -236,6 +236,14 @@ test('a page opens by its signed address only, in a sandbox; a page of a closed 
       assert.equal(res.status, 403, p);
       assert.doesNotMatch(await res.text(), /root:|uložený/);
     }
+    // Alice 2026-12-23: an address of another page with its path changed. The browser with the cookie of the board (the
+    // token, which signs any page) goes to the signed address; a file that is no page stays refused.
+    const cookie = { headers: { cookie: `board_k=${TOKEN}` }, redirect: 'manual' };
+    const moved = await fetch(`http://127.0.0.1:${port}/page/${'A'.repeat(22)}${page.replace(/[ ()]/g, encodeURIComponent)}`, cookie);
+    assert.equal(moved.status, 302);
+    assert.equal(`http://127.0.0.1:${port}${moved.headers.get('location')}`, link);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/page/${sig}/etc/passwd`, cookie)).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/page/${'A'.repeat(22)}${page.replace(/[ ()]/g, encodeURIComponent)}`, { headers: { cookie: `board_k=${'b'.repeat(48)}` }, redirect: 'manual' })).status, 403, 'a wrong cookie');
     server.board.refresh();
     const shown = server.board.state().topics.find((t) => t.id === 't').artifacts;
     assert.deepEqual(shown.map((a) => `http://127.0.0.1:${port}${a.page}`), [link], 'the topic on the board lists the page');

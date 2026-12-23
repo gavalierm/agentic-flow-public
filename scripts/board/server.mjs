@@ -24,7 +24,7 @@ import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
 import { sameMachine, brainPolicy } from '../config.mjs';
 import { defaultRepoName } from '../target.mjs';
 import { createBoard, brainRepos } from './state.mjs';
-import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig, pagePath, pageRequest } from './link.mjs';
+import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig, pagePath, pageRequest, pageSig, PAGE_FILE_RE } from './link.mjs';
 import { pageAnswer } from './page.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
@@ -270,6 +270,10 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     if (req.method === 'POST' && POSTS[url.pathname]) { POSTS[url.pathname](req, res); return; }
     if (req.method !== 'GET') { plain(res, 405, 'the board is read only\n'); return; }
     const page = pageRequest(url.pathname);
+    // A page address with the signature of another page (an agent wrote it by hand, Alice 2026-12-23: 403 twice): the
+    // browser with the cookie of the board holds the token, which signs any page, so it goes to the signed address and
+    // gets nothing it could not open already; without the cookie the address stays refused.
+    if (page && page.sig !== pageSig(page.file, token) && PAGE_FILE_RE.test(page.file) && tokenOk(cookieToken(req), token)) { res.writeHead(302, { location: pagePath(page.file, token), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); res.end(); return; }
     if (page) { const a = pageAnswer(page, { token, same: tokenOk, brains: board.brains(), repos: brainRepos }); res.writeHead(a.code, a.headers); res.end(a.body); return; }
     if (!tokenOk(url.searchParams.get('k') ?? cookieToken(req), token)) { plain(res, 403, 'brain board: open the link that `board.mjs url` prints\n'); return; }
     const route = url.pathname.replace(/\/+$/, '') || '/';
