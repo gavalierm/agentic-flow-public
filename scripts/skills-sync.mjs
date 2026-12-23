@@ -132,30 +132,61 @@ export function skillPathRe(projectDir, names) {
   return new RegExp(`(?<=${start})(\\.(?:claude|agents)/skills/)(${alt})(?![\\w-]|\\.\\w)`, 'g');
 }
 
+/** Paths to skill folders of projectDir (skillPathRe) in the job lines of a crontab: { line, text, path, name } each. */
+function crontabSkillPaths(crontab, projectDir, names) {
+  const token = new RegExp(`[^\\s"'\`=;|&()]*?${skillPathRe(projectDir, names).source}`, 'g');
+  return String(crontab || '').split('\n').flatMap((text, i) => (/^\s*#/.test(text) ? [] : [...text.matchAll(token)].map((m) => ({ line: i + 1, text, path: m[0], name: m[2] }))));
+}
+
+/** The OS user's crontab (`crontab -l`), or null when it has none (Windows, no crontab). */
+function readCrontab(run = spawnSync) {
+  const r = run('crontab', ['-l'], { encoding: 'utf8' });
+  return r.error || r.status !== 0 ? null : r.stdout;
+}
+
 /**
  * Deploy references outside skills (D-0065): a warning per crontab line that names a path to an own skill folder of the
  * persona under its old (unprefixed) name, old -> new. The crontab is never changed.
  */
 export function crontabSkillWarnings(crontab, { projectDir, prefix, names }) {
   if (!prefix || !names?.length) return [];
+  return crontabSkillPaths(crontab, projectDir, names).map((h) => `crontab line ${h.line}: ${h.path}/ -> ${h.path.slice(0, -h.name.length)}${prefix}${h.name}/ (skill renamed by the persona prefix, D-0065; crontab not changed)`);
+}
+
+/** Warnings of crontabSkillWarnings for the OS user's crontab (none when it has no crontab) after a sync. */
+export function crontabSkillNotes(projectDir, sync, run = spawnSync) {
+  if (!sync?.prefix || !sync.renamed?.length) return [];
+  const tab = readCrontab(run);
+  return tab == null ? [] : crontabSkillWarnings(tab, { projectDir, prefix: sync.prefix, names: sync.renamed });
+}
+
+/**
+ * A crontab line that names a repo copy dropRepoCopies removed (`<repo>/<skill>` in dropped), old -> the copy of the
+ * domain root. report-162928c4 (2026-12-23): a job ran `cd <repo> && node .claude/skills/<skill>/...`,
+ * the drop went without a word, and the next run would have failed. A relative path counts only on a line that names
+ * the repo. The crontab is never changed.
+ */
+export function crontabDropWarnings(crontab, { root, repoDirs, dropped, harness = 'claude-code' }) {
+  const rel = harnessSkills(harness).dir;
   const out = [];
-  String(crontab || '').split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line)) return;
-    const token = new RegExp(`[^\\s"'\`=;|&()]*?${skillPathRe(projectDir, names).source}`, 'g');
-    for (const m of line.matchAll(token)) {
-      const old = `${m[0]}/`;
-      out.push(`crontab line ${i + 1}: ${old} -> ${m[0].slice(0, -m[2].length)}${prefix}${m[2]}/ (skill renamed by the persona prefix, D-0065; crontab not changed)`);
+  for (const dir of repoDirs) {
+    const repo = path.basename(dir);
+    const names = dropped.filter((d) => d.startsWith(`${repo}/`)).map((d) => d.slice(repo.length + 1));
+    if (!names.length) continue;
+    const named = new RegExp(`(?:^|[\\s/"'=])${escapeRe(repo)}(?=[/\\s"';&|)]|$)`);
+    for (const h of crontabSkillPaths(crontab, dir, names).filter((x) => named.test(x.text))) {
+      const now = path.join(root, rel, h.name);
+      out.push(`crontab line ${h.line}: ${h.path}/ of ${repo} is gone -> ${fs.existsSync(now) ? `${now.split(path.sep).join('/')}/` : `no copy of that name in ${path.join(root, rel)}`}; the domain root deploys the skills of its repos and a repo copy no sync renewed for a day goes (report-547bb76c); crontab not changed`);
     }
-  });
+  }
   return out;
 }
 
-/** Warnings of crontabSkillWarnings for the OS user's crontab (`crontab -l`; none when it has no crontab) after a sync. */
-export function crontabSkillNotes(projectDir, sync, run = spawnSync) {
-  if (!sync?.prefix || !sync.renamed?.length) return [];
-  const r = run('crontab', ['-l'], { encoding: 'utf8' });
-  if (r.error || r.status !== 0) return [];
-  return crontabSkillWarnings(r.stdout, { projectDir, prefix: sync.prefix, names: sync.renamed });
+/** Warnings of crontabDropWarnings for the OS user's crontab; `crontab -l` runs only when a copy went. */
+export function crontabDropNotes(root, repoDirs, dropped, { harness = 'claude-code', run = spawnSync } = {}) {
+  if (!dropped?.length) return [];
+  const tab = readCrontab(run);
+  return tab == null ? [] : crontabDropWarnings(tab, { root, repoDirs, dropped, harness });
 }
 
 const VAR_RE = '\\$(?:\\{[A-Za-z_]\\w*\\}|[A-Za-z_]\\w*)';
