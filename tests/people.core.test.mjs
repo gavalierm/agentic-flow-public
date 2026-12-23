@@ -299,3 +299,30 @@ test('change with the full name moves a first-name record to meno-priezvisko (th
     assert.match(r.stderr, /1 local commit\(s\) not on origin\/main; push or drop it first/);
   } finally { fx.cleanup(); }
 });
+
+// Operator 2026-12-23: the chat ID of a person stood in a config file of a repo and a memory record held how to get it.
+// It is a field of the person record now; a long numeric ID stays a string, the body and other fields stay.
+test('field: an identifier of a person is written, read and removed in the record; a prompt naming the person gets its path', async () => {
+  const { personField, namedPeople, readPeople } = await import('../scripts/people.mjs');
+  const fx = setup();
+  try {
+    const op = operatorRepo(fx.root);
+    let r = people(fx, op, ['new', 'martin-novak', '--name', 'Martin Novák', '--aliases', 'martin', '--content', 'Kolega z obchodu.']);
+    assert.equal(r.status, 0, r.stderr);
+    r = people(fx, op, ['field', 'martin', 'chat', '--value', '570332795444920321']);
+    assert.equal(r.status, 0, r.stderr);
+    r = people(fx, op, ['field', 'martin', 'chat']);
+    assert.equal(r.stdout.trim(), '570332795444920321', 'an 18-digit ID is no number');
+    const rec = fs.readFileSync(path.join(op.dir, 'osoby', 'martin-novak.md'), 'utf8');
+    assert.match(rec, /Kolega z obchodu\./);
+    assert.equal(parseFrontmatter(rec).data.name, 'Martin Novák');
+    assert.notEqual(people(fx, op, ['field', 'martin', 'name', '--value', 'x']).status, 0, 'a reserved key is refused');
+    assert.equal(people(fx, op, ['field', 'martin', 'chat', '--value', '']).status, 0);
+    assert.notEqual(people(fx, op, ['field', 'martin', 'chat']).status, 0, 'an empty value removed the field');
+    assert.deepEqual(namedPeople('Oznac Martina v sprave', readPeople(op.dir)).map((p) => p.id), ['martin-novak']);
+    assert.deepEqual(namedPeople('mart', readPeople(op.dir)), []);
+    assert.equal(typeof personField, 'function');
+  } finally {
+    fx.cleanup();
+  }
+});

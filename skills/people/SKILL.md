@@ -1,7 +1,7 @@
 ---
 name: people
 description: Použi, keď sa v práci spomenie človek (meno, prezývka, alias) alebo keď o človeku zapisuješ fakt; aj pri zbere osôb z brainov stroja do repa operátora.
-argument-hint: "find <alias> [--domain [<doména>]] | new <id> --name \"<meno>\" --content \"...\" | change <alias|id> ... | collect [--out <plán>] | collect --apply <plán>"
+argument-hint: "find <alias> [--domain [<doména>]] | new <id> --name \"<meno>\" --content \"...\" | change <alias|id> ... | field <alias|id> <kľúč> [--value <hodnota>] | collect [--out <plán>] | collect --apply <plán>"
 ---
 
 # people – osoby v repe operátora (spec kap. 6, 4, 11.8)
@@ -13,6 +13,7 @@ Fakt o človeku ide vždy do `osoby/<id>.md` repa operátora, aj keď je doméno
 3. **Vyhľadanie až pri zmienke:** `node ${CLAUDE_PLUGIN_ROOT}/bin/people.mjs find <alias> --domain` (bez mena = doména session, `--domain <doména>` iná; bez `--domain` všetky osoby). Hľadá medzi osobami s doménou témy a osobami bez obmedzenia domény, podľa id, mena a aliasov. Jedna zhoda vypíše záznam. Pri 0 alebo 2+ zhodách pokračuj bez záznamu osoby; operátora sa spýtaj iba vtedy, keď o osobe zapisuješ fakt.
 4. **Zápis (rola, ktorej to operátor povedal; výrok operátora je pokyn):**
    - nová osoba: `people.mjs new <id> --name "<meno>" [--aliases a,b] [--domains d1,d2] --content "<kto to je, vzťah, preferencie>"` (id malé písmená ascii s pomlčkami, tvar `meno-priezvisko`, napr. `jan-novak` pre Jána Nováka; bez `--domains` platí pre všetky domény). Samotné krstné meno nestačí, lebo ho môžu mať dvaja ľudia. Ak je priezvisko známe, id iba z mena skript odmietne. Ak priezvisko nepoznáš, spýtaj sa operátora. Iba keď ho nepozná ani on, ostane id z mena. Keď sa priezvisko dozvieš neskôr, `people.mjs change <id> --name "<meno priezvisko>"` presunie záznam na `meno-priezvisko` a staré id nechá ako alias. Súbor v `osoby/` nepremenúvaj ručne. Meno či alias, ktoré už nesie iná osoba, skript odmietne: tá istá osoba → `change`, iná → spýtaj sa operátora, potom `--new`.
+   - údaj, ktorým osobu nájdeš či označíš (ID účtu, prezývka, e-mail, telefón, profil): pole záznamu, `people.mjs field <alias|id> <kľúč> --value <hodnota>` (prázdna hodnota pole zmaže); skript ho číta `people.mjs field <alias|id> <kľúč>`. Do `local/`, pamäte ani skillu ho nekopíruj a postup, ako ho získať, neukladaj (P-067).
    - zmena: `people.mjs change <alias|id> [--domain] [--name ..] [--aliases ..] [--domains ..] [--content "<celý obsah>"]`; každé zadané pole nahradí celé (prečítaj záznam cez `find` a zapíš celé telo). 0 alebo 2+ zhôd skript odmietne: spýtaj sa operátora, ktorá osoba, a zopakuj s jej id.
    - skript zapíše súbor, vygeneruje `INDEX.md` (alias → osoba) a commitne v repe operátora jedným commitom (pull pred zápisom a push, ak má vetva upstream). `osoby/` ani `INDEX.md` nepíš Write ani shellom, INDEX by nesedel.
 5. **Čo nepatrí do osôb:** veta „X napísal …“ je väčšinou obsah pre tému, nie fakt o osobe. Tajomstvá, citlivé údaje a údaje klientov, ktoré nesmie vidieť iná doména, do osôb nepatria: repo osôb číta agent každej domény (filter domény je poriadok, nie ochrana).

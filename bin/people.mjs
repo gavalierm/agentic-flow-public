@@ -3,6 +3,7 @@
 //   people.mjs find <alias> [--domain [<domain>]] [--json]
 //   people.mjs new <id> --name "<name>" [--aliases a,b] [--domains d1,d2] --content "<who, relation, preferences>" [--new]
 //   people.mjs change <alias|id> [--domain [<domain>]] [--name ..] [--aliases a,b] [--domains d1,d2] [--content ..]
+//   people.mjs field <alias|id> <key> [--value <v>]   an identifier or contact as a field: prints it, or writes it ('' removes)
 //   people.mjs collect [--domain <d>] [--out <plan.json>] | collect --apply <plan.json>      (spec 11.8, plan O10)
 //     --domain: only the brains of that domain (a domain migrates on its own); the plan names it and --apply checks it
 // --domain without a value is the domain of the session. find with 0 or 2+ matches only reports; new and change refuse
@@ -11,12 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, toPosix } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
-import { requireOperatorRepo, readPeople, findPeople, collectPlan, planLines, applyPlan, newPerson, changePerson, showPerson as show } from '../scripts/people.mjs';
+import { requireOperatorRepo, readPeople, findPeople, collectPlan, planLines, applyPlan, newPerson, changePerson, personField, showPerson as show } from '../scripts/people.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const [cmd, ...rest] = args._;
 const out = (s) => process.stdout.write(s + '\n');
-const USAGE = 'usage: people.mjs find <alias> [--domain [<d>]] | new <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] | change <alias|id> [--name] [--aliases] [--domains] [--content] | collect [--domain <d>] [--out <plan.json>] | collect --apply <plan.json>';
+const USAGE = 'usage: people.mjs find <alias> [--domain [<d>]] | new <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] | change <alias|id> [--name] [--aliases] [--domains] [--content] | field <alias|id> <key> [--value <v>] | collect [--domain <d>] [--out <plan.json>] | collect --apply <plan.json>';
 
 /** The domain the search is limited to: --domain <name>, bare --domain = the domain of the session, none = all. */
 function domainOf() {
@@ -51,6 +52,12 @@ function change(repo) {
   for (const line of changePerson(repo, { alias, domain: domainOf(), name: args.name, aliases: args.aliases, domains: args.domains, content: args.content, another: !!args.new })) out(line);
 }
 
+function field(repo) {
+  if (rest.length < 2) fail(USAGE);
+  const key = rest[rest.length - 1];
+  for (const line of personField(repo, { alias: rest.slice(0, -1).join(' '), domain: domainOf(), key, value: args.value })) out(line);
+}
+
 function collect(repo) {
   // Run inside a brain too (no .workflow.json there): the brains of the machine are found from it (mojprojekt 2026-11-16:
   // "brain unavailable: no brain configured" in the brain itself).
@@ -77,6 +84,7 @@ try {
   if (cmd === 'find') find(repo);
   else if (cmd === 'new') create(repo);
   else if (cmd === 'change') change(repo);
+  else if (cmd === 'field') field(repo);
   else if (cmd === 'collect') collect(repo);
   else fail(USAGE);
 } catch (err) {

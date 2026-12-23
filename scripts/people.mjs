@@ -197,19 +197,21 @@ export function newPerson(repo, { id, name, aliases, domains, content, another =
  * A change of the one person the alias names (people.mjs change, save.mjs person): each given field replaces that field.
  * 0 or 2+ matches are refused (the operator says who it is first, spec 6.2). Returns output lines.
  */
-export function changePerson(repo, { alias, domain = null, name, aliases, domains, content, another = false }) {
+export function changePerson(repo, { alias, domain = null, name, aliases, domains, content, fields = null, another = false }) {
   const people = readPeople(repo.dir);
   const hits = findPeople(people, alias, domain);
   if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: ask the operator who it is; a new person: people.mjs new <id> --name ... --content ...; nothing written`);
   if (hits.length > 1) throw new Error(`${hits.length} persons "${alias}": ${hits.map(showPerson).join('; ')}; ask the operator which one, then people.mjs change <id>; nothing written`);
   const p = hits[0];
-  if ([name, aliases, domains, content].every((v) => v === undefined)) throw new Error('nothing to change: give --name, --aliases, --domains or --content (each replaces that field)');
+  if ([name, aliases, domains, content].every((v) => v === undefined) && !fields) throw new Error('nothing to change: give --name, --aliases, --domains or --content (each replaces that field)');
   const nm = name !== undefined ? String(name) : p.name;
   const al = listOf(aliases) ?? p.aliases;
   const dom = listOf(domains) ?? p.domains;
   const same = name !== undefined || aliases !== undefined ? clashes(people, [nm, ...al], dom, p.id) : [];
   if (same.length && !another) throw new Error(`already named by ${same.map(showPerson).join('; ')}: one name names one person; ask the operator, or pass --new to keep both; nothing written`);
   const { name: _n, aliases: _a, domains: _d, created, updated, ...extra } = p.data;
+  // A field of personField: an empty value removes it.
+  for (const [k, v] of Object.entries(fields || {})) { if (v === '') delete extra[k]; else extra[k] = String(v); }
   const body = content !== undefined ? String(content) : p.body;
   // A first-name id with the full name known now: the record moves to meno-priezvisko, the old id stays an alias
   // (operator 2026-11-16).
@@ -226,6 +228,51 @@ export function changePerson(repo, { alias, domain = null, name, aliases, domain
   files[rel] = personText({ name: nm, aliases: aliasesOut, domains: dom, created: created || undefined, body, extra });
   const moved = rel !== p.path ? [`renamed ${p.path} -> ${rel} (meno-priezvisko; ${p.id} stays an alias)`] : [];
   return [...writeOperatorRepo(repo.dir, files, `people: change ${p.id}${moved.length ? ` -> ${path.posix.basename(rel, '.md')}` : ''}`), ...moved, `person ${rel}`];
+}
+
+/** Keys of a person record a field never sets. */
+const RESERVED_FIELDS = new Set(['name', 'aliases', 'domains', 'created', 'updated', 'migrated_from']);
+const FIELD_RE = /^[a-z][a-z0-9_-]{0,39}$/;
+
+/**
+ * An identifier or contact of one person as a field of the record (people.mjs field): without value its value for a
+ * script, with value a write (an empty value removes it). Operator 2026-12-23: the chat ID of a person stood in a config file
+ * of a repo and a memory record held how to get it; a fact about a person has one place, the record (P-067).
+ */
+export function personField(repo, { alias, domain = null, key, value }) {
+  if (!FIELD_RE.test(String(key ?? '')) || RESERVED_FIELDS.has(key)) throw new Error(`field "${key}": a lowercase key (a-z, 0-9, _, -), not ${[...RESERVED_FIELDS].join(', ')}; nothing written`);
+  const hits = findPeople(readPeople(repo.dir), alias, domain);
+  if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: ask the operator who it is, then people.mjs new <id> ...; nothing written`);
+  if (hits.length > 1) throw new Error(`${hits.length} persons "${alias}": ${hits.map(showPerson).join('; ')}; use the id; nothing written`);
+  const p = hits[0];
+  if (value === undefined) {
+    const v = p.data[key];
+    if (v === undefined || v === null || v === '') throw new Error(`${p.path} has no field ${key}: ask the operator and write it with people.mjs field ${p.id} ${key} --value <value>`);
+    return [String(v)];
+  }
+  return changePerson(repo, { alias: p.id, fields: { [key]: value === true ? '' : String(value) } });
+}
+
+const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/**
+ * Persons the text names: a word that starts with a word of their name, id or alias of at least 4 letters, with a
+ * Slovak ending of at most 4 letters („Martina“, „Martinov“, „martinovi“ for Martin).
+ */
+export function namedPeople(text, people) {
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  return people.filter((p) => {
+    const names = [...new Set(personNames(p).flatMap((n) => fold(n).split(/[^\p{L}\p{N}]+/u)).filter((n) => n.length >= 4))];
+    return names.some((n) => words.some((w) => w.startsWith(n) && w.length - n.length <= 4));
+  });
+}
+
+/** The line of an operator prompt that names known persons (UserPromptSubmit), or null; no operator repo, no line. */
+export function namedPeopleLine(text, { domain = null, env = process.env } = {}) {
+  const repo = operatorRepo(env);
+  if (!repo || repo.error) return null;
+  const hits = namedPeople(text, readPeople(repo.dir)).filter((p) => inDomain(p, domain));
+  if (!hits.length) return null;
+  return `known person in the message: ${hits.map((p) => `${p.name} (${toPosix(p.abs)})`).join(', ')}; read the record before you ask the operator about them; what you learn about them (an account ID, a handle, contact, role, preference) goes into that record, an identifier as a field: people.mjs field <id> <key> --value <value>, which a script reads with people.mjs field <id> <key>; not into local/, memory or a skill (P-067)`;
 }
 
 /** The person id of the operator: the first osoby/<id>.md that profile.md names. */
