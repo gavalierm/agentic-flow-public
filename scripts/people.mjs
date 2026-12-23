@@ -319,7 +319,7 @@ export function personField(repo, { alias, domain = null, key, value }) {
   const p = hits[0];
   if (value === undefined) {
     const v = p.data[key];
-    if (v === undefined || v === null || v === '') throw new Error(`${p.path} has no field ${key}: look in people.mjs mentions ${p.id}, then a public source (skill workflow:people), then ask the operator; write it with people.mjs field ${p.id} ${key} --value <value>`);
+    if (v === undefined || v === null || v === '') throw new Error(`${p.path} has no field ${key}: look in people.mjs mentions ${p.id}, the contacts of the operator (people.mjs contacts), then a public source (skill workflow:people), then ask the operator; write it with people.mjs field ${p.id} ${key} --value <value>`);
     return [String(v)];
   }
   return changePerson(repo, { alias: p.id, fields: { [key]: value === true ? '' : String(value) } });
@@ -336,7 +336,7 @@ export function personFact(repo, { alias, domain = null, ...fact }) {
   return changePerson(repo, { alias, domain, facts: [fact] }); // refuses 0 and 2+ persons
 }
 
-const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // Endings of a Slovak name in its cases and as a possessive („Martina“, „Martinovi“, „Martinov“, „Novákovej“).
 const ENDING = '(?:a|u|e|i|y|om|ou|ov|ovi|ova|ove|ovo|ovu|ovej|ovho|ovmu|ovym|ovych|ovou|ej|och|ami|am)';
 /** A regular expression source for the forms of one word of a name (folded): Marek/Mareka/Marka, Jana/Jany, Kubo/Kuba. */
@@ -348,7 +348,7 @@ function formsOf(word) {
   return `(?:${forms.join('|')})`;
 }
 const FORMS = new Map();
-function isForm(word, name) {
+export function isForm(word, name) {
   if (word.slice(0, 2) !== name.slice(0, 2)) return false;
   if (!FORMS.has(name)) FORMS.set(name, new RegExp(`^${formsOf(name)}$`, 'u'));
   return FORMS.get(name).test(word);
