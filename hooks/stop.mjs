@@ -114,8 +114,10 @@ const replyProse = (text) => String(text || '').replace(/<!--[\s\S]*?-->/g, ' ')
 
 // report-9ee67dd8 (Alice 2026-12-22): the agent wrote that its earlier question "bola chybná", fixed it only in the handover and
 // ended the turn without workflow:error; the operator had to ask whether the error was fixed. 14 days of transcripts of this
-// machine: 66 admissions of an own error, 40 of them in a turn that saved no lesson (P-003).
-const OWN_ERROR_RE = /(?<![\p{L}\p{N}])(?:moja\s+chyba|môj\s+omyl|(?:po)?mýlil[a]?\s+som|(?:zle|chybne|nesprávne|omylom)\s+som|som\s+(?:zle|chybne|nesprávne|omylom)(?![\p{L}\p{N}])|prehliad(?:ol|la)\s+som|(?:môj|moja|moje|moji|predchádzajúc\p{L}*|predošl\p{L}*|pôvodn\p{L}*|skorš\p{L}*)\s+(?:\S+\s+){0,6}?bol[aoi]?\s+(?:chybn|nesprávn|zl[áéýí](?!\p{L}))|my\s+mistake|i\s+was\s+wrong|i\s+made\s+a\s+mistake|i\s+misread)/iu;
+// machine: 66 admissions of an own error, 40 of them in a turn that saved no lesson (P-003). Operator 2026-12-23 („kto
+// zachytí máš pravdu“): 14 days, 102 replies with „máš pravdu“ and the check caught 5; of the other 97, 71 admitted an own
+// error (Bob: „Máš pravdu, nemal som sa pýtať“, „ja som sa pomýlil“), 24 only agreed with the operator, 2 unclear.
+const OWN_ERROR_RE = /(?<![\p{L}\p{N}])(?:m[áa]š\s+pravdu|som\s+sa\s+(?:po)?mýlil[a]?|beriem\s+(?:to\s+)?späť|moja\s+chyba|môj\s+omyl|(?:po)?mýlil[a]?\s+som|(?:zle|chybne|nesprávne|omylom)\s+som|som\s+(?:zle|chybne|nesprávne|omylom)(?![\p{L}\p{N}])|prehliad(?:ol|la)\s+som|(?:môj|moja|moje|moji|predchádzajúc\p{L}*|predošl\p{L}*|pôvodn\p{L}*|skorš\p{L}*)\s+(?:\S+\s+){0,6}?bol[aoi]?\s+(?:chybn|nesprávn|zl[áéýí](?!\p{L}))|my\s+mistake|i\s+was\s+wrong|i\s+made\s+a\s+mistake|i\s+misread)/iu;
 /** The first sentence of a reply that admits an error of the agent's own, or null (code and quotes are no admission). */
 export function ownErrorAdmission(text) {
   for (const s of replySentences(replyProse(text))) if (OWN_ERROR_RE.test(s.replace(/`[^`\n]*`/g, ' '))) return s.replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -123,7 +125,7 @@ export function ownErrorAdmission(text) {
 }
 /** The turn saved a lesson or reported an error (P-003): skill workflow:error, error.mjs, save.mjs skill or rule. */
 export const savedLesson = (tools) => tools.some((t) => (t.name === 'Skill' && /(?:^|:)error$/.test(String(t.input.skill || ''))) || (t.name === 'Bash' && /(?:^|[\s/'"])(?:error\.mjs|save\.mjs\s+(?:skill|rule))(?![\p{L}\p{N}])/u.test(String(t.input.command || ''))));
-export const OWN_ERROR_REASON = (sentence) => `the reply admits an error of your own: "${sentence}", and this turn saved no lesson. An error becomes a skill (P-003): when a way failed, save the working way now with skill workflow:error (a skill, a rule for behaviour, with the line "nie <zlý spôsob>, lebo <prečo>"); a fix in the handover alone is not enough (report-9ee67dd8). An error of the workflow or the mail is reported, not saved. A slip with no lesson (a typo, a count) needs nothing more`;
+export const OWN_ERROR_REASON = (sentence) => `the reply admits an error of your own: "${sentence}", and this turn saved no lesson. An error becomes a skill (P-003): when a way failed, save the working way now with skill workflow:error (a skill, a rule for behaviour, with the line "nie <zlý spôsob>, lebo <prečo>"); a fix in the handover alone is not enough (report-9ee67dd8). An error of the workflow or the mail is reported, not saved. A slip with no lesson (a typo, a count) needs nothing more, and neither does „máš pravdu“ that only agrees with a new fact or proposal of the operator while nothing of yours was wrong: then write the reply again as it was`;
 
 /** Names of the brains of this machine and of their domain folders (only when the check needs them). */
 const machineBrainNames = (brainDir) => [brainDir, ...knownBrains()].flatMap((d) => [brainName(d), fs.existsSync(path.join(path.dirname(d), DOMAIN_MARKER)) ? path.basename(path.dirname(d)) : null]);
