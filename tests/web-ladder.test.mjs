@@ -16,11 +16,11 @@ const BLOCK = '<html><iframe src="/_Incapsula_Resource?x"></iframe>Request unsuc
 const ans = (status, body = '', headers = {}) => ({ status, headers: new Headers({ 'content-type': 'text/html', ...headers }), body: Buffer.from(body) });
 const seen = (r) => ({ ...r, html: String(r.body), text: htmlText(String(r.body)) });
 /** A ladder over given answers: { fetch, curl, browser } are functions of the address; calls lists what was sent. */
-function ladder(answers, policy = {}) {
+function ladder(answers, policy = {}, opts = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'web-ladder-'));
   const calls = [];
   const steps = Object.fromEntries(['fetch', 'curl', 'browser'].map((s) => [s, async (u) => { calls.push(`${s} ${u}`); const a = answers[s]?.(u); if (!a) throw new Error(`no ${s}`); if (a instanceof Error) throw a; return s === 'browser' ? seen(a) : a; }]));
-  return { root, calls, get: createLadder({ root, policy, steps, pace: createPace({ root, gapMs: 0, jitterMs: 1 }) }).get, used: () => calls.map((c) => c.split(' ')[0]).join(' ') };
+  return { root, calls, get: createLadder({ root, policy, steps, ...(opts.extra ? { ...opts, extra: opts.extra.map((x) => ({ name: x.name, run: async (u) => { calls.push(`${x.name} ${u}`); return x.run(u); } })) } : opts), pace: createPace({ root, gapMs: 0, jitterMs: 1 }) }).get, used: () => calls.map((c) => c.split(' ')[0]).join(' ') };
 }
 const U = 'https://www.maker.example/p';
 
@@ -76,4 +76,22 @@ test('curl reads status, headers and a windows-1250 body', async () => {
   const s = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=windows-1250' }); r.end(Buffer.from([0x9e, 0x9a])); });
   await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
   try { const r = await curlOnce(`http://127.0.0.1:${s.address().port}/`); assert.equal(r.status, 200); assert.equal(decodeBody(r.body, r.headers.get('content-type')), 'žš'); } finally { s.close(); }
+});
+
+test('a refused step is not sent again for the next page of the site', async () => {
+  const l = ladder({ fetch: () => ans(200, BLOCK), curl: () => ans(200, BLOCK), browser: () => ans(200, PAGE) });
+  await l.get(U); await l.get(`${U}2`); assert.equal(l.used(), 'fetch curl browser browser');
+});
+
+test('a domain skill: an own last step, going on after a stop, a window for the challenge; a blocked site stays blocked', async () => {
+  const tunnel = { name: 'tunnel', run: () => ans(200, PAGE) };
+  const a = ladder({ fetch: () => ans(429), browser: () => ans(200, BLOCK) }, {}, { extra: [tunnel], pastStop: true });
+  assert.equal((await a.get(U)).step, 'tunnel'); assert.equal(a.used(), 'fetch browser tunnel');
+  let n = 0;
+  const b = ladder({ browser: () => (n++ ? ans(200, PAGE) : ans(200, BLOCK)) }, { web: { entry: { 'maker.example': { step: 'browser', why: 'x' } } } }, { onChallenge: async () => true });
+  assert.equal((await b.get(U)).step, 'browser'); assert.equal(n, 2);
+  const c = ladder({}, {}, { extra: [tunnel], pastStop: true });
+  fs.mkdirSync(path.join(c.root, 'local', 'prihlasenie'), { recursive: true });
+  fs.writeFileSync(path.join(c.root, 'local', 'prihlasenie', 'x-blok.json'), JSON.stringify({ at: 1, until: Date.now() + 1e6, domains: ['maker.example'], reason: 'r' }));
+  await assert.rejects(c.get(U), /blocked/); assert.equal(c.used(), '');
 });

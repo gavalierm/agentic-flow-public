@@ -6,12 +6,12 @@
 // - no next step: 429 and 503 stop the site for STOP_MS (or Retry-After), a captcha for BLOCK_MS and only a person solves
 //   it; a plain refusal (401, 403 without a challenge, 404...) is the answer of the site, it is not worked around;
 // - of a site only its ENTRY step is kept (policy web.entry of the brain: the same on each machine); what passed in a run
-//   is not written down;
+//   is not written down. A step the site refused is not sent again for BLOCK_MS (each page of a batch would repeat it);
 // - one request at a time per site with a pause of GAP_MS to GAP_MS + JITTER_MS, also between processes. State and stops:
 //   local/web-tempo/<domain>.json (site-session.mjs webStop; the hook refuses a command to a stopped site).
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { bareDomain, domainOfUrl, tempoFile, webStop } from './site-session.mjs';
+import { bareDomain, domainOfUrl, tempoFile, webStop, webStops } from './site-session.mjs';
 import { readJson, writeJson } from './util.mjs';
 import { withLock } from './lock.mjs';
 
@@ -151,22 +151,28 @@ export function createPace({ root, now = Date.now, sleep = sleepMs, gapMs = GAP_
   const file = (d) => tempoFile(root, d);
   // Read and write of the shared state under a lock: two processes would otherwise take the same slot.
   const update = (d, change) => withLock(`${file(d)}.lock`, { waitMs: 5000, staleMs: 30000 }, () => { const st = readJson(file(d), {}) ?? {}; const res = change(st); writeJson(file(d), st); return res; });
-  const refuse = (d) => { const why = webStop(root, d, now()); if (why) throw Object.assign(new Error(`${why}; no request was sent`), { siteStop: true }); };
+  // A lane (d@step) has a pace and stops of its own (another IP address, a domain that goes on after a stop); a block of
+  // the whole site by the login guard holds for each lane.
+  const refuse = (d) => { const [site, lane] = d.split('@'); const block = lane && webStops(root, now()).find((s) => s.kind === 'block' && s.domain === site); const why = block ? `${site} is blocked (${block.reason})` : webStop(root, d, now()); if (why) throw Object.assign(new Error(`${why}; no request was sent`), { siteStop: true, final: Boolean(block) }); };
   const one = async (d, go) => {
     refuse(d);
     const slot = update(d, (st) => { st.last = Math.max(now(), (st.last ?? 0) + gapMs + Math.floor(Math.random() * jitterMs)); return st.last; });
     if (slot > now()) { await sleep(slot - now()); refuse(d); } // stopped by another process while this one waited
     try { return await go(); } finally { update(d, (st) => { st.last = Math.max(st.last ?? 0, now()); }); }
   };
+  const key = (url, lane) => `${domainOfUrl(url)}${lane ? `@${lane}` : ''}`;
   return {
-    send(url, go) {
+    send(url, go, lane = null) {
       if (isLocalUrl(url)) return go();
-      const d = domainOfUrl(url);
+      const d = key(url, lane);
       const next = (queues.get(d) ?? Promise.resolve()).then(() => one(d, go));
       queues.set(d, next.catch(() => {}));
       return next;
     },
-    stop(url, { ms, reason }) { if (!isLocalUrl(url)) update(domainOfUrl(url), (st) => { st.blockedUntil = now() + ms; st.reason = reason; st.url = url; }); },
+    /** The site refused this step (not the visitor): the step is left out for BLOCK_MS, the site is not stopped. */
+    refuse(url, step) { if (!isLocalUrl(url)) update(domainOfUrl(url), (st) => { st.refused = { ...st.refused, [step]: now() + BLOCK_MS }; }); },
+    refused: (url, step) => !isLocalUrl(url) && (readJson(file(domainOfUrl(url)), {})?.refused?.[step] ?? 0) > now(),
+    stop(url, { ms, reason }, lane = null) { if (!isLocalUrl(url)) update(key(url, lane), (st) => { st.blockedUntil = now() + ms; st.reason = reason; st.url = url; }); },
   };
 }
 
@@ -176,13 +182,19 @@ const has = (text, expect) => text.toLowerCase().includes(expect.toLowerCase());
 /**
  * A client of the ladder. browser(domain, fn): runs fn with a started browser of the site's profile. steps: replacements
  * of the steps (tests). get(url, { expect }) returns { step, status, url, type, body (bytes) | html, text, tried } or
- * throws an Error whose message names what each step met.
+ * throws an Error whose message names what each step met. For a domain skill with a decision of its operator:
+ * extra: steps after the browser, [{ name, run(url) -> { status, headers, body } }], each in its own lane of the pace;
+ * pastStop: after 429, 503 or a captcha the next step still runs (curl shares the stop of fetch, the browser has a lane);
+ * onChallenge(url): a person settles the challenge of the browser step in a window; true = the page is read once more.
  */
-export function createLadder({ root, policy = {}, browser, pace = createPace({ root }), steps = {} } = {}) {
+export function createLadder({ root, policy = {}, browser, pace = createPace({ root }), steps = {}, extra = [], pastStop = false, onChallenge = null } = {}) {
+  const order = [...LADDER, ...extra.map((x) => x.name)];
+  const laneOf = (step) => (!LADDER.includes(step) || (pastStop && step === 'browser') ? step : null);
   const tools = {
     fetch: (u) => fetchOnce(u),
     curl: (u) => curlOnce(u),
     browser: (u) => browser(entryOf(policy, u)?.domain ?? domainOfUrl(u), (b) => browserVisit(b, u)),
+    ...Object.fromEntries(extra.map((x) => [x.name, x.run])),
     ...steps,
   };
   // One step: its redirects one by one, so each hop has the pace, the entry "blocked" and the stops of its own site.
@@ -190,11 +202,11 @@ export function createLadder({ root, policy = {}, browser, pace = createPace({ r
     let u = start;
     for (let hop = 0; ; hop++) {
       const at = entryOf(policy, u);
-      if (at?.step === 'blocked') throw Object.assign(new Error(`${at.domain} takes no request (web.entry: ${at.why})`), { siteStop: true });
-      const r = await pace.send(u, () => tools[step](u));
+      if (at?.step === 'blocked') throw Object.assign(new Error(`${at.domain} takes no request (web.entry: ${at.why})`), { final: true });
+      const r = await pace.send(u, () => tools[step](u), laneOf(step));
       if (r.html === undefined && isHtml(r)) { r.html = decodeBody(r.body, r.headers.get('content-type')); }
       const stop = stopOf(r);
-      if (stop) { pace.stop(u, stop); throw Object.assign(new Error(`${bareDomain(new URL(u).hostname)}: ${stop.reason}; the site is stopped until ${new Date(Date.now() + stop.ms).toLocaleString('sk-SK')}`), { siteStop: true }); }
+      if (stop) { pace.stop(u, stop, laneOf(step)); throw Object.assign(new Error(`${bareDomain(new URL(u).hostname)}: ${stop.reason}; the site is stopped until ${new Date(Date.now() + stop.ms).toLocaleString('sk-SK')}`), { siteStop: true }); }
       const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
       if (!loc) return { ...r, url: r.url ?? u };
       if (hop >= MAX_REDIRECTS) throw Object.assign(new Error('too many redirects'), { final: true });
@@ -207,29 +219,31 @@ export function createLadder({ root, policy = {}, browser, pace = createPace({ r
     const entry = entryOf(policy, url);
     const tried = [];
     let thin = null; // a page that came, but without its content
-    const from = Math.max(0, LADDER.indexOf(entry?.step ?? 'fetch'));
-    for (let i = from; i < LADDER.length; i++) {
-      const step = LADDER[i];
+    const from = Math.max(0, order.indexOf(entry?.step ?? 'fetch'));
+    for (let i = from; i < order.length; i++) {
+      const step = order[i];
+      if (pace.refused(url, step)) { tried.push(`${step}: the site refused this tool in the last 24 h, not sent`); continue; }
       let r;
       try { r = await walk(step, url); } catch (err) {
         const why = err.cause?.code || String(err.message).split('\n')[0];
         // No name in DNS and no server on the port: another tool meets the same.
-        if (err.siteStop || err.final || /ENOTFOUND|ECONNREFUSED/.test(why)) throw new Error([...tried, `${step}: ${why}`].join(' | '));
+        if ((err.siteStop && !pastStop) || err.final || /ENOTFOUND|ECONNREFUSED/.test(why)) throw new Error([...tried, `${step}: ${why}`].join(' | '));
         tried.push(`${step}: ${why}`); continue;
       }
+      if (step === 'browser' && onChallenge && refusesTool(r) && await onChallenge(url)) { try { r = await walk(step, url); } catch (err) { tried.push(`${step}: ${err.message}`); if (!pastStop || err.final) throw new Error(tried.join(' | ')); continue; } }
       if (refusesTool(r)) {
         tried.push(`${step}: the site refuses this tool`);
-        if (step === 'browser') pace.stop(r.url ?? url, { ms: BLOCK_MS, reason: 'the site refuses the last step of the ladder' });
+        if (step === order.at(-1)) pace.stop(url, { ms: BLOCK_MS, reason: 'the site refuses the last step of the ladder' }, laneOf(step)); else pace.refuse(url, step);
         continue;
       }
       if (r.status >= 400) throw new Error([...tried, `${step}: HTTP ${r.status} is the answer of the site`].join(' | '));
       const done = { step, status: r.status, url: r.url, type: r.headers.get('content-type') || '', body: r.body, html: r.html, text: r.html === undefined ? null : r.text ?? htmlText(r.html), tried };
       if (done.html === undefined) return done; // a file: an image, PDF, JSON
-      const missing = expect && !has(done.text, expect) ? `"${expect}" is not on the page` : !expect && step !== 'browser' && done.text.length < THIN_TEXT && /<script\b/i.test(done.html) ? 'the page has no text without JavaScript' : null;
+      const missing = expect && !has(done.text, expect) ? `"${expect}" is not on the page` : !expect && order.indexOf(step) < order.indexOf('browser') && done.text.length < THIN_TEXT && /<script\b/i.test(done.html) ? 'the page has no text without JavaScript' : null;
       if (!missing) return done;
       tried.push(`${step}: ${missing}`);
       thin = { ...done, missing };
-      if (step === 'fetch') i = LADDER.indexOf('browser') - 1; // curl brings the same page
+      if (step === 'fetch') i = order.indexOf('browser') - 1; // curl brings the same page
     }
     if (thin) return thin;
     throw new Error(tried.join(' | '));
