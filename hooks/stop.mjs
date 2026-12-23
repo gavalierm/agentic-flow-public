@@ -56,6 +56,7 @@ import { escapeRe } from '../scripts/util.mjs';
 import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { startSweep } from '../scripts/auto-close.mjs';
+import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
 import { uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
 import { forgedPageLinks } from '../scripts/board/link.mjs';
@@ -424,6 +425,8 @@ export async function run(input) {
   tidyWork(ctx, work, { waiting: reply.state === WAITING, now, signals });
   // Topics whose work ended close by themselves: a detached sweep of the brain, at most once in some hours (auto-close.mjs).
   startSweep(ctx, { now });
+  // Facts about people the conversations of the machine hold go into their records (people-harvest.mjs), detached too.
+  startHarvest({ now });
   queue();
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings

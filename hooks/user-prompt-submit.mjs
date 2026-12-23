@@ -560,8 +560,8 @@ export async function run(input) {
   if (turnIntent === 'question') extras.push(QUESTION_TURN_LINE);
   if (turnSource === 'operator' && ownPlain(input.prompt)) extras.push(BRAIN_FIRST_LINE);
   // Operator 2026-12-23: a prompt named a known person and their chat ID went into a config file of a repo, a memory record held how
-  // to get it: a known person the prompt names gets the path of the record (P-067). Reads the few files of osoby/.
-  if (turnSource === 'operator' && ownPlain(input.prompt)) { try { const named = namedPeopleLine(ownPlain(input.prompt), { domain: ctx.domain?.root ? path.basename(ctx.domain.root) : null }); if (named) extras.push(named); } catch { /* no operator repo here: no line */ } }
+  // to get it: a known person the prompt names gets the path of the record (P-067) and, once in a context, its excerpt. Reads the few files of osoby/.
+  if (turnSource === 'operator' && ownPlain(input.prompt)) { try { const given = state?.people_given || []; const named = namedPeopleLine(ownPlain(input.prompt), { domain: ctx.domain?.root ? path.basename(ctx.domain.root) : null, given }); if (named) { extras.push(named.text); if (state && named.ids.length) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, people_given: [...new Set([...given, ...named.ids])] })); } } catch { /* no operator repo here: no line */ } }
   if (turnSource === 'operator' && PAGE_ASK.test(ownPlain(input.prompt))) extras.push(PAGE_FORM_LINE);
   // report-e640905d: "settle the layer" meant folding into the last chosen layer; the agent kept the effect open longer and added a pin.
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).

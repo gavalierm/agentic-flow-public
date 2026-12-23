@@ -1732,10 +1732,10 @@ function saveHandover(ctx) {
  */
 function savePerson(ctx) {
   const alias = rest.join(' ');
-  if (!alias) fail('usage: save.mjs person <alias|id> [--domain [<domain>]] (--content "<the whole record>" | --name | --aliases a,b | --domains d1,d2) | save.mjs person <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] [--new]   (a new person)');
+  if (!alias) fail('usage: save.mjs person <alias|id> [--domain [<domain>]] (--content "<one fact>" [--section kto|komunikacia|roly|fakty|sukromne] [--source <s>] | --name | --aliases a,b | --domains d1,d2) | save.mjs person <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] [--new]   (a new person)');
   const repo = requireOperatorRepo();
   const domain = args.domain === undefined ? null : args.domain !== true ? String(args.domain) : ctx.domain?.root ? path.basename(ctx.domain.root) : fail('--domain without a name: this session has no domain; name it: --domain <domain>');
-  const fields = { name: args.name, aliases: args.aliases, domains: args.domains, content: args.content, another: !!args.new };
+  const fields = { name: args.name, aliases: args.aliases, domains: args.domains, content: args.content, source: args.source, another: !!args.new };
   const create = args.name !== undefined && !findPeople(readPeople(repo.dir), alias, domain).length;
   // A new person gets the id meno-priezvisko when --name is the full name; the word it was called by stays an alias.
   let id = alias;
@@ -1744,7 +1744,10 @@ function savePerson(ctx) {
     const given = String(fields.aliases || '').split(',').map((a) => a.trim()).filter(Boolean);
     if (!given.map((a) => a.toLowerCase()).includes(alias.toLowerCase())) fields.aliases = [...given, alias].join(',');
   }
-  for (const line of create ? newPerson(repo, { id, ...fields }) : changePerson(repo, { alias, domain, ...fields })) out(line);
+  // The text for a person who has a record is one more fact, never the new body (operator 2026-12-23).
+  const { content, source, ...given } = fields;
+  const fact = typeof content === 'string' ? [{ text: content, source, section: typeof args.section === 'string' ? args.section : 'fakty' }] : [];
+  for (const line of create ? newPerson(repo, { id, ...fields }) : changePerson(repo, { alias, domain, ...given, facts: fact })) out(line);
 }
 
 /** Persona docs/ (P-024): files written directly are committed and pushed in one script commit. */

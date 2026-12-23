@@ -66,8 +66,8 @@ test('find by id, name or alias within the domain: 0, 1 and 2+ matches; new and 
     assert.equal(r.status, 0, r.out);
     assert.match(r.stdout, /^osoby\/alice-example\.md: Alice Example/);
     assert.match(r.stdout, /prefers short mails/);
-    // Domain filter: Bob is a person of Farm only; a person without domains is in every domain.
-    assert.match(people(fx, op, ['find', 'bob', '--domain', 'Shop']).stdout, /no person "bob" in domain Shop/);
+    // The domain orders the matches and hides nobody (operator 2026-12-23): Bob is a person of Farm, found from Shop too.
+    assert.match(people(fx, op, ['find', 'bob', '--domain', 'Shop']).stdout, /^osoby\/bob\.md: Bob/);
     assert.match(people(fx, op, ['find', 'bob', '--domain', 'farm']).stdout, /^osoby\/bob\.md: Bob/);
     assert.match(people(fx, op, ['find', 'boss', '--domain', 'Farm']).stdout, /^osoby\/alice-example\.md/);
     // 2+ matches: reported, nothing chosen; out of Shop only Alice has the alias.
@@ -83,10 +83,13 @@ test('find by id, name or alias within the domain: 0, 1 and 2+ matches; new and 
     assert.equal(r.status, 1); assert.match(r.stderr, /2 persons "ali".*ask the operator which one.*nothing written/);
     r = people(fx, op, ['change', 'nobody', '--content', 'x']);
     assert.equal(r.status, 1); assert.match(r.stderr, /no person "nobody".*ask the operator/);
+    // Operator 2026-12-23: a write of the whole body lost what the writer did not repeat (a phone number replaced who the person is).
     r = people(fx, op, ['change', 'ali', '--domain', 'Farm', '--content', 'Customer; prefers phone calls.']);
+    assert.equal(r.status, 1); assert.match(r.stderr, /would lose 1 line\(s\).*prefers short mails.*people\.mjs fact alice-example.*nothing written/);
+    r = people(fx, op, ['fact', 'ali', '--domain', 'Farm', '--section', 'komunikacia', '--text', 'Prefers phone calls.', '--source', 'operátor']);
     assert.equal(r.status, 0, r.out);
     const changed = parseFrontmatter(fs.readFileSync(path.join(op.dir, 'osoby/alice-example.md'), 'utf8'));
-    assert.equal(changed.body.trim(), 'Customer; prefers phone calls.');
+    assert.match(changed.body, /## Kto to je\n\n- Customer of the shop; prefers short mails\. \(rozhovor [\d-]+\)\n\n## Komunikácia\n\n- Prefers phone calls\. \(operátor [\d-]+\)/);
     assert.deepEqual(changed.data.aliases, ['ali', 'boss'], 'fields not given stay');
     assert.equal(changed.data.created, rec.data.created);
 
@@ -288,13 +291,13 @@ test('change with the full name moves a first-name record to meno-priezvisko (th
     const rec = parseFrontmatter(fs.readFileSync(path.join(op.dir, 'osoby/mira-kovacova.md'), 'utf8'));
     assert.equal(rec.data.name, 'Mira Kováčová');
     assert.deepEqual(rec.data.aliases, ['mira', 'klientka']);
-    assert.equal(rec.body.trim(), 'Klientka obchodu.');
+    assert.match(rec.body, /Klientka obchodu\./);
     const index = fs.readFileSync(path.join(op.dir, 'INDEX.md'), 'utf8');
     assert.doesNotMatch(index, /osoby\/mira\.md/);
     // A commit by hand that origin does not have: the write refuses instead of writing beside it.
     fs.writeFileSync(path.join(op.dir, 'README.md'), 'changed\n');
     gitq(op.dir, 'commit', '-qam', 'local');
-    r = people(fx, op, ['change', 'mira-kovacova', '--content', 'x']);
+    r = people(fx, op, ['fact', 'mira-kovacova', '--text', 'x y']);
     assert.equal(r.status, 1, r.out);
     assert.match(r.stderr, /1 local commit\(s\) not on origin\/main; push or drop it first/);
   } finally { fx.cleanup(); }
@@ -322,7 +325,63 @@ test('field: an identifier of a person is written, read and removed in the recor
     assert.deepEqual(namedPeople('Oznac Martina v sprave', readPeople(op.dir)).map((p) => p.id), ['martin-novak']);
     assert.deepEqual(namedPeople('mart', readPeople(op.dir)), []);
     assert.equal(typeof personField, 'function');
+    // A changed fact takes the place of its own line only; a part that names no or several facts writes nothing.
+    assert.equal(people(fx, op, ['fact', 'martin', '--text', 'Telefón zdvíha iba ráno.']).status, 0);
+    r = people(fx, op, ['fact', 'martin', '--text', 'Telefón zdvíha iba večer.', '--replaces', 'iba ráno']);
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /replaced: Telefón zdvíha iba ráno/);
+    assert.notEqual(people(fx, op, ['fact', 'martin', '--text', 'x', '--replaces', 'rozhovor']).status, 0, 'two facts named');
+    const after = fs.readFileSync(path.join(op.dir, 'osoby', 'martin-novak.md'), 'utf8');
+    assert.match(after, /Kolega z obchodu\./); assert.match(after, /iba večer/); assert.doesNotMatch(after, /iba ráno/);
   } finally {
     fx.cleanup();
   }
+});
+
+// Operator 2026-12-23: „Marek Novák“ was taken for Peter Novák by the surname, and a case of a name was not found.
+test('a prompt names a person in any case; the surname of somebody else beside a first name names another person', async () => {
+  const { namedPeople } = await import('../scripts/people.mjs');
+  const p = (id, name, aliases = [], domains = []) => ({ id, name, aliases, domains, data: {}, body: '' });
+  const all = [p('marek-kovac', 'Marek Kováč', ['marek'], ['Shop']), p('peter-novak', 'Peter Novák', ['peter']), p('jakub-maly', 'Jakub Malý', ['kubo', 'klient'], ['Farm']), p('jana-biela', 'Jana Bielá')];
+  const ids = (text, domain) => namedPeople(text, all, domain).map((x) => x.id).join(' ');
+  assert.equal(ids('spytaj sa Marek Novák'), '');
+  assert.equal(ids('daj to Mareka Kováča'), 'marek-kovac');
+  assert.equal(ids('povedz Marekovi', 'Farm'), 'marek-kovac', 'a person of another domain');
+  assert.equal(ids('od Petra Nováka'), 'peter-novak');
+  assert.equal(ids('volal som Kubovi a Jane'), 'jakub-maly jana-biela');
+  assert.equal(ids('klient chce zmenu', 'Shop'), '', 'a role names nobody outside the domain');
+  assert.equal(ids('klient chce zmenu', 'Farm'), 'jakub-maly');
+  assert.equal(ids('marketing a petrolej'), '');
+});
+
+// The harvest writes without a reader: a fact without a verbatim quote, a secret or a doubtful person is dropped, and it only adds.
+test('harvest: only quoted facts of a clear person are written, nothing is replaced', async () => {
+  const { checkedItems, applyHarvest } = await import('../scripts/people-harvest.mjs');
+  const { readPeople } = await import('../scripts/people.mjs');
+  const fx = setup();
+  try {
+    const op = operatorRepo(fx.root);
+    assert.equal(people(fx, op, ['new', 'martin-novak', '--name', 'Martin Novák', '--content', 'Kolega z obchodu.']).status, 0);
+    assert.equal(people(fx, op, ['field', 'martin-novak', 'phone', '--value', '111']).status, 0);
+    const text = 'OPERATOR: Martin Novák má nové číslo 222 a Eva Malá je jeho sestra.';
+    const item = (o) => ({ person: '', name: 'Martin Novák', section: 'fakty', quote: 'Martin Novák má nové číslo 222', ...o });
+    const items = checkedItems([
+      item({ text: 'Má nové číslo.', field: 'phone', value: '222' }),
+      item({ text: 'Vymyslené.', quote: 'toto nikto nepovedal' }),
+      item({ name: 'Eva Malá', section: 'kto', text: 'Sestra Martina Nováka.', quote: 'Eva Malá je jeho sestra' }),
+      item({ name: 'Eva', text: 'Iba krstné meno.' }),
+      item({ text: 'heslo: Tajne123456' }),
+      item({ name: 'Eva', section: 'kto', text: 'Agent s vlastnou doménou.', quote: 'Eva Malá je jeho sestra' }),
+    ], text, readPeople(op.dir), ['eva']);
+    assert.deepEqual(items.map((i) => i.id), ['martin-novak', 'eva-mala']);
+    // A namesake: Martin of another domain is not this Martin unless the surname is said.
+    const shop = [{ ...readPeople(op.dir)[0], domains: ['Shop'] }];
+    const said = (quote) => checkedItems([item({ person: 'martin-novak', domain: 'Farm', text: 'Spravuje sieť.', quote })], 'Martin spravuje sieť. Novák Martin spravuje sieť.', shop).length;
+    assert.equal(said('Martin spravuje sieť'), 0); assert.equal(said('Novák Martin spravuje sieť'), 1);
+    applyHarvest({ dir: op.dir }, items);
+    const [eva, martin] = readPeople(op.dir);
+    assert.match(eva.body, /Sestra Martina Nováka/);
+    assert.match(martin.body, /Kolega z obchodu/); assert.match(martin.body, /Má nové číslo/);
+    assert.equal(String(martin.data.phone), '111', 'a field the record has stays');
+    assert.equal(gitq(op.dir, 'rev-list', '--count', 'HEAD'), '4', 'one commit for the harvest');
+  } finally { fx.cleanup(); }
 });

@@ -5,18 +5,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { git, readJson, toPosix, today, machineConfigDir } from './util.mjs';
+import { git, readJson, readText, listFiles, toPosix, today, machineConfigDir } from './util.mjs';
 import { cloneWrite } from './own-clone.mjs';
 import { parseFrontmatter, serializeFrontmatter, asList } from './frontmatter.mjs';
 import { normalizeKey, isValidId } from './keys.mjs';
-import { lc, machineStores, storeRecords, recordType } from './stores.mjs';
+import { dataPath } from './layout.mjs';
+import { machineRoot } from './config.mjs';
+import { lc, machineStores, domainBrains, storeRecords, recordType } from './stores.mjs';
 import { recordAuthors, localIdentity, sameIdentity } from './authors.mjs';
 
 export const PEOPLE_DIR = 'osoby';
 export const PEOPLE_INDEX = 'INDEX.md';
 export const DEFAULT_PROFILE = 'profile.md';
 /** Chars of the operator's record the session start shows (the rest is read from the file). */
-export const PROFILE_CHARS = 1500;
+export const PROFILE_CHARS = 2500;
 
 const home = (env) => env.HOME || os.homedir();
 const expand = (p, env) => String(p).replace(/^~(?=$|[\\/])/, home(env));
@@ -77,12 +79,75 @@ export const personNames = (p) => [...new Set([p.id, p.name, ...p.aliases].filte
 /** A person without domains is everybody's; otherwise one of its domains is the domain asked for (case-insensitive). */
 export const inDomain = (p, domain) => !domain || !p.domains.length || p.domains.some((d) => lc(d) === lc(domain));
 
-/** Persons the alias names, among those of the domain or without a domain restriction (spec 6.2). */
+/**
+ * Persons the alias names: those of the domain or without one; when there is none, those of the other domains (operator
+ * 2026-12-23: a person of one domain was not found from another one, a person is one everywhere).
+ */
 export function findPeople(people, alias, domain = null) {
   const want = lc(alias);
   if (!want) return [];
-  return people.filter((p) => inDomain(p, domain) && personNames(p).includes(want));
+  const hits = people.filter((p) => personNames(p).includes(want));
+  const near = hits.filter((p) => inDomain(p, domain));
+  return near.length ? near : hits;
 }
+
+// --- the body of a record: sections with one fact per line (operator 2026-12-23) ------------------------------------------
+
+/** Sections of a person record in their order: key of the command -> heading. */
+export const SECTIONS = Object.freeze({ kto: 'Kto to je', komunikacia: 'Komunikácia', roly: 'Roly', fakty: 'Fakty', sukromne: 'Súkromné' });
+const SECTION_KEYS = Object.keys(SECTIONS);
+const squash = (t) => lc(String(t).replace(/\s+/g, ' '));
+
+/** The body as [{ key, lines }]: first the text before the first known heading (key null), then the sections. */
+export function sectionsOf(body) {
+  const out = [{ key: null, lines: [] }];
+  for (const line of String(body || '').split('\n')) {
+    const key = SECTION_KEYS.find((k) => line.trim() === `## ${SECTIONS[k]}`);
+    if (key) out.push({ key, lines: [] }); else out[out.length - 1].lines.push(line);
+  }
+  return out;
+}
+
+function bodyOf(parts) {
+  const text = (key) => parts.filter((x) => x.key === key).flatMap((x) => x.lines).join('\n').trim();
+  return [text(null), ...SECTION_KEYS.map((k) => (text(k) ? `## ${SECTIONS[k]}\n\n${text(k)}` : ''))].filter(Boolean).join('\n\n');
+}
+
+/**
+ * The body with one fact added, or with the one old fact `replaces` names (a part of its text) changed; an empty text
+ * removes that fact. Every other line stays as it is: a write of the whole body lost the facts the writer did not repeat
+ * (operator 2026-12-23: "ľudia sú kľúčoví"; a phone number replaced who the person is). Returns { body, was }.
+ */
+export function withFact(body, { section = 'fakty', text = '', source = 'rozhovor', date = today(), replaces = null }) {
+  if (!SECTION_KEYS.includes(section)) throw new Error(`section "${section}": one of ${SECTION_KEYS.join(', ')}; nothing written`);
+  const clean = String(text).replace(/\s+/g, ' ').trim();
+  const line = clean ? `- ${clean} (${String(source).trim() || 'rozhovor'} ${date})` : null;
+  const parts = sectionsOf(body);
+  if (replaces === null) {
+    if (!line) throw new Error('--text required (one fact); nothing written');
+    if (squash(body).includes(squash(clean))) return { body, was: null, known: true };
+    const at = parts.find((x) => x.key === section);
+    if (at) at.lines = [...at.lines.join('\n').trimEnd().split('\n').filter((l, i) => l || i), line]; else parts.push({ key: section, lines: [line] });
+    return { body: bodyOf(parts), was: null };
+  }
+  const want = squash(replaces);
+  const hits = want ? parts.flatMap((x) => x.lines.map((l, i) => ({ x, i, l }))).filter(({ l }) => squash(l).includes(want)) : [];
+  if (hits.length !== 1) throw new Error(`--replaces "${replaces}" names ${hits.length} facts of the record, it has to name one (a part of its text)${hits.length ? `: ${hits.map(({ l }) => l.slice(0, 100)).join(' | ')}` : ''}; nothing written`);
+  const { x, i, l } = hits[0];
+  if (/^\s*- /.test(l)) x.lines.splice(i, 1, ...(line ? [line] : []));
+  else {
+    // Free text holds several facts in one line: only the named words change.
+    if (!l.includes(replaces)) throw new Error(`--replaces: the fact stands in free text, give its words exactly as they are there; nothing written`);
+    x.lines[i] = l.replace(replaces, () => (line ? line.slice(2) : '')).replace(/ {2,}/g, ' ').trim();
+  }
+  return { body: bodyOf(parts), was: line && !/^\s*- /.test(l) ? replaces : l.replace(/^\s*- /, '') };
+}
+
+/** Lines of the old body the new one does not hold any more. */
+export const lostLines = (old, next) => { const has = squash(next); return String(old || '').split('\n').filter((l) => l.trim() && !/^#{1,3} /.test(l) && !has.includes(squash(l.replace(/^\s*- /, '')))); };
+
+/** The text of one section of a person, facts joined. */
+const sectionText = (p, key) => sectionsOf(p.body).filter((x) => x.key === key).flatMap((x) => x.lines).map((l) => l.replace(/^\s*- /, '').trim()).filter(Boolean).join(' ');
 
 const overlap = (a, b) => !a.domains.length || !b.domains.length || a.domains.some((d) => b.domains.some((e) => lc(d) === lc(e)));
 
@@ -174,36 +239,39 @@ function clashes(people, names, domains, self = null) {
 
 const listOf = (v) => (v === undefined ? undefined : asList(v === true ? '' : v).map(String));
 
+/** The body of a new record: the text as the first fact of `kto`; a text with sections of its own stays as it is. */
+export const newBody = (content, source) => (sectionsOf(content).length > 1 ? content.trim() : withFact('', { section: 'kto', text: content, source }).body);
+
 /**
  * A new person osoby/<id>.md (people.mjs new, save.mjs person). Refused when the id is invalid or taken, or when another
  * person already has one of its names unless `another` (the operator said it is someone else). Returns output lines.
  */
-export function newPerson(repo, { id, name, aliases, domains, content, another = false }) {
+export function newPerson(repo, { id, name, aliases, domains, content, source, another = false }) {
   if (!isValidId(id)) throw new Error(`id "${id}" is not lowercase ascii with hyphens (e.g. ${proposedId(id)})`);
   const short = shortIdProblem(id, [name, ...(Array.isArray(aliases) ? aliases : String(aliases || '').split(','))]);
   if (short) throw new Error(`${short}; nothing written`);
   if (!name || name === true) throw new Error('--name required');
-  if (content === undefined || content === true) throw new Error('--content required (who it is, relation, preferences)');
+  if (content === undefined || content === true || !String(content).trim()) throw new Error('--content required (who it is, relation to the operator)');
   const rel = `${PEOPLE_DIR}/${id}.md`;
   if (fs.existsSync(path.join(repo.dir, rel))) throw new Error(`${rel} exists: people.mjs change ${id} ...`);
   const al = listOf(aliases) || [];
   const dom = listOf(domains) || [];
   const same = clashes(readPeople(repo.dir), [id, String(name), ...al], dom);
-  if (same.length && !another) throw new Error(`already named by ${same.map(showPerson).join('; ')}: the same person → people.mjs change ${same[0].id} ...; another person → ask the operator, then pass --new; nothing written`);
-  return [...writeOperatorRepo(repo.dir, { [rel]: personText({ name: String(name), aliases: al, domains: dom, body: String(content) }) }, `people: new ${id}`), `person ${rel}`];
+  if (same.length && !another) throw new Error(`already named by ${same.map(showPerson).join('; ')}: the same person → people.mjs change ${same[0].id} ...; another person of the same name → pass --new with an id of their own; ask the operator only when the conversation does not tell which; nothing written`);
+  return [...writeOperatorRepo(repo.dir, { [rel]: personText({ name: String(name), aliases: al, domains: dom, body: newBody(String(content), source) }) }, `people: new ${id}`), `person ${rel}`];
 }
 
 /**
  * A change of the one person the alias names (people.mjs change, save.mjs person): each given field replaces that field.
  * 0 or 2+ matches are refused (the operator says who it is first, spec 6.2). Returns output lines.
  */
-export function changePerson(repo, { alias, domain = null, name, aliases, domains, content, fields = null, another = false }) {
+export function changePerson(repo, { alias, domain = null, name, aliases, domains, content, fields = null, facts = [], another = false }) {
   const people = readPeople(repo.dir);
   const hits = findPeople(people, alias, domain);
-  if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: ask the operator who it is; a new person: people.mjs new <id> --name ... --content ...; nothing written`);
-  if (hits.length > 1) throw new Error(`${hits.length} persons "${alias}": ${hits.map(showPerson).join('; ')}; ask the operator which one, then people.mjs change <id>; nothing written`);
+  if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: a new person: people.mjs new <id> --name ... --content ... from what the conversation says; ask the operator only when you cannot tell who it is; nothing written`);
+  if (hits.length > 1) throw new Error(`${hits.length} persons "${alias}": ${hits.map(showPerson).join('; ')}; choose by the conversation and use the id; ask the operator which one only when it does not tell; nothing written`);
   const p = hits[0];
-  if ([name, aliases, domains, content].every((v) => v === undefined) && !fields) throw new Error('nothing to change: give --name, --aliases, --domains or --content (each replaces that field)');
+  if ([name, aliases, domains, content].every((v) => v === undefined) && !fields && !facts.length) throw new Error('nothing to change: give --name, --aliases or --domains (each replaces that field); a fact: people.mjs fact');
   const nm = name !== undefined ? String(name) : p.name;
   const al = listOf(aliases) ?? p.aliases;
   const dom = listOf(domains) ?? p.domains;
@@ -212,7 +280,9 @@ export function changePerson(repo, { alias, domain = null, name, aliases, domain
   const { name: _n, aliases: _a, domains: _d, created, updated, ...extra } = p.data;
   // A field of personField: an empty value removes it.
   for (const [k, v] of Object.entries(fields || {})) { if (v === '') delete extra[k]; else extra[k] = String(v); }
-  const body = content !== undefined ? String(content) : p.body;
+  const lost = content !== undefined ? lostLines(p.body, String(content)) : [];
+  if (lost.length) throw new Error(`--content would lose ${lost.length} line(s) of ${p.path}: ${lost.slice(0, 3).map((l) => `"${l.trim().slice(0, 120)}"`).join(', ')}; add one fact with people.mjs fact ${p.id} --text "..." (a changed fact: --replaces "<part of the old one>"); nothing written`);
+  const body = facts.reduce((b, f) => withFact(b, f).body, content !== undefined ? String(content) : p.body);
   // A first-name id with the full name known now: the record moves to meno-priezvisko, the old id stays an alias
   // (operator 2026-11-16).
   let rel = p.path;
@@ -233,6 +303,8 @@ export function changePerson(repo, { alias, domain = null, name, aliases, domain
 /** Keys of a person record a field never sets. */
 const RESERVED_FIELDS = new Set(['name', 'aliases', 'domains', 'created', 'updated', 'migrated_from']);
 const FIELD_RE = /^[a-z][a-z0-9_-]{0,39}$/;
+/** Why a key is no field of a person record, or null. */
+export const fieldProblem = (key) => (!FIELD_RE.test(String(key ?? '')) || RESERVED_FIELDS.has(key) ? `field "${key}": a lowercase key (a-z, 0-9, _, -), not ${[...RESERVED_FIELDS].join(', ')}` : null);
 
 /**
  * An identifier or contact of one person as a field of the record (people.mjs field): without value its value for a
@@ -240,39 +312,128 @@ const FIELD_RE = /^[a-z][a-z0-9_-]{0,39}$/;
  * of a repo and a memory record held how to get it; a fact about a person has one place, the record (P-067).
  */
 export function personField(repo, { alias, domain = null, key, value }) {
-  if (!FIELD_RE.test(String(key ?? '')) || RESERVED_FIELDS.has(key)) throw new Error(`field "${key}": a lowercase key (a-z, 0-9, _, -), not ${[...RESERVED_FIELDS].join(', ')}; nothing written`);
+  if (fieldProblem(key)) throw new Error(`${fieldProblem(key)}; nothing written`);
   const hits = findPeople(readPeople(repo.dir), alias, domain);
-  if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: ask the operator who it is, then people.mjs new <id> ...; nothing written`);
+  if (!hits.length) throw new Error(`no person "${alias}"${domain ? ` in domain ${domain}` : ''}: a new person: people.mjs new <id> ...; ask the operator only when you cannot tell who it is; nothing written`);
   if (hits.length > 1) throw new Error(`${hits.length} persons "${alias}": ${hits.map(showPerson).join('; ')}; use the id; nothing written`);
   const p = hits[0];
   if (value === undefined) {
     const v = p.data[key];
-    if (v === undefined || v === null || v === '') throw new Error(`${p.path} has no field ${key}: ask the operator and write it with people.mjs field ${p.id} ${key} --value <value>`);
+    if (v === undefined || v === null || v === '') throw new Error(`${p.path} has no field ${key}: look in people.mjs mentions ${p.id}, then a public source (skill workflow:people), then ask the operator; write it with people.mjs field ${p.id} ${key} --value <value>`);
     return [String(v)];
   }
   return changePerson(repo, { alias: p.id, fields: { [key]: value === true ? '' : String(value) } });
 }
 
-const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-/**
- * Persons the text names: a word that starts with a word of their name, id or alias of at least 4 letters, with a
- * Slovak ending of at most 4 letters („Martina“, „Martinov“, „martinovi“ for Martin).
- */
-export function namedPeople(text, people) {
-  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
-  return people.filter((p) => {
-    const names = [...new Set(personNames(p).flatMap((n) => fold(n).split(/[^\p{L}\p{N}]+/u)).filter((n) => n.length >= 4))];
-    return names.some((n) => words.some((w) => w.startsWith(n) && w.length - n.length <= 4));
-  });
+/** One fact of one person (people.mjs fact): added to a section, or in the place of the fact `replaces` names. */
+export function personFact(repo, { alias, domain = null, ...fact }) {
+  const hits = findPeople(readPeople(repo.dir), alias, domain);
+  if (hits.length === 1) {
+    const { was, known } = withFact(hits[0].body, fact);
+    if (known) return [`known already: ${hits[0].path} has this fact, nothing written`];
+    return [...changePerson(repo, { alias: hits[0].id, facts: [fact] }), ...(was ? [`${String(fact.text || '').trim() ? 'replaced' : 'removed'}: ${was} (git log -p holds it)`] : [])];
+  }
+  return changePerson(repo, { alias, domain, facts: [fact] }); // refuses 0 and 2+ persons
 }
 
-/** The line of an operator prompt that names known persons (UserPromptSubmit), or null; no operator repo, no line. */
-export function namedPeopleLine(text, { domain = null, env = process.env } = {}) {
+const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+// Endings of a Slovak name in its cases and as a possessive („Martina“, „Martinovi“, „Martinov“, „Novákovej“).
+const ENDING = '(?:a|u|e|i|y|om|ou|ov|ovi|ova|ove|ovo|ovu|ovej|ovho|ovmu|ovym|ovych|ovou|ej|och|ami|am)';
+/** A regular expression source for the forms of one word of a name (folded): Marek/Mareka/Marka, Jana/Jany, Kubo/Kuba. */
+function formsOf(word) {
+  const w = word.replace(/[^\p{L}\p{N}]/gu, '');
+  const forms = [`${w}${ENDING}?`];
+  if (/[aeo]$/.test(w) && w.length >= 4) forms.push(`${w.slice(0, -1)}${ENDING}`);
+  if (/[^aeiouy][eo][^aeiouy]$/.test(w) && w.length >= 5) forms.push(`${w.slice(0, -2)}${w.slice(-1)}${ENDING}`);
+  return `(?:${forms.join('|')})`;
+}
+const FORMS = new Map();
+function isForm(word, name) {
+  if (word.slice(0, 2) !== name.slice(0, 2)) return false;
+  if (!FORMS.has(name)) FORMS.set(name, new RegExp(`^${formsOf(name)}$`, 'u'));
+  return FORMS.get(name).test(word);
+}
+// An alias that is a role ("klient") names the person only in their own domain.
+export const ROLE_ALIAS = /^(?:klient|zakaznik|sef|majitel|dodavatel|veduci|kolega|partner|brat|sestra|otec|mama|manzelka|operator)/;
+
+/**
+ * Persons the text names, in a case of their name or alias (words of at least 4 letters). A first name beside the surname
+ * of somebody else names another person: „Marek Novák“ is neither Marek Kováč nor Peter Novák.
+ */
+export function namedPeople(text, people, domain = null) {
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  const split = (n) => fold(n).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 4);
+  const all = people.map((p) => {
+    const parts = fold(p.name).split(/\s+/).filter(Boolean);
+    const aliases = p.aliases.filter((a) => (domain && p.domains.length && inDomain(p, domain)) || !ROLE_ALIAS.test(fold(a))).flatMap(split);
+    return { p, first: parts.length > 1 ? parts[0] : null, last: parts.length > 1 ? parts[parts.length - 1] : null, names: [...new Set([...split(p.name), ...split(p.id), ...aliases])] };
+  });
+  const firsts = [...new Set(all.map((x) => x.first).filter(Boolean))];
+  const lasts = [...new Set(all.map((x) => x.last).filter(Boolean))];
+  return all.filter(({ first, last, names }) => words.some((w, i) => {
+    const hit = names.find((n) => isForm(w, n));
+    if (!hit) return false;
+    const before = words[i - 1] || '';
+    const after = words[i + 1] || '';
+    if (hit === last) return !firsts.some((n) => isForm(before, n) && n !== first) || names.some((n) => n !== last && isForm(before, n));
+    return !lasts.some((n) => isForm(after, n) && n !== last);
+  })).map((x) => x.p);
+}
+
+const EXCERPT_CHARS = 500;
+const EXCERPT_PEOPLE = 3;
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
+
+/** The short view of a record a prompt gets: who it is, how to talk to them, roles, contacts; never the private notes. */
+export function personExcerpt(p) {
+  const parts = ['kto', 'komunikacia', 'roly'].map((k) => [k, sectionText(p, k)]).filter(([, t]) => t);
+  const text = parts.length ? parts.map(([k, t]) => `${SECTIONS[k]}: ${clip(t, Math.floor(EXCERPT_CHARS / parts.length))}`).join(' ') : clip(p.body.replace(/\s+/g, ' ').trim(), EXCERPT_CHARS);
+  const contacts = Object.keys(p.data).filter((k) => !RESERVED_FIELDS.has(k));
+  return `${text}${contacts.length ? ` Contacts: ${contacts.map((k) => `${k} ${p.data[k]}`).join(', ')}.` : ''}${sectionText(p, 'sukromne') ? ' Has private notes: not into a shared brain nor a text for this person.' : ''}`;
+}
+
+/**
+ * The lines of an operator prompt that names known persons (UserPromptSubmit), or null; no operator repo, no line. The
+ * excerpt of a person comes once in a context: `given` holds the ids that had it; the ids shown now are in `ids`.
+ */
+export function namedPeopleLine(text, { domain = null, given = [], env = process.env } = {}) {
   const repo = operatorRepo(env);
   if (!repo || repo.error) return null;
-  const hits = namedPeople(text, readPeople(repo.dir)).filter((p) => inDomain(p, domain));
+  // The operator's own record is in the session start.
+  let own = null;
+  try { own = profilePersonId(fs.readFileSync(repo.profile, 'utf8')); } catch { /* no profile */ }
+  const hits = namedPeople(text, readPeople(repo.dir), domain).filter((p) => p.id !== own).sort((a, b) => Number(inDomain(b, domain)) - Number(inDomain(a, domain)));
   if (!hits.length) return null;
-  return `known person in the message: ${hits.map((p) => `${p.name} (${toPosix(p.abs)})`).join(', ')}; read the record before you ask the operator about them; what you learn about them (an account ID, a handle, contact, role, preference) goes into that record, an identifier as a field: people.mjs field <id> <key> --value <value>, which a script reads with people.mjs field <id> <key>; not into local/, memory or a skill (P-067)`;
+  const fresh = hits.filter((p) => !given.includes(p.id)).slice(0, EXCERPT_PEOPLE);
+  const lines = [`known person in the message: ${hits.map((p) => `${p.name} (${toPosix(p.abs)})`).join(', ')}${hits.length > 1 ? '; choose by the context' : ''}; what the conversation says about a person goes into their record at once: people.mjs fact <id> --section ${SECTION_KEYS.join('|')} --text "..." --source operátor, an ID or a contact people.mjs field <id> <key> --value <value>; a missing fact: people.mjs mentions <id> before you ask the operator (P-067)`];
+  for (const p of fresh) lines.push(`- ${p.name}: ${personExcerpt(p)}`);
+  return { text: lines.join('\n'), ids: fresh.map((p) => p.id) };
+}
+
+const MENTIONS = 40;
+/**
+ * Where the brains of the machine name the person (people.mjs mentions): one entry per file of decisions, memory, topics
+ * and notes, newest first. The mentions stay where they are, the record holds no copy of them (P-067).
+ */
+export function peopleMentions(ctx, person, people) {
+  const out = [];
+  // Outside a domain (the folder of the maintainer) the brains come from the projects root of the machine.
+  const own = machineStores(ctx).filter((x) => x.kind === 'brain');
+  const stores = own.length || !machineRoot() ? own : domainBrains(machineRoot());
+  // Most files name nobody: a look for the start of a name in the whole text comes before the words of every line.
+  const starts = [...new Set(personNames(person).flatMap((n) => fold(n).split(/[^\p{L}\p{N}]+/u)).filter((n) => n.length >= 4).map((n) => n.slice(0, 3)))];
+  for (const s of stores) {
+    for (const kind of ['decisions', 'memory', 'topics', 'notes']) {
+      for (const file of listFiles(dataPath(s.dir, kind), (f) => f.endsWith('.md') && !toPosix(f).includes('/tmp/'))) {
+        const lines = String(readText(file, '')).split('\n');
+        const at = lines.flatMap((l, i) => { const t = fold(l); return starts.some((n) => t.includes(n)) ? [[l, i]] : []; }).flatMap(([l, i]) => (namedPeople(l, people).some((p) => p.id === person.id) ? [i] : []));
+        if (!at.length) continue;
+        const dated = /^(?:updated|created): *"?(\d{4}-\d{2}-\d{2})/m.exec(lines.slice(0, 40).join('\n'));
+        out.push({ path: toPosix(file), line: at[0] + 1, more: at.length - 1, date: dated ? dated[1] : fs.statSync(file).mtime.toISOString().slice(0, 10), text: clip(lines[at[0]].trim(), 220) });
+      }
+    }
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, MENTIONS);
 }
 
 /** The person id of the operator: the first osoby/<id>.md that profile.md names. */
@@ -335,8 +496,8 @@ export function personRedirect(type, name, env = process.env) {
     }
   } catch { /* the command below still applies */ }
   const how = to
-    ? `${cmd} change ${to.id} --content "<the whole record with the new fact>" (${to.path})`
-    : `${cmd} find "${name}", then ${cmd} change <id> --content "..." for the one match, or ${cmd} new ${proposedId(name)} --name "${name}" --content "..." when there is none (0 or 2+ matches: ask the operator first)`;
+    ? `${cmd} fact ${to.id} --text "<the fact>" (${to.path})`
+    : `${cmd} find "${name}", then ${cmd} fact <id> --text "..." for the one match, or ${cmd} new ${proposedId(name)} --name "${name}" --content "..." when there is none`;
   return `${type} records are not written to memory any more: a fact about a person goes to ${PEOPLE_DIR}/ of the operator repo (skill workflow:people): ${how}; nothing saved`;
 }
 

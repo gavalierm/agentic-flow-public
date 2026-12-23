@@ -43,9 +43,9 @@ const textOf = (content) => (typeof content === 'string' ? content
   : Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : '');
 
 /** Operator prompts and agent text of a Claude transcript written after `afterMs` (main conversation only), oldest first. */
-export function turnsAfter(file, afterMs) {
+export function turnsAfter(file, afterMs, { bytes = STALE_TAIL_BYTES } = {}) {
   const out = [];
-  for (const line of tailLines(file)) {
+  for (const line of tailLines(file, bytes)) {
     if (!line.trim()) continue;
     let d;
     try { d = JSON.parse(line); } catch { continue; }
