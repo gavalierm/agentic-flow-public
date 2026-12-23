@@ -8,6 +8,9 @@
 //       the rendered text (--html: the rendered HTML) of each page, 4 sites at a time, the pages of one site one by one with a pause; --out writes one file per page
 //       and prints "<url> -> <file> (<n> chars)", so a batch does not fill the context
 //   browser.mjs shot <url> <file.png> [--full] [--width <px>] [--height <px>]
+//   browser.mjs layout <url|file.html> [<url> ...] --out <new dir> [--at <css selector of the changed part>] [--profile <service>]
+//       a page of your own before the operator sees it: overlaps, covered buttons, cut-off text and sideways scroll at 9 window
+//       sizes, and two sheets of screenshots (mobile, desktop); exit 1 with a finding (scripts/page-layout.mjs, skill web)
 //   browser.mjs run [--profile <service>] <script.mjs> [args ...]
 //       the script is `export default async ({ browser, page, puppeteer, args }) => result`; the browser is started
 //       and closed here, a returned value is printed as JSON
@@ -22,7 +25,7 @@ import { DRIVER, browserDir, findBrowser, installBrowser, pageFileName, profileD
 import { projectRoot } from '../scripts/site-session.mjs';
 import { browserVisit, createPace, isLocalUrl, stopOf } from '../scripts/web.mjs';
 
-const USAGE = 'usage: browser.mjs text <url> [<url> ...] [--out <dir>] [--html] [--wait <selector>] [--profile <service>] | shot <url> <file.png> [--full] [--width <px>] [--height <px>] [--profile <service>] | run [--profile <service>] <script.mjs> [args ...] | path [--profile <service>] | install-browser';
+const USAGE = 'usage: browser.mjs text <url> [<url> ...] [--out <dir>] [--html] [--wait <selector>] [--profile <service>] | shot <url> <file.png> [--full] [--width <px>] [--height <px>] [--profile <service>] | layout <url|file.html> [<url> ...] --out <new dir> [--at <selector>] [--profile <service>] | run [--profile <service>] <script.mjs> [args ...] | path [--profile <service>] | install-browser';
 const [cmd, ...rest] = process.argv.slice(2);
 const out = (s) => process.stdout.write(`${s}\n`);
 const PARALLEL = 4;
@@ -80,6 +83,22 @@ async function shot(argv) {
   out(`${pos[1]} (${fs.statSync(pos[1]).size} bytes)`);
 }
 
+async function layout(argv) {
+  const { opts, pos } = parse(argv, ['out', 'at', 'profile'], []);
+  if (!pos.length || !opts.out) fail(USAGE);
+  // T3 draws a shown screenshot from its file: a new run never writes over an older one (scripts/shown-images.mjs).
+  if (fs.existsSync(opts.out) && fs.readdirSync(opts.out).length) fail(`${opts.out} is not empty: give a new folder for each run`);
+  const { pageLayout, SIZES } = await import('../scripts/page-layout.mjs');
+  const pages = await withBrowser((browser) => pageLayout(browser, pos.map(asUrl), { dir: opts.out, at: opts.at, nav: NAV }), opts.profile);
+  for (const p of pages) {
+    out(`## ${p.url}: ${p.findings.length ? `${p.findings.length} finding(s)` : p.errors.length ? 'NOT measured whole' : `no findings at ${SIZES.length} window sizes`}`);
+    for (const f of p.findings) out(`- ${f.text} [${f.sizes.join(' ')}]`);
+    for (const e of p.errors) out(`- FAILED ${e}`);
+    if (p.sheets.length) out(`look at both (Read), the look and text on a photo are not measured: ${p.sheets.join(' ')}`);
+  }
+  if (pages.some((p) => p.findings.length || p.errors.length)) process.exitCode = 1;
+}
+
 async function run(argv) {
   // --profile only before the script: the arguments after it belong to the script.
   const profile = argv[0] === '--profile' ? argv[1] || fail(`--profile needs a value\n${USAGE}`) : null;
@@ -94,6 +113,7 @@ async function run(argv) {
 try {
   if (cmd === 'text') await text(rest);
   else if (cmd === 'shot') await shot(rest);
+  else if (cmd === 'layout') await layout(rest);
   else if (cmd === 'run') await run(rest);
   else if (cmd === 'path') { const { opts } = parse(rest, ['profile'], []); const b = findBrowser(); out(JSON.stringify({ browser: b.path, from: b.from || null, driver: `${DRIVER.name}@${DRIVER.version}`, driverDir: browserDir(), ...(opts.profile ? { userDataDir: profileOf(opts.profile) } : {}) }, null, 2)); if (!b.path) process.exitCode = 1; }
   else if (cmd === 'install-browser') { const b = installBrowser(); out(b.path ? `browser: ${b.path} (${b.from})` : 'installed, but no browser found'); if (!b.path) process.exitCode = 1; }

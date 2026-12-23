@@ -32,7 +32,7 @@ Stroj prehliadač má (chrome-headless-shell harnessu, inak Chrome, Chromium ale
    };
    ```
    Skript dostane `{ browser, page, puppeteer, args }` (API Puppeteer). Viac kariet naraz: `browser.newPage()` a `Promise.all` nad nezávislými stránkami.
-3. Snímka stránky: `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs shot <url alebo súbor.html> <súbor.png> [--full] [--width <px>] [--height <px>]`; snímku si pozri nástrojom Read.
+3. Snímka stránky: `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs shot <url alebo súbor.html> <súbor.png> [--full] [--width <px>] [--height <px>]`; snímku si pozri nástrojom Read. Vlastný web pred ukázaním náhľadu meria `browser.mjs layout` (skill `workflow:web`).
 4. Nástroje `preview_*` harnessu použi, keď má stránku vidieť alebo ovládať operátor (náhľad, prihlásenie v jeho profile). Na dávku nie: každá navigácia je ťah modelu.
 5. Bez `--profile` má prehliadač z `browser.mjs` prázdny profil: nie je prihlásený nikde a po behu nič nepamätá. Stránka za prihlásením: `--profile <služba>` (`text`, `shot`, `run --profile <služba> <skript>`) drží cookies medzi behmi, postup je `workflow:login`. Prihlásenie s captchou alebo kódom urobí operátor cez `preview_*` v svojom profile.
 6. Vlastný nástroj mimo `run`: `puppeteer-core` (prehliadač nesťahuje) a `executablePath` z `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs path`.

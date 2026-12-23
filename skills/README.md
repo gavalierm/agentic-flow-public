@@ -20,6 +20,7 @@ Popis skillu je trigger (najviac 300 znakov, P-022). Skilly projektu patria do b
 | `shell` | P-003, P-018 |
 | `verify` | P-019, P-003 |
 | `browser` | P-019, P-079 |
+| `web` | P-021, P-019 |
 | `secrets` | P-018, P-003 |
 | `login` | P-018, P-003 |
 | `skill-check` | P-003, P-032, P-052 |

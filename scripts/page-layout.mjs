@@ -1,0 +1,156 @@
+// Layout of a web page measured at the usual window sizes, before the operator sees a preview (operator 2026-12-24: "si
+// neostatoval screenshoty, su tam CTA ktore sa prekryvaju"): overlapping text and buttons, controls covered by something
+// else, text cut off, a page that scrolls sideways. The geometry is measured in the page itself, not in the picture; what it
+// cannot judge (text on a photo, empty places, the look) is for the eye: two sheets of screenshots show it in two reads.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const SIZES = [[360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
+/** The sheets: screenshots of these widths side by side. */
+const SHEETS = { mobile: [360, 390, 768], desktop: [1024, 1440] };
+const PARALLEL = 3;
+const SHEET_MAX_HEIGHT = 1800;
+
+/** Runs in the page: the findings at the present window size. */
+function measure() {
+  const out = new Set();
+  const MIN = 4;
+  const W = document.documentElement.clientWidth;
+  const label = (e) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${[...e.classList].slice(0, 2).map((c) => `.${c}`).join('')} "${(e.innerText || e.value || e.getAttribute('aria-label') || e.alt || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
+  const styles = new Map();
+  const css = (e) => styles.get(e) || (styles.set(e, getComputedStyle(e)), styles.get(e));
+  const chain = (e) => { const list = []; for (let n = e; n && n !== document.documentElement; n = n.parentElement) list.push(n); return list; };
+  // A fixed or sticky part floats over the page by design: it is compared only with what lies in the same part.
+  const layer = (e) => chain(e).find((n) => ['fixed', 'sticky'].includes(css(n).position)) || null;
+  // A huge aria-hidden text is a watermark; a small one (a chip) is as visible as any other.
+  const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !(e.closest('[aria-hidden="true"], [inert]') && parseFloat(css(e).fontSize) > 72) && chain(e).every((n) => Number(css(n).opacity) > 0.1);
+  // The part of a rectangle its ancestors leave visible (overflow, a closed accordion, a carousel).
+  const clip = (e, r) => {
+    let b = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let by = null;
+    let slides = false;
+    for (let n = e; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const s = css(n);
+      if (s.display === 'inline' || (s.overflowX === 'visible' && s.overflowY === 'visible')) { if (s.position === 'fixed') break; continue; }
+      const p = n.getBoundingClientRect();
+      const c = { left: Math.max(b.left, p.left), top: Math.max(b.top, p.top), right: Math.min(b.right, p.right), bottom: Math.min(b.bottom, p.bottom) };
+      if (c.left > b.left + 2 || c.right < b.right - 2 || c.top > b.top + 2 || c.bottom < b.bottom - 2) {
+        by ||= n;
+        if (['auto', 'scroll'].includes(s.overflowX) || ['auto', 'scroll'].includes(s.overflowY) || (n !== e && n.scrollWidth > n.clientWidth * 1.4) || s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none') slides = true;
+      }
+      b = c;
+    }
+    return { ...b, w: b.right - b.left, h: b.bottom - b.top, by, slides };
+  };
+  const items = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const texts = new Map();
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) if (t.data.trim() && !['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'OPTION', 'TEXTAREA'].includes(t.parentElement?.tagName)) texts.set(t.parentElement, [...(texts.get(t.parentElement) || []), t]);
+  const drawn = (s) => (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') || s.backgroundImage !== 'none' || parseFloat(s.borderTopWidth) > 0;
+  for (const [e, nodes] of texts) {
+    if (e.closest('svg') || !seen(e)) continue;
+    // The glyphs, not the line box: a tight line height is no overlap.
+    const size = parseFloat(css(e).fontSize);
+    for (const t of nodes) {
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) {
+        if (r.width < 3 || r.height < 3) continue;
+        const cut = Math.max(0, (r.height - size * 0.8) / 2);
+        const g = { left: r.left, right: r.right, top: r.top + cut, bottom: r.bottom - cut };
+        const v = clip(e, g);
+        if (v.w <= 2 || v.h <= 2) continue;
+        if (v.by && !v.slides && (v.w < g.right - g.left - MIN || v.h < g.bottom - g.top - MIN)) out.add(`text cut off: ${label(e)} by ${label(v.by).split(' "')[0]}`);
+        if (!v.slides && !layer(e) && (r.right > W + 2 || r.left < -2)) out.add(`text outside the window: ${label(e)}`);
+        items.push({ e, r: v });
+      }
+    }
+  }
+  const controls = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button]')].filter(seen);
+  // A control or a label (a chip) takes its whole drawn box, not only its text.
+  const boxes = new Set([...controls, ...[...texts.keys()].filter((e) => !e.closest('svg') && seen(e))]);
+  for (const e of boxes) if (drawn(css(e)) && css(e).display !== 'inline') { const v = clip(e, e.getBoundingClientRect()); if (v.w > 2 && v.h > 2) items.push({ e, r: v, box: true }); }
+  for (const i of items) i.layer = layer(i.e);
+  items.sort((a, b) => a.r.top - b.r.top);
+  for (let i = 0; i < items.length; i += 1) for (let j = i + 1; j < items.length && items[j].r.top < items[i].r.bottom - MIN; j += 1) {
+    const [a, b] = [items[i], items[j]];
+    if (a.e === b.e || a.layer !== b.layer || a.e.contains(b.e) || b.e.contains(a.e)) continue;
+    // A large box is a card or a section, not a control or a label.
+    if ((a.box || b.box) && [a, b].some((x) => x.box && x.r.w * x.r.h > 60000)) continue;
+    if (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > MIN && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > MIN) out.add(`overlap: ${[label(a.e), label(b.e)].sort().join(' x ')}`);
+  }
+  if (document.documentElement.scrollWidth > W + 1 && !['hidden', 'clip'].includes(css(document.documentElement).overflowX) && !['hidden', 'clip'].includes(css(document.body).overflowX)) out.add(`the page scrolls sideways: the content is wider than the window`);
+  // A cookie bar or another floating part over a control of the first screen: a visitor meets the page like this.
+  scrollTo({ top: 0, behavior: 'instant' });
+  for (const e of controls) {
+    const r = e.getBoundingClientRect();
+    if (layer(e) || !drawn(css(e)) || r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > innerHeight) continue;
+    const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (top && !e.contains(top) && layer(top)) out.add(`first screen: ${label(e)} lies under the floating ${label(layer(top)).split(' "')[0]}`);
+  }
+  // What a click meets in the middle of a control.
+  for (const e of controls) {
+    if (layer(e) || css(e).pointerEvents === 'none') continue;
+    e.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = [...e.getClientRects()].find((x) => x.width > 2 && x.height > 2);
+    if (!r) continue;
+    const v = clip(e, r);
+    if (v.w < 8 || v.h < 8) continue;
+    const top = document.elementFromPoint((v.left + v.right) / 2, (v.top + v.bottom) / 2);
+    if (!top || e.contains(top) || top.contains(e) || layer(top) || top.closest('label')?.control === e) continue;
+    out.add(`covered: ${label(e)} by ${label(top)}`);
+  }
+  scrollTo({ top: 0, behavior: 'instant' });
+  return [...out];
+}
+
+/** Scrolls the page through once, so lazy images and parts that appear on scroll are there. */
+async function reveal() {
+  const step = Math.round(innerHeight * 0.8);
+  for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 40000); y += step) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 90)); }
+  await Promise.race([Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; }))), new Promise((r) => setTimeout(r, 4000))]);
+  scrollTo({ top: 0, behavior: 'instant' });
+  await new Promise((r) => setTimeout(r, 300));
+}
+
+/**
+ * Measures the pages: [{ url, findings: [{ text, sizes }], sheets, errors }]. `at`: CSS selector of the changed part, the
+ * sheets show it instead of the top of the page. Screenshots go to `dir` (a new folder for each run: T3 draws a shown image from its file).
+ */
+export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const result = urls.map((url) => ({ url, found: new Map(), shots: new Map(), errors: [], sheets: [] }));
+  const jobs = result.flatMap((r) => SIZES.map((size) => ({ r, size })));
+  const worker = async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const { r, size: [width, height] } = job;
+      const page = await browser.newPage();
+      try {
+        await page.setViewport({ width, height });
+        const res = await page.goto(r.url, nav);
+        if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
+        await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;scroll-behavior:auto!important}' });
+        await page.evaluate(reveal);
+        for (const f of await page.evaluate(measure)) r.found.set(f, [...(r.found.get(f) || []), `${width}x${height}`]);
+        if (Object.values(SHEETS).flat().includes(width)) {
+          const box = at ? await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { y: b.top + scrollY, height: b.height }; }, at) : { y: 0, height };
+          if (!box || box.height < 1) r.errors.push(`${width}x${height}: no visible ${at} on the page`);
+          else r.shots.set(width, await page.screenshot({ encoding: 'base64', captureBeyondViewport: true, clip: { x: 0, y: Math.max(0, box.y - 40), width, height: Math.min(box.height + 80, SHEET_MAX_HEIGHT) } }));
+        }
+      } catch (err) { r.errors.push(`${width}x${height}: ${String(err.message).split('\n')[0]}`); } finally { await page.close().catch(() => {}); }
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  for (const [i, r] of result.entries()) for (const [name, widths] of Object.entries(SHEETS)) {
+    const have = widths.filter((w) => r.shots.has(w));
+    if (!have.length) continue;
+    const page = await browser.newPage();
+    await page.setViewport({ width: have.reduce((a, w) => a + w + 12, 12), height: 400 });
+    await page.setContent(`<body style="margin:0;padding:12px;background:#888;display:inline-flex;gap:12px;align-items:flex-start;font:14px sans-serif">${have.map((w) => `<div>${w} px<br><img width="${w}" src="data:image/png;base64,${r.shots.get(w)}"></div>`).join('')}</body>`);
+    const file = path.resolve(dir, `${String(i + 1).padStart(2, '0')}-${name}.png`);
+    await page.screenshot({ path: file, fullPage: true });
+    await page.close();
+    r.sheets.push(file);
+  }
+  return result.map(({ url, found, errors, sheets }) => ({ url, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
+}
