@@ -144,7 +144,8 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
         await page.setViewport({ width, height });
         const res = await page.goto(r.url, nav);
         if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
-        await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;scroll-behavior:auto!important}' });
+        // One pass, not only a short one: an endless animation (a flipping logo) would be measured at a random moment (report-96d6fd88).
+        await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}' });
         await page.evaluate(reveal);
         for (const f of await page.evaluate(measure)) r.found.set(f, [...(r.found.get(f) || []), `${width}x${height}`]);
         if (Object.values(SHEETS).flat().includes(width)) {
