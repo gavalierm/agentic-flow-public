@@ -17,8 +17,9 @@ import { recordAuthors, localIdentity, sameIdentity } from './authors.mjs';
 export const PEOPLE_DIR = 'osoby';
 export const PEOPLE_INDEX = 'INDEX.md';
 export const DEFAULT_PROFILE = 'profile.md';
-/** Chars of the operator's record the session start shows (the rest is read from the file). */
-export const PROFILE_CHARS = 2500;
+/** Chars of the operator's record the session start shows (the rest is read from the file). Preferences in sections
+ *  after Kto to je were cut at 2500 and no agent saw them (2026-12-24); the private notes are never shown. */
+export const PROFILE_CHARS = 6000;
 
 const home = (env) => env.HOME || os.homedir();
 const expand = (p, env) => String(p).replace(/^~(?=$|[\\/])/, home(env));
@@ -456,8 +457,9 @@ export function operatorProfile(env = process.env) {
   const file = path.join(repo.dir, PEOPLE_DIR, `${id}.md`);
   if (!fs.existsSync(file)) return { notice: `operator profile: ${toPosix(repo.profile)} names ${PEOPLE_DIR}/${id}.md, which does not exist` };
   const p = personOf(file, repo.dir);
-  let body = p.body.trim();
-  if (body.length > PROFILE_CHARS) body = `${body.slice(0, PROFILE_CHARS)}… (rest in ${toPosix(file)})`;
+  let body = bodyOf(sectionsOf(p.body).filter((x) => x.key !== 'sukromne'));
+  if (body.length > PROFILE_CHARS) body = `${body.slice(0, PROFILE_CHARS)}… (cut here: preferences may follow, read ${toPosix(file)} before a design or a text)`;
+  if (sectionText(p, 'sukromne')) body += `\n(private notes are not shown: ${toPosix(file)}, section ${SECTIONS.sukromne})`;
   const head = `operator (${path.basename(repo.profile)} → ${p.path}): ${p.name}${p.aliases.length ? `, aliases ${p.aliases.join(', ')}` : ''}; the writer in this thread is this operator unless they introduce themselves (spec 6.1)`;
   return { lines: [head, ...(body ? [body] : [])], person: p };
 }

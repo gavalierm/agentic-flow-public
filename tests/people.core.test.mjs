@@ -385,3 +385,16 @@ test('harvest: only quoted facts of a clear person are written, nothing is repla
     assert.equal(gitq(op.dir, 'rev-list', '--count', 'HEAD'), '4', 'one commit for the harvest');
   } finally { fx.cleanup(); }
 });
+
+test('the start shows the preferences of the operator past 2500 chars and never the private notes', async () => {
+  const fx = setup();
+  try {
+    const { operatorProfile } = await import('../scripts/people.mjs');
+    const op = operatorRepo(fx.root, { profile: '[Op](osoby/op-one.md)\n' });
+    fs.mkdirSync(path.join(op.dir, 'osoby'), { recursive: true });
+    fs.writeFileSync(path.join(op.dir, 'osoby/op-one.md'), `---\nid: op-one\nname: Op One\n---\n## Komunikácia\n\n- ${'x'.repeat(3000)}\n\n## Súkromné\n\n- income secret\n\n## Fakty\n\n- no left border\n`);
+    const text = operatorProfile(op.env).lines.join('\n');
+    assert.match(text, /no left border/);
+    assert.doesNotMatch(text, /income secret/);
+  } finally { fx.cleanup(); }
+});
