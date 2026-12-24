@@ -10,10 +10,10 @@ import { spawnSync } from 'node:child_process';
 import { findBrowser } from '../scripts/browser.mjs';
 import { PLUGIN_ROOT } from './helpers.mjs';
 
-const BAD = `<!doctype html><style>body{margin:0;font:18px sans-serif}.h{position:relative;height:300px}.a,.b{position:absolute;top:100px;background:#06c;color:#fff;padding:12px 24px}.a{left:20px}.b{left:200px}.o{overflow:hidden;width:200px;white-space:nowrap}.w{width:900px}.cov{position:relative}.cov i{position:absolute;inset:0}.chip{position:absolute;top:210px;left:20px;background:#fc0;padding:8px}.under{position:absolute;top:235px;left:20px;margin:0}</style>
-<div class=h><a class=a href=#1>Call us now today</a><a class=b href=#2>Second</a><span class=chip aria-hidden=true>Customer</span><p class=under>A sentence</p></div><p class=o>A very long text that does not fit in there</p><div class=w>wide</div><div class=cov><button>Covered</button><i></i></div>`;
+const BAD = `<!doctype html><style>body{margin:0;font:18px sans-serif}.h{position:relative;height:300px}.a,.b{position:absolute;top:100px;background:#06c;color:#fff;padding:12px 24px}.a{left:20px}.b{left:200px}.o{overflow:hidden;width:200px;white-space:nowrap}.w{width:900px}.cov{position:relative}.cov i{position:absolute;inset:0}.chip{position:absolute;top:210px;left:20px;background:#fc0;padding:8px}.bar{position:fixed;z-index:9;top:90px;left:180px;width:30px;height:200px;background:#000}nav{display:flex;gap:9px}nav a{width:70px}.under{position:absolute;top:235px;left:20px;margin:0}</style>
+<nav><a href=#m>One</a><a href=#n>Two</a><a href=#o>Three long words</a></nav><div class=bar></div><div class=h><a class=a href=#1>Call us now today</a><a class=b href=#2>Second</a><span class=chip aria-hidden=true>Customer</span><p class=under>A sentence</p></div><p class=o>A very long text that does not fit in there</p><div class=w>wide</div><div class=cov><button>Covered</button><i></i></div>`;
 const GOOD = `<!doctype html><style>body{margin:0;font:18px/1 sans-serif}header{position:sticky;top:0;background:#fff}.card{position:relative;padding:20px;border:1px solid}.card a::after{content:"";position:absolute;inset:0}.acc{height:0;overflow:hidden}h1{line-height:.9;font-size:60px}</style>
-<header><a href=#>Menu</a></header><h1>A big heading of more lines of text</h1><div class=card><h2>Card</h2><p>Text <a href=#x>the whole card is one link that wraps in a small window</a></p></div><div class=acc><p>Closed</p></div><p>Below it</p><button>OK</button>`;
+<header><a href=#>Menu</a> <a href=#1>Shop</a> <a href=#2>About us</a></header><h1>A big heading of more lines of text</h1><div class=card><h2>Card</h2><p>Text <a href=#x>the whole card is one link that wraps in a small window</a></p></div><div class=acc><p>Closed</p></div><p>Below it</p><button>OK</button>`;
 
 test('layout: finds overlap, covered button, cut-off text and sideways scroll; no finding on a sound page', { skip: !findBrowser().path && 'no browser on this machine' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-'));
@@ -25,6 +25,8 @@ test('layout: finds overlap, covered button, cut-off text and sideways scroll; n
     assert.match(bad, /overlap: a\.a "Call us now today" x a\.b "Second"/);
     assert.match(bad, /overlap: .*"A sentence".*"Customer"/);
     assert.match(bad, /covered: button "Covered" by i/);
+    assert.match(bad, /first screen: a\.a .*under the floating div\.bar/);
+    assert.match(bad, /menu item in \d lines: a "Three long words"/);
     assert.match(bad, /text cut off: p\.o/);
     assert.match(bad, /scrolls sideways.*360x640/);
     assert.match(good, /no findings at 9 window sizes/);

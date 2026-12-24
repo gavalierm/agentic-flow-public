@@ -17,7 +17,7 @@ Platí pre každý web domény. Dizajn, texty a nasadenie konkrétneho webu má 
 
 ## Pred ukázaním náhľadu (povinné)
 
-1. `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs layout <url> [<url> ...] --at "<selektor zmenenej časti>" --out <nový priečinok v pracovných súboroch>` pre každú zmenenú stránku (asi 10 s na stránku; berie aj súbor `.html`). Meria 9 veľkostí okna od 360×640 po 1920×1080: prekrytý text a tlačidlá, zakryté tlačidlá, orezaný text, vodorovné posúvanie.
+1. `node ${CLAUDE_PLUGIN_ROOT}/bin/browser.mjs layout <url> [<url> ...] --at "<selektor zmenenej časti>" --out <nový priečinok v pracovných súboroch>` pre každú zmenenú stránku (asi 10 s na stránku; berie aj súbor `.html`). Meria 9 veľkostí okna od 360×640 po 1920×1080: prekrytý text a tlačidlá, zakryté tlačidlá, orezaný text, zalomenú položku vodorovného menu, vodorovné posúvanie.
 2. Nález oprav a zmeraj znova do nového priečinka. Riadok `first screen … lies under the floating …` hovorí, že plávajúca lišta (cookies) zakrýva tlačidlo na prvej obrazovke: oprav ho, alebo ho povedz operátorovi. Nález, ktorý je chybou merania, over na snímke, vymenuj ho v odpovedi a nahlás (`workflow:error`).
 3. Pozri obe snímky, ktoré príkaz vypíše (`…-mobile.png`, `…-desktop.png`), nástrojom Read. Meranie nevidí text na fotke, prázdne miesta, zlé zarovnanie a či je blok naozaj výrazný. Porovnaj ich s vetou z bodu 1 pred zmenou.
 4. Správanie (menu, formulár, rozbaľovanie), ktoré si menil, vyskúšaj skriptom `browser.mjs run`.

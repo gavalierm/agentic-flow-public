@@ -85,8 +85,23 @@ function measure() {
   for (const e of controls) {
     const r = e.getBoundingClientRect();
     if (layer(e) || !drawn(css(e)) || r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > innerHeight) continue;
-    const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-    if (top && !e.contains(top) && layer(top)) out.add(`first screen: ${label(e)} lies under the floating ${label(layer(top)).split(' "')[0]}`);
+    // The middle and the edges, inside the rounded corners: a bar over the arrow of a button counts too (report-de549cd0). A large card
+    // counts by its middle; a floating part over the whole window is a dialog, meant to cover.
+    const points = r.width * r.height > 60000 ? [[0.5, 0.5]] : [[0.5, 0.5], [0.08, 0.5], [0.92, 0.5], [0.5, 0.12], [0.5, 0.88]];
+    const over = points.map(([x, y]) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)).find((t) => { const f = t && !e.contains(t) && layer(t); if (!f) return false; const b = f.getBoundingClientRect(); return b.width * b.height < innerWidth * innerHeight * 0.9; });
+    if (over) out.add(`first screen: ${label(e)} lies under the floating ${label(layer(over)).split(' "')[0]}`);
+  }
+  // An item of a horizontal menu broken into more lines, while another item of the same row has one (report-de549cd0).
+  for (const menu of document.querySelectorAll('nav, header, [role=navigation]')) {
+    if (menu.closest('footer')) continue;
+    const links = [...menu.querySelectorAll('a[href], button')].filter((e) => seen(e) && e.closest('nav, header, [role=navigation]') === menu).map((e) => {
+      const lines = Math.max(0, ...[e, ...e.querySelectorAll('*')].flatMap((n) => texts.get(n) || []).map((t) => { const g = document.createRange(); g.selectNodeContents(t); return new Set([...g.getClientRects()].filter((x) => x.width > 2).map((x) => Math.round(x.top))).size; }));
+      return { e, lines, r: e.getBoundingClientRect() };
+    }).filter((l) => l.lines);
+    for (const l of links) {
+      const row = links.filter((o) => o !== l && Math.min(o.r.bottom, l.r.bottom) > Math.max(o.r.top, l.r.top) && (o.r.right <= l.r.left + 1 || o.r.left >= l.r.right - 1));
+      if (l.lines > 1 && row.length > 1 && row.some((o) => o.lines === 1)) out.add(`menu item in ${l.lines} lines: ${label(l.e)}`);
+    }
   }
   // What a click meets in the middle of a control.
   for (const e of controls) {
