@@ -214,12 +214,17 @@ export function isPersonaProject(ctx) {
  * The four classes and when to pick each are fixed here; kind, thread (provider, model, effort) and subagent_model come
  * from policy topics.classes, which a brain policy.json overrides key by key (deepMerge in loadPolicy).
  */
+// web or code goes by the size of the task (operator 2026-12-25: a small change of a menu ran as code on Opus, "Preco si
+// delegoval taku jednoduchu ulohu na opus?!"): the class is the only thing that picks the model of the thread.
 export const TOPIC_CLASSES = {
-  web: { kind: 'code', when: 'website and content (pages, texts, images)' },
-  code: { kind: 'code', when: 'code and workflow development with a release' },
+  web: { kind: 'code', when: 'website and content (pages, texts, images), and any small change of code (one fix, one element, no design)' },
+  code: { kind: 'code', when: 'large work on code: refactor, upgrade, new function of several parts, workflow development' },
   ops: { kind: 'discussion', when: 'operations and deployment: server, DNS, cron' },
   discussion: { kind: 'discussion', when: 'discussion and design with the operator' },
 };
+
+/** The model of a started thread as the commands print it: the caller sees what the class picked. */
+const modelText = ({ model, effort }) => (model ? `${model}${effort ? `, effort ${effort}` : ''}` : 'the default model of the T3 project');
 
 export const CLASS_HELP = `--class web|code|ops|discussion is required (D-0021): ${Object.entries(TOPIC_CLASSES).map(([c, v]) => `${c} = ${v.when} (kind ${v.kind})`).join('; ')}. Research is not a class: a worker (subagent) does it`;
 
@@ -411,6 +416,7 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
     started = startTopicThread(ctx, topic, run, { task });
     if (!started.ok) { out.claim = { ok: false, reason: `topic ${id} created, but no thread was started (${started.reason}); ${started.fallback}; or claim it here with topic.mjs claim ${id}` }; return out; }
     out.thread = started.thread;
+    out.model = modelText(started);
     forThread = started.thread;
   }
   if (forThread) {
@@ -637,7 +643,7 @@ export function startThreadForTopic(ctx, id, { task = null, mode, run, forThread
   const started = startTopicThread(ctx, topic, run, { task });
   if (!started.ok) return { ok: false, reason: `no thread was started (${started.reason}); ${started.fallback}` };
   const claim = assignTopic(ctx, id, started.thread, { mode, model: started.model, effort: started.effort });
-  return { ok: true, thread: started.thread, claim };
+  return { ok: true, thread: started.thread, model: modelText(started), claim };
 }
 
 /**

@@ -85,7 +85,7 @@ try {
       newThread: !!args['new-thread'] && !args.here && !args['no-claim'] && !args['for-thread'] });
     for (const l of res.overlap || []) out(l);
     out(`topic ${id} created (class ${res.topic.class}, ${res.topic.kind})`);
-    if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}"; it holds the topic (this thread does not)`);
+    if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}" on ${res.model} (class ${res.topic.class}); it holds the topic (this thread does not)`);
     const link = res.thread ? threadLink(topicTitle(res.topic), res.thread) : null;
     if (link) out(passedLine(link));
     if (res.claim) out(res.claim.ok ? `${res.claim.assigned ? `assigned to ${res.claim.holder.thread}` : `claimed by ${ctx.thread}`}${res.claim.pushed ? ', pushed' : ''}` : res.claim.reason);
@@ -98,7 +98,7 @@ try {
     if (!id) fail('usage: topic.mjs thread <id> --requested-by operator|supervisor [--task ".."] [--mode operator|auto] [--for-thread <id started by t3_thread_launch>]');
     const res = startThreadForTopic(ctx, id, { task: args.task || null, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']) });
     if (!res.ok) fail(res.reason);
-    out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
+    out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id} on ${res.model}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
     const link = threadLink(topicTitle(readTopic(ctx.brainDir, id) || { id }), res.thread);
     if (link) out(passedLine(link));
     if (res.claim.comms && !res.claim.comms.ok && !res.claim.comms.skipped) out(`comms: topic not registered (${res.claim.comms.reason})`);
