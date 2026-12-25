@@ -41,3 +41,23 @@ test('P-014: no tool writes into ~/.claude, the global path of the harness', () 
     } finally { fx.cleanup(); }
   }
 });
+
+// alice 2026-12-25: `cd $_` was read as "no cd", so curl -o after it was a write into brain, and the lock of that
+// refusal closed every file the call only read in the project.
+test('P-013/P-054: cd $_ goes to the folder of the command before; a refused brain write locks the write target, not the reads', () => {
+  const fx = setup();
+  try {
+    const src = path.join(fx.project, 'app', 'view.php');
+    fs.mkdirSync(path.dirname(src), { recursive: true });
+    fs.writeFileSync(src, 'x\n');
+    const dl = path.join(fx.project, 'scratch', 'dl');
+    const ok = bash(fx, `cd ${fx.brain}; mkdir -p ${dl}; cd $_; curl -sL -o a.png https://example.com/a.png`);
+    assert.notEqual(decision(ok), 'deny', reason(ok));
+    const bad = bash(fx, `cat ${src}; echo x > ${path.join(fx.brain, 'memory', 'new.md')}`);
+    assert.match(reason(bad), /shell write into brain/);
+    const read = bash(fx, `sed -n 1,5p ${src}`);
+    assert.notEqual(decision(read), 'deny', reason(read));
+    const again = bash(fx, `cp ${src} ${path.join(fx.brain, 'memory', 'new.md')}`);
+    assert.equal(decision(again), 'deny');
+  } finally { fx.cleanup(); }
+});

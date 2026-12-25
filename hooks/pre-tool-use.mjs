@@ -941,8 +941,12 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     const v = (typeof w === 'string' ? w : w && !w.dynamic ? w.text : '').replace(/[\u0001-\u0005]/g, (c) => UNMASK[c]) || null;
     if (v && v !== '-' && !/^\/dev\//.test(v) && !/^[&(]/.test(v)) found.push({ path: abs(v), sure });
   };
+  // `$_` = the last word of the command before (`mkdir -p dl; cd $_`).
+  let prior = null;
   for (const seg of parse(expandAssigned(expandTemp(String(command))))) {
     const words = seg.words;
+    const last = prior;
+    prior = words[words.length - 1] || null;
     let lead = programIndex(words);
     // programIndex stops at the options of sudo/env (`sudo -u root cp a b`): the wrapper chain is walked from there.
     if (lead > 0 && words[lead]?.text.startsWith('-') && /^(sudo|env)$/.test(words[lead - 1].text)) lead--;
@@ -958,7 +962,7 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     if (!prog) continue;
     // After `cd` into a folder only the shell knows (`cd "$DIR/x"`), a folder git makes there is unknown too: read against
     // the session folder, `cd "$W/clone" && git init` was a git init in the root of a persona's brain (carol 2026-11-29).
-    if (prog === 'cd') { const d = words[lead + 1]; if (d?.dynamic) baseKnown = false; else if (d) { baseKnown = baseKnown || rooted(d.text); base = abs(d.text); } continue; }
+    if (prog === 'cd') { const d = words[lead + 1]?.text === '$_' && last && !last.dynamic ? last : words[lead + 1]; if (d?.dynamic) baseKnown = false; else if (d) { baseKnown = baseKnown || rooted(d.text); base = abs(d.text); } continue; }
     const rest = words.slice(lead + 1);
     const positional = [];
     for (let i = 0; i < rest.length; i++) {
@@ -2297,6 +2301,11 @@ export function run(input) {
     if (/ is outside the (project|domain)/.test(reasonText)) {
       paths = writes.filter((p) => !p.startsWith('/dev/') && !insideProject(ctx, p));
       if (!paths.length) paths = found.paths.filter((p) => !insideProject(ctx, p));
+    }
+    // alice 2026-12-25: a refused write into brain is about the brain target; the project files the call only read stay open.
+    if (/^shell write into brain /.test(reasonText)) {
+      const inBrain = writes.filter((p) => isInside(ctx.brainDir, p) && !brainWritable(ctx, p));
+      if (inBrain.length) paths = inBrain;
     }
     // The refusal of a shown image is about the images only (report-aac01f34): the same run into a new folder is its way.
     if (/ image\(s\) this thread showed in T3 /.test(reasonText)) paths = shownTargets(state[SHOWN_FIELD], [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))]);
