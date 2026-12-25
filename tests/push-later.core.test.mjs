@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
 import { pendingPush } from '../scripts/brain.mjs';
+import { topicRel } from '../scripts/topic.mjs';
 
 const BG = { WORKFLOW_PUSH_FOREGROUND: '' };
 async function waitFor(fn, ms = 15000) {
@@ -38,5 +39,19 @@ test('background push: origin gets the save; a failed push leaves a task and the
     fx.hook('stop.mjs', {});
     assert.equal(originHead(), head(), 'the end of the turn pushed it');
     assert.ok(!pendingPush(fx.brain));
+  } finally { fx.cleanup(); }
+});
+
+// Operator 2026-12-25: the end of a turn waited for GitHub 4 s. The handover and the state are committed and go out after it.
+test('the end of a turn leaves the push of the handover and the state to the background; origin gets both', async () => {
+  const fx = setup();
+  try {
+    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'code']).status, 0);
+    const before = fx.git(fx.origin, 'rev-parse', 'main');
+    fx.hook('stop.mjs', { stop_hook_active: false, last_assistant_message: 'Hotovo.\n\n<!-- handover alpha\ndone: zmena X\nnext:\n-->\n**Stav:** hotovo', raw: true }, { env: BG });
+    const head = fx.git(fx.brain, 'rev-parse', 'HEAD');
+    assert.notEqual(head, before);
+    assert.ok(await waitFor(() => fx.git(fx.origin, 'rev-parse', 'main') === head && !pendingPush(fx.brain)), 'origin has the handover and the state');
+    assert.match(fx.git(fx.origin, 'show', `main:${topicRel(fx.brain, 'alpha', 'handover')}`), /zmena X/);
   } finally { fx.cleanup(); }
 });

@@ -19,8 +19,9 @@ export const HANDOVER_FIELDS = ['task', 'done', 'next', 'files', 'questions', 't
  * nothing written, or { res, content, merged, oldHandover, lastHandover, handoverRel, notes }. `lenient` (the block of a
  * reply, hooks/stop.mjs): a next step of a topic in mode discussion is left out with a note and the rest is written, since
  * the hook never re-runs the agent for its write (operator 2026-12-13); save.mjs refuses it in the call that gave it.
+ * `sync: false`: only the commit, the caller pushes.
  */
-export function writeHandover(ctx, topic, { fields = null, file = null, lenient = false } = {}) {
+export function writeHandover(ctx, topic, { fields = null, file = null, lenient = false, sync = true } = {}) {
   const handoverRel = topicRel(ctx.brainDir, topic, 'handover');
   const abs = path.join(ctx.brainDir, handoverRel);
   const notes = [];
@@ -47,6 +48,6 @@ export function writeHandover(ctx, topic, { fields = null, file = null, lenient 
   let lastHandover = 0;
   try { lastHandover = fs.statSync(abs).mtimeMs; } catch { /* first handover */ }
   const oldHandover = readText(abs, '');
-  const res = brainWrite(ctx, { ops, message: `handover ${topic}`, presynced: true });
+  const res = brainWrite(ctx, { ops, message: `handover ${topic}`, presynced: true, sync });
   return { res, content, merged, oldHandover, lastHandover, handoverRel, notes };
 }

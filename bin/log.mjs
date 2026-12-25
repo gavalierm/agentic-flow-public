@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // log.mjs flush --session <id>      write buffered observations to brain logs (one commit per turn)
 //         failures [--resolve <id> [<id> ...]]  list unprocessed failures / remove them by stable id (after error skill)
-//         names <procedures|derivations>
 //         remove --match "<text>" --reason "operator <YYYY-MM-DD>: <why>"   deletes every log line containing the text
 //                                   (all machines' day files, old shared logs); only on an explicit operator order
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext, isWakeTurn, dialogAnsweredInTurn } from '../scripts/config.mjs';
-import { flushBuffer, listFailures, formatFailures, existingNames, resolveFailuresOp, removeLinesOps } from '../scripts/logs.mjs';
+import { flushBuffer, listFailures, formatFailures, resolveFailuresOp, removeLinesOps } from '../scripts/logs.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
 
 const args = parseArgs(process.argv.slice(2));
-const [cmd, arg] = args._;
+const [cmd] = args._;
 try {
   const ctx = loadContext({ project: args.project });
   if (cmd === 'flush') {
@@ -26,10 +25,6 @@ try {
     } else {
       process.stdout.write(lines.length ? formatFailures(lines) + '\n' : 'no unprocessed failures\n');
     }
-  } else if (cmd === 'names') {
-    const log = arg === 'derivations' ? 'derivations.log' : 'procedures.log';
-    const names = existingNames(ctx.brainDir, log);
-    process.stdout.write(names.length ? names.map((n) => `${n.name} ${n.count}x`).join('\n') + '\n' : `no names in ${log}\n`);
   } else if (cmd === 'remove') {
     // Brain logs are written only by scripts (P-013); the shell (sed, git commit) is denied by the brain hook (report-526ff5ce).
     const match = args.match === true ? '' : String(args.match || '');
@@ -42,7 +37,7 @@ try {
     brainWrite(ctx, { internal: true, ops, message: `remove ${removed} log line(s): ${args.reason}` });
     process.stdout.write(`removed ${removed} log line(s) from ${ops.map((o) => o.path).join(', ')}\n`);
   } else {
-    fail('usage: log.mjs flush --session <id> | failures [--resolve n] | names procedures|derivations | remove --match "<text>" --reason "operator ..."');
+    fail('usage: log.mjs flush --session <id> | failures [--resolve n] | remove --match "<text>" --reason "operator ..."');
   }
 } catch (err) {
   fail(err.message);

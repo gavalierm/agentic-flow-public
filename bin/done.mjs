@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Close a unit of work or a whole topic (P-029, P-005, P-006, P-011, P-020, P-036, P-044).
-//   done.mjs [--topic-id <id>] --verified "<observation>" [--procedures a,b] [--derivations k1,k2]
-//   done.mjs --list                       existing names in procedures.log / derivations.log
+//   done.mjs [--topic-id <id>] --verified "<observation>"
 //   done.mjs --topic [--topic-id <id>] --verified "<observation>" --knowledge "<what of the topic is written with save | nic nové>"
 //            [--keep-copy] [--triage <file>]
 //     layout 3 (flow v2 spec 5, 4.1, 4.6): a topic with files in topics/<id>/ outside tmp/ is not closed without --triage:
@@ -26,14 +25,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
-import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout, approverOf } from '../scripts/config.mjs';
-import { askApprover } from '../scripts/skill-approval.mjs';
+import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
 import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.mjs';
 import { closedTopicsPlan, archiveClosed, formatClosedPlan } from '../scripts/archive-closed.mjs';
-import { recordNames, existingNames } from '../scripts/logs.mjs';
-import { rejectedProposal } from '../scripts/find.mjs';
 import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, topicHome, topicWorkLabel, hasData } from '../scripts/layout.mjs';
 import { closeTopicInMail } from '../scripts/comms.mjs';
@@ -103,7 +99,7 @@ const nextSession = (ctx) => (heldTopics(ctx.brainDir, ctx.thread).length ? '' :
 const SETTLE_THREAD = `thread: as the last step of this turn settle this thread (${SETTLE_OWN_HOW}); do not archive it, archiving the own thread fails the running turn (P-036)`;
 
 function doneUnit(ctx, id) {
-  if (!id && !args.verified && !args.procedures && !args.derivations) {
+  if (!id && !args.verified) {
     // Thread without a topic and without work in this context (e.g. after /clear): done just closes the thread,
     // nothing is recorded and nothing needs verifying (operator 2026-11-02: done after /clear asked what to close).
     if (inSubagent()) fail('done refused in subagent (P-025)');
@@ -115,30 +111,8 @@ function doneUnit(ctx, id) {
   else guardThread(ctx);
   const ops = [];
   const notes = [];
-  const procedures = asList(args.procedures);
-  const derivations = asList(args.derivations);
-  const p = recordNames(ctx, 'procedures.log', procedures, { thread: ctx.thread });
-  const d = recordNames(ctx, 'derivations.log', derivations, { thread: ctx.thread });
-  ops.push(p.op, d.op);
-  const approver = approverOf(ctx.policy);
-  for (const [name, n] of p.counts) {
-    if (n >= ctx.policy.thresholds.procedure_repeats && procedures.includes(name)) {
-      notes.push(rejectedProposal(ctx.brainDir, name)
-        ? `procedure ${name} ${n}x: skill was rejected earlier, no new proposal (P-005)`
-        : approver
-          ? `procedure ${name} ${n}x: this brain saves a skill only with the approval of ${approver.who} (policy skills.approver): ${approver.here ? 'give them the proposal (name, trigger, steps)' : askApprover(approver, '<name>')}; after their yes save skill <name> --origin routine --from-procedure ${name} --approved "<their words>"`
-          : `procedure ${name} ${n}x: create the skill yourself, no operator approval (name, trigger, steps, script): save skill <name> --origin routine --from-procedure ${name} (P-005)`);
-    }
-  }
-  for (const [key, n] of d.counts) {
-    if (n >= ctx.policy.thresholds.derivation_repeats && derivations.includes(key)) {
-      notes.push(`derivation ${key} ${n}x: save the conclusion (save memory ... --origin derived --sources ...) and the log lines will be removed (P-006)`);
-    }
-  }
   if (!id) {
-    // No topic: nothing to hand over; the logs still count procedures and derivations (P-005, P-006).
-    const res = brainWrite(ctx, { ops, message: `done: unit of work done without a topic${verifiedPart(args.verified)}` });
-    out(formatWriteResult(res, []));
+    // No topic: nothing to hand over and nothing to write.
     out('unit closed: this thread held no topic, so there is no handover. The next unit of work starts in a new session with its own topic (skill workflow:topic, P-026).');
     if (process.env.T3CODE_THREAD_ID) out(SETTLE_THREAD);
     for (const n of notes) out(n);
@@ -884,12 +858,9 @@ try {
   const ctx = loadContext({ project: args.project });
   const foreign = foreignProjectCwd(ctx, args.project);
   if (foreign) fail(foreign);
-  if (args.list) {
-    const p = existingNames(ctx.brainDir, 'procedures.log');
-    const d = existingNames(ctx.brainDir, 'derivations.log');
-    out(`procedures: ${p.length ? p.map((n) => `${n.name} ${n.count}x`).join(', ') : 'none'}`);
-    out(`derivations: ${d.length ? d.map((n) => `${n.name} ${n.count}x`).join(', ') : 'none'}`);
-  } else {
+  // Threads that read the older skill text still call it (the counters of procedures ended 2026-12-25).
+  if (args.list) out('no counters of procedures or derivations any more: a procedure you do the second time is saved as a skill at once (P-005)');
+  else {
     const id = pickTopic(ctx);
     // The copy of a repo topic merges into the repo of its .tema.json, not into the project of this thread's cwd (D-0035).
     const topicCtx = id && !args.project ? topicRepoContext(ctx, readTopic(ctx.brainDir, id)) : ctx;

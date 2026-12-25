@@ -21,6 +21,20 @@ export function ensureSecretsDir(root) {
   return dir;
 }
 
+/**
+ * Characters a person does not see and an agent reads: zero-width space and joiners of words, direction overrides, the tag
+ * block that holds a whole hidden text (review of ECC 2026-12-24). The joiners of emoji and the BOM scripts strip are none.
+ */
+const HIDDEN_RE = /[\u200B\u2060-\u2064\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
+const codeOf = (c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** The text without its hidden characters: { text, codes: ['U+202E 2x', ...] }; codes is empty when it holds none. */
+export function withoutHidden(text) {
+  const found = new Map();
+  const clean = String(text ?? '').replace(HIDDEN_RE, (c) => { found.set(codeOf(c), (found.get(codeOf(c)) || 0) + 1); return ''; });
+  return { text: clean, codes: [...found].map(([k, n]) => `${k} ${n}x`) };
+}
+
 /** Token formats of known providers and private keys. */
 // Built from pieces so the pattern itself does not look like a token to secret scanners (public snapshot gate).
 // An sk- key has a capital letter and no hyphen before it: a Slovak slug (`/polovnicky-sk-trofi-…`) is none (2026-12-15:

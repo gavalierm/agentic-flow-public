@@ -525,9 +525,10 @@ export function dataMapLines(ctx) {
   const repoNames = (rootOfDomain || (same && ctx.domain)) ? domainRepos(ctx.domain, brain).map((r) => r.name) : [];
   const pick = `repá domény: ${repoNames.join(', ') || 'žiadne'}; repo práce vyber podľa úlohy: kódová téma \`topic.mjs create … --project <priečinok repa>\`, záznam repa \`--repo <repo>\``;
   // Skills say „project root“ and their scripts read data and state from the working folder. In a domain root that is no
-  // repo: a skill script of one domain lost the register of blocked sites and sent fetch to them (2026-12-23).
+  // repo: a skill script of one domain lost the register of blocked sites and sent fetch to them (2026-12-23). The tool of T3
+  // for a pull request refused there 32 times in 5 days, each a lost step (2026-12-25).
   const head = rootOfDomain
-    ? `Dáta domény (dáta ${dataName(pv)}; projekt = koreň domény ${toPosix(proj)}, nie repo; brain = repo ${toPosix(brain)}; ${pick}; skripty skillov spúšťaj z koreňa repa práce (\`cd <repo> && node …\`): „projekt“ v skille je to repo, nie koreň domény ani brain; cesta nižšie je od koreňa repa, ktoré riadok menuje):`
+    ? `Dáta domény (dáta ${dataName(pv)}; projekt = koreň domény ${toPosix(proj)}, nie repo; brain = repo ${toPosix(brain)}; ${pick}; skripty skillov spúšťaj z koreňa repa práce (\`cd <repo> && node …\`): „projekt“ v skille je to repo, nie koreň domény ani brain; pull request: \`cd <worktree> && gh pr create …\` a potom \`link_pull_request\`, lebo \`pull_request_create\` nástroja T3 koreň s viacerými repami odmietne; cesta nižšie je od koreňa repa, ktoré riadok menuje):`
     : `Dáta tohto repa (dáta ${dataName(pv)}${brain && !same && bv !== pv ? `, brain dáta ${dataName(bv)}` : ''}; ${same ? `brain = projekt = repo ${toPosix(proj)}${repoNames.length ? `; ${pick}` : ''}` : `projekt = repo ${toPosix(proj)}${brain ? `, brain = repo ${toPosix(brain)}` : ''}`}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`;
   const index = [[P, proj], ...(brain && !same ? [['brain', brain]] : [])].filter(([, root]) => hasData(root, 'index')).map(([who]) => `${who} INDEX.md (generuje workflow pri zápise, ručne nie)`);
   // D-0056: a brain without scratch/ holds the whole topic (work, tmp/), also beside a project repo in layout 1.

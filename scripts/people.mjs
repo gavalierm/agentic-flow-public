@@ -94,8 +94,11 @@ export function findPeople(people, alias, domain = null) {
 
 // --- the body of a record: sections with one fact per line (operator 2026-12-23) ------------------------------------------
 
-/** Sections of a person record in their order: key of the command -> heading. */
-export const SECTIONS = Object.freeze({ kto: 'Kto to je', komunikacia: 'Komunikácia', roly: 'Roly', fakty: 'Fakty', sukromne: 'Súkromné' });
+/**
+ * Sections of a person record in their order: key of the command -> heading. The order is the weight at the session start:
+ * a cut takes the last facts first, and the private notes stand last (operator 2026-12-25).
+ */
+export const SECTIONS = Object.freeze({ kto: 'Kto to je', komunikacia: 'Komunikácia', preferencie: 'Preferencie', roly: 'Roly', fakty: 'Fakty', sukromne: 'Súkromné' });
 const SECTION_KEYS = Object.keys(SECTIONS);
 const squash = (t) => lc(String(t).replace(/\s+/g, ' '));
 
@@ -458,7 +461,13 @@ export function operatorProfile(env = process.env) {
   if (!fs.existsSync(file)) return { notice: `operator profile: ${toPosix(repo.profile)} names ${PEOPLE_DIR}/${id}.md, which does not exist` };
   const p = personOf(file, repo.dir);
   let body = bodyOf(sectionsOf(p.body).filter((x) => x.key !== 'sukromne'));
-  if (body.length > PROFILE_CHARS) body = `${body.slice(0, PROFILE_CHARS)}… (cut here: preferences may follow, read ${toPosix(file)} before a design or a text)`;
+  if (body.length > PROFILE_CHARS) {
+    // Whole facts from the end: the sections stand in the order of their weight, so what goes is a fact, not a preference.
+    const kept = body.split('\n');
+    let left = 0;
+    while (kept.length > 1 && kept.join('\n').length > PROFILE_CHARS) if (/^\s*- /.test(kept.pop())) left += 1;
+    body = `${kept.join('\n').trimEnd()}\n(${left} more fact(s) of the last sections: ${toPosix(file)})`;
+  }
   if (sectionText(p, 'sukromne')) body += `\n(private notes are not shown: ${toPosix(file)}, section ${SECTIONS.sukromne})`;
   const head = `operator (${path.basename(repo.profile)} → ${p.path}): ${p.name}${p.aliases.length ? `, aliases ${p.aliases.join(', ')}` : ''}; the writer in this thread is this operator unless they introduce themselves (spec 6.1)`;
   return { lines: [head, ...(body ? [body] : [])], person: p };

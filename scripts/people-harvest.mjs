@@ -34,7 +34,7 @@ Section "sukromne": a private opinion of the operator about a person, and money,
 A person without a record matters most: name them also when only the first name is known, with section "kto" and who they are (firm, role, relation). Give the name in the nominative.
 Do not repeat what a record already says in other words. Write each fact as one short Slovak sentence that is clear alone. Few and certain facts are better than many.
 
-Answer with one JSON object: {"items":[{"person":"<id of the record, or empty for a new person>","name":"<name and surname as known>","domain":"<domain of the part or empty>","section":"kto|komunikacia|roly|fakty|sukromne","text":"<the fact>","field":"<only for a contact or account: phone, email, web, discord, ...>","value":"<its value>","quote":"<verbatim words of the conversation that state it, 5 to 40 words, in the original spelling>"}]}. No facts: {"items":[]}.`;
+Answer with one JSON object: {"items":[{"person":"<id of the record, or empty for a new person>","name":"<name and surname as known>","domain":"<domain of the part or empty>","section":"kto|komunikacia|preferencie|roly|fakty|sukromne","text":"<the fact>","field":"<only for a contact or account: phone, email, web, discord, ...>","value":"<its value>","quote":"<verbatim words of the conversation that state it, 5 to 40 words, in the original spelling>"}]}. No facts: {"items":[]}.`;
 
 // The small model reads much and takes too much (14 days: 85 items, about 25 of them facts about a person); a better one
 // judges the short list.

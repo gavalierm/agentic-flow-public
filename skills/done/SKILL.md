@@ -1,7 +1,7 @@
 ---
 name: done
 description: Použi, keď operátor povie „done“, „hotovo“, „uzavri to“ (celá téma, --topic), alebo keď sám uzatváraš jednotku práce a téma pokračuje (bez --topic).
-argument-hint: "[--topic [--triage <súbor>] [--cancel]] --verified \"<pozorovanie>\" [--procedures a,b] [--derivations k1,k2]"
+argument-hint: "[--topic [--triage <súbor>] [--cancel]] --verified \"<pozorovanie>\""
 ---
 
 # done – uzavretie jednotky práce alebo témy (P-029, P-005, P-006, P-011, P-020, P-036)
@@ -13,12 +13,11 @@ nie „tému neuzatváram, lebo ste o to nepožiadali“ po pokyne „done“, l
 
 ## Jednotka práce (sám, téma pokračuje)
 1. Over výsledok jedným pozorovaním účinku (spusti, pozri živý stav, odpoveď služby) a zapíš ho do `--verified "<čo si videl>"`; bez neho skript odmietne. Výsledok bez účinku (text, návrh) zapíš `--verified "bez účinku: <čo>"`: vlastný text znova nečítaj, ten istý model ho posúdi rovnako.
-2. `done.mjs --list` vypíše existujúce názvy v `procedures.log` a `derivations.log`. Použi existujúci názov, ak zodpovedá.
-3. Postupy s viac ako 3 krokmi bez skillu (`find`) uveď v `--procedures <action>-<subject>-<qualifier>,...` (anglicky, bez hodnôt inštancie). Odvodenia z viacerých zdrojov uveď v `--derivations <kľúč>,...`.
-4. Skript zapíše logy a handover nastaví na „voľná“; téma ostáva tvoja. Kódovú tému najprv zlúči do cieľovej vetvy každého cieľového repa (dáta 2.1: vlastný klon workflow, chránenú vetvu preskočí; dáta 1: hlavná vetva projektu, ktorú potom pushne) a kópiu nechá (D-0011); neuložené zmeny v kópii alebo v hlavnom checkoute odmietne, kým nezapíše nič: overený kód commitni v kópii. Vypíše: postup s 3 výskytmi → skill vytvor sám (`workflow:save`, bez súhlasu operátora). Odmietnutie ulož ako rozhodnutie „skill pre <postup> zamietnutý“ s `--relates-to P-005` (názov postupu v nadpise). Odvodenie s 2 výskytmi → ulož záver cez `save memory ... --origin derived --sources ...`.
-5. Riadok „scratch: n file(s) … only in <pracovné súbory>“: pracovné súbory nie sú v gite (cesta v bloku štartu „Dáta tohto repa“). Súbory zvonka z nich ulož hneď do zdrojov (`save.mjs source`), výsledky práce do `topics/<téma>/` (`save.mjs result`), postup do skillu (skill `workflow:save`); medzivýsledky nechaj (P-062). Aj pred `done --topic` pozri pracovné súbory, skript riadok vypíše až po uzavretí. Naviazané výsledky, ukázané stránky a súbory citované v handoveri uloží workflow sám (P-078).
-6. Riadok „mail: n waiting (free point)“: odložené správy spracuj ešte pred odpoveďou operátorovi (skill `workflow:comms`, voľný bod).
-7. Téma pokračuje: ďalšiu jednotku práce začni hneď v tomto vlákne, nečakaj na operátora (P-026). Drobná pripomienka k práci témy (oprava, úprava webu) je ďalšia jednotka v tej istej téme, nie nová téma (D-0011). Novú session navrhni až po `done --topic`. Vlákno bez témy ukončí jednotku tiež (`done --verified`, bez handoveru); vlákno bez témy a bez práce v kontexte (napr. po `/clear`) zavrie `done` bez parametrov, bez otázky operátorovi. V T3 potom archivuj vlákno; tému (ani `main`) nezaberaj iba kvôli `done`.
+2. Postup s viac ako 3 krokmi, ktorý robíš druhý raz a nemá skill (`find`), ulož ako skill hneď (`workflow:save`, bez súhlasu operátora; P-005). Záver z viacerých zdrojov, ktorý odvodzuješ druhý raz, ulož cez `save memory ... --origin derived --sources ...` (P-006).
+3. Skript handover nastaví na „voľná“; téma ostáva tvoja. Kódovú tému najprv zlúči do cieľovej vetvy každého cieľového repa (dáta 2.1: vlastný klon workflow, chránenú vetvu preskočí; dáta 1: hlavná vetva projektu, ktorú potom pushne) a kópiu nechá (D-0011); neuložené zmeny v kópii alebo v hlavnom checkoute odmietne, kým nezapíše nič: overený kód commitni v kópii. Odmietnutie skillu operátorom ulož ako rozhodnutie „skill pre <postup> zamietnutý“ s `--relates-to P-005`.
+4. Riadok „scratch: n file(s) … only in <pracovné súbory>“: pracovné súbory nie sú v gite (cesta v bloku štartu „Dáta tohto repa“). Súbory zvonka z nich ulož hneď do zdrojov (`save.mjs source`), výsledky práce do `topics/<téma>/` (`save.mjs result`), postup do skillu (skill `workflow:save`); medzivýsledky nechaj (P-062). Aj pred `done --topic` pozri pracovné súbory, skript riadok vypíše až po uzavretí. Naviazané výsledky, ukázané stránky a súbory citované v handoveri uloží workflow sám (P-078).
+5. Riadok „mail: n waiting (free point)“: odložené správy spracuj ešte pred odpoveďou operátorovi (skill `workflow:comms`, voľný bod).
+6. Téma pokračuje: ďalšiu jednotku práce začni hneď v tomto vlákne, nečakaj na operátora (P-026). Drobná pripomienka k práci témy (oprava, úprava webu) je ďalšia jednotka v tej istej téme, nie nová téma (D-0011). Novú session navrhni až po `done --topic`. Vlákno bez témy ukončí jednotku tiež (`done --verified`, bez handoveru); vlákno bez témy a bez práce v kontexte (napr. po `/clear`) zavrie `done` bez parametrov, bez otázky operátorovi. V T3 potom archivuj vlákno; tému (ani `main`) nezaberaj iba kvôli `done`.
 nie otázka operátorovi „môžem zlúčiť?“ po overenej jednotke, lebo ju zlúči `done` sám: 5 takých otázok, vždy zvolená odporúčaná možnosť, 5 887 s čakania (audit 2026-11-11); operátora sa pýtaš iba pred nasadením do produkcie (D-0011).
 
 ## Celá téma: `done.mjs --topic --verified "..." --knowledge "..."`

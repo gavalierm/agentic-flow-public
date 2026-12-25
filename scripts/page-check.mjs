@@ -271,6 +271,62 @@ function fontSize(value, parent, rootSize) {
   return { small: 13, 'x-small': 10, 'xx-small': 9, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, smaller: parent * 0.83, larger: parent * 1.2 }[v] ?? null;
 }
 
+// Decorations the operator refuses on every page (2026-12-09 "je to hnusný AI slop": a coloured left border on a card, box
+// or quote; 2026-12-24: an underlined key word). The skill proposal named the first one and it came back in 14 threads: a
+// lesson in the context was not enough (9 of 13 repeated corrections, review 2026-12-24), so the page is measured.
+const BORDER_WIDTHS = { thin: 1, medium: 3, thick: 5 };
+const INLINE_WORD = new Set(['span', 'em', 'strong', 'b', 'i', 'u', 'mark']);
+const vivid = (c) => !!c && c !== 'none' && c.a > 0.2 && Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) >= 40;
+
+/** 'left' (a coloured left border thicker than the other sides), 'underline' (a decorated word), or null. */
+function accentOf(own, resolve, st) {
+  const sides = { top: {}, right: {}, bottom: {}, left: {} };
+  const put = (names, value, part) => {
+    const words = splitTop(value, ' ').map((w) => w.trim()).filter(Boolean);
+    for (const side of names) {
+      const s = sides[side];
+      if (!part) { s.w = 3; s.style = 'none'; s.c = st.color; }
+      for (const w of words) {
+        const px = BORDER_WIDTHS[w] ?? (/^[\d.]+(px|rem|em)?$/.test(w) ? fontSize(w === '0' ? '0px' : w, st['font-size'], 16) : null);
+        if (px !== null && px !== undefined) s.w = px;
+        else if (/^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/.test(w)) s.style = w;
+        else { const c = /^currentcolor$/i.test(w) ? st.color : parseColor(w); if (c !== null) s.c = c; }
+      }
+    }
+  };
+  const all = Object.keys(sides);
+  let shadow = false;
+  let line = false;
+  for (const [name, d] of [...own].sort((a, b) => a[1].prio - b[1].prio)) {
+    const value = resolve(d.value);
+    if (name === 'box-shadow') shadow = /inset\s+[2-9]px\s+0(px)?\s+0/.test(value) && vivid(parseColor((/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/i.exec(value) || [])[0] || ''));
+    if (/^text-decoration(-line)?$/.test(name)) line = /\bunderline\b/.test(value);
+    const m = /^border(?:-(top|right|bottom|left|inline-start))?(?:-(width|style|color))?$/.exec(name);
+    if (!m) continue;
+    const names = m[1] ? [m[1] === 'inline-start' ? 'left' : m[1]] : all;
+    if (!m[1] && m[2]) {
+      // Four values: top right bottom left (one, two and three as CSS repeats them).
+      const v = splitTop(value, ' ').map((w) => w.trim()).filter(Boolean);
+      const four = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+      all.forEach((side, i) => { if (four[i]) put([side], four[i], m[2]); });
+    } else put(names, value, m[2]);
+  }
+  const width = (s) => (s.style && s.style !== 'none' && s.style !== 'hidden' ? s.w ?? 3 : 0);
+  const others = Math.max(width(sides.top), width(sides.right), width(sides.bottom));
+  const { tag } = st.el;
+  if (!INLINE_WORD.has(tag) && ((width(sides.left) >= 2 && width(sides.left) > others && vivid(sides.left.c)) || shadow)) return 'left';
+  if (INLINE_WORD.has(tag) || /^h[1-6]$/.test(tag)) {
+    for (let p = st.parent; p; p = p.parent) if (['a', 'button', 'label'].includes(p.el.tag)) return null;
+    if (line || (INLINE_WORD.has(tag) && width(sides.bottom) >= 2 && !width(sides.top) && vivid(sides.bottom.c))) return 'underline';
+  }
+  return null;
+}
+
+const ACCENT_LINE = {
+  left: 'has a coloured left border: the operator refuses it as AI slop. Show the weight by the place on the page, the background of the card, the colour of a number or heading, or a border on all sides',
+  underline: 'underlines a word as decoration: the operator refuses it as AI slop. Only a link is underlined; stress a word by its weight',
+};
+
 function styleTree(root, rules, theme, dark, metaScheme) {
   const active = rules.filter((r) => r.media === 'all' || r.media === theme);
   const walk = (el, parent) => {
@@ -310,6 +366,7 @@ function styleTree(root, rules, theme, dark, metaScheme) {
     st.hidden = parent?.hidden || HIDDEN_TAGS.has(el.tag) || el.attrs.hidden !== undefined || get('display') === 'none' || /^(hidden|collapse)$/.test(get('visibility') || '');
     const bg = get('background-color') !== undefined && (own.get('background-color').prio >= (own.get('background')?.prio ?? -2)) ? get('background-color') : get('background');
     st.background = bg === undefined ? [] : backgroundColors(bg);
+    st.accent = accentOf(own, (v) => resolveVars(v, vars).trim(), st);
     st.opacity = Number.isFinite(parseFloat(get('opacity'))) ? parseFloat(get('opacity')) : 1;
     st.fillOpacity = Number.isFinite(parseFloat(get('fill-opacity'))) ? parseFloat(get('fill-opacity')) : 1;
     st.strokeWidth = Number.isFinite(parseFloat(get('stroke-width'))) ? parseFloat(get('stroke-width')) : parent?.strokeWidth ?? 1;
@@ -398,6 +455,7 @@ function checkTheme(root, rules, theme, dark, metaScheme, problems, counts) {
   const visit = (el, svg) => {
     const st = el.st;
     if (st.hidden) return;
+    if (st.accent && !svg) add('accent', `${st.accent}|${selectorOf(el)}`, `${selectorOf(el)} ${ACCENT_LINE[st.accent]}`);
     if (el.tag === 'svg' && !svg) {
       const vb = String(el.attrs.viewbox || '').split(/[\s,]+/).map(parseFloat);
       const width = num(el.attrs.width);
@@ -527,7 +585,7 @@ function boardWalls(root) {
 }
 
 /**
- * The problems of a page: { problems: [{ theme, kind: 'done' | 'sample' | 'wall' | 'contrast' | 'size', line, count }],
+ * The problems of a page: { problems: [{ theme, kind: 'done' | 'sample' | 'wall' | 'contrast' | 'size' | 'accent', line, count }],
  * judged, skipped }. Readability (P-077) in the light form always, in the dark form when the page has one (a
  * prefers-color-scheme rule or a data-theme="dark" selector); a table of done work (doneTables) and, on a board page,
  * the sample and the walls (boardWalls) first.
@@ -547,8 +605,8 @@ export function checkPage(html) {
     checkTheme(root, rules, 'dark', true, metaScheme, problems, counts);
     if (given === undefined) delete root.attrs['data-theme']; else root.attrs['data-theme'] = given;
   }
-  // A size problem is the same in both forms: once.
-  const list = [...problems.values()].filter((p, i, all) => p.kind !== 'size' || all.findIndex((q) => q.kind === 'size' && q.line === p.line) === i);
+  // A size problem and a decoration are the same in both forms: once.
+  const list = [...problems.values()].filter((p, i, all) => !['size', 'accent'].includes(p.kind) || all.findIndex((q) => q.kind === p.kind && q.line === p.line) === i);
   return { problems: [...doneTables(root), ...(BOARD_PAGE.test(String(html || '')) ? boardWalls(root) : []), ...list], ...counts };
 }
 

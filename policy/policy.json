@@ -36,10 +36,6 @@
     "failure_signal_days": 7,
     "stop_push_minutes": 30
   },
-  "thresholds": {
-    "procedure_repeats": 3,
-    "derivation_repeats": 2
-  },
   "comms": {
     "hook_wait_ms": 2000
   },

@@ -3,7 +3,7 @@
 //   people.mjs find <alias> [--domain [<domain>]] [--json]
 //   people.mjs new <id> --name "<name>" [--aliases a,b] [--domains d1,d2] --content "<who, relation, preferences>" [--new]
 //   people.mjs change <alias|id> [--domain [<domain>]] [--name ..] [--aliases a,b] [--domains d1,d2] [--content ..]
-//   people.mjs fact <alias|id> --text "<one fact>" [--section kto|komunikacia|roly|fakty|sukromne] [--source <operátor|url|...>] [--replaces "<part of the old fact>"]
+//   people.mjs fact <alias|id> --text "<one fact>" [--section kto|komunikacia|preferencie|roly|fakty|sukromne] [--source <operátor|url|...>] [--replaces "<part of the old fact>"]
 //       adds one fact with its date; --replaces changes that one fact, with --text '' it removes it
 //   people.mjs mentions <alias|id>   where the brains of the machine name the person: decisions, memory, topics, notes
 //   people.mjs contacts <name>   the contacts of the operator by that name (sources of the installation, scripts/contacts.mjs)

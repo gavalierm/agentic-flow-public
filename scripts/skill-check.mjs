@@ -91,6 +91,7 @@ const MENTION = /(?<!\p{L})(nie|nikdy|never|not|zamietn\p{L}*|zakáz\p{L}*|denie
 // Anti-patterns: [regex, level, message]. Lines starting with "nie " (the documented wrong way) are skipped.
 const ANTI = [
   [/--no-verify\b/, 'warn', 'skips git hooks (--no-verify): a bypass of a check (P-054)'],
+  [/(?:\b(?:curl|wget)\b|\bbase64\s+(?:-d|--decode)\b)[^|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/, 'warn', 'runs a downloaded or encoded script unread: save the file, read it, then run it'],
   [/dangerouslyDisableSandbox/, 'warn', 'disables the sandbox: a bypass (P-054)'],
   [/\bgit\s+push\s+(?:\S+\s+)*(--force|-f)\b/, 'warn', 'force push rewrites shared history (P-018)'],
   [/\bgit\s+reset\s+--hard\b/, 'warn', 'git reset --hard discards work (P-018)'],

@@ -794,7 +794,9 @@ export function isHolderOf(holder, thread) {
 
 /** Holder decisions need the latest remote state (P-037): fetch first, then read holder.json. */
 export function syncAndCheckHolder(brainDir, rel, thread) {
-  if (topicOfPath(rel, brainDir) && hasRemote(brainDir)) brainSync(brainDir, { recent: true });
+  // An exchange of this process under SYNC_RECENT_MS old has shown origin already, also when a commit waits to go out: the
+  // end of a turn writes the handover, checks the lock and writes the state, and each push cost it about 1.5 s.
+  if (topicOfPath(rel, brainDir) && !exchangedLately(brainDir) && hasRemote(brainDir)) brainSync(brainDir, { recent: true });
   return checkHolder(brainDir, rel, thread);
 }
 

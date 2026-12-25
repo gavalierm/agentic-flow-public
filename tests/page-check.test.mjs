@@ -103,3 +103,11 @@ test('a board page keeps its screens light (operator 2026-12-17): the sample, a 
   assert.equal(lines(screen(`<details class="app"><summary>Zoznam</summary><p>${long}</p>${rows(40)}</details>`)), '');
   assert.equal(lines(screen(`<p>${long}</p>${rows(40)}`).replace('<meta name="workflow:page" content="board">', '')), '');
 });
+
+// The operator refused both twice although the lesson was in the context (review 2026-12-24): the page is measured.
+test('a coloured left border and an underlined word are refused; a link, a grey line and a full border pass', () => {
+  const kinds = (body, css = '') => checkPage(`<html><head><style>${css}</style></head><body>${body}</body></html>`).problems.filter((p) => p.kind === 'accent').map((p) => p.line.split(' ')[0]);
+  const css = ':root{--c:#c0392b}.a{border-left:4px solid var(--c)}.b{border:1px solid #ccc;border-left-width:5px;border-left-color:#06c}.c{border:2px solid #06c}.d{border-left:3px solid #999}.e{border-width:0 0 0 4px;border-style:solid;border-color:#080}.f{box-shadow:inset 4px 0 0 #06c}.g{border-left:4px solid var(--c);border-left:0}';
+  assert.deepEqual(kinds('<div class="a">x</div><div class="b">x</div><div class="c">x</div><p class="d">x</p><p class="e">x</p><p class="f">x</p><p class="g">x</p>', css), ['div.a', 'div.b', 'p.e', 'p.f']);
+  assert.deepEqual(kinds('<h1>A <span class="u">word</span></h1><a href="#"><span class="u">link</span></a><a class="u" href="#">x</a><em class="l">x</em>', '.u{text-decoration:underline}.l{border-bottom:3px solid #06c}'), ['span.u', 'em.l']);
+});

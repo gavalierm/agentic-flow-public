@@ -36,7 +36,7 @@ import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/s
 import { removeSecretFiles, secretInReply, itemAsksGiven } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
-import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight } from '../scripts/brain.mjs';
+import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight, pushLater, hasRemote } from '../scripts/brain.mjs';
 import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
@@ -276,13 +276,24 @@ export async function run(input) {
   if (!ctx.brainDir) { await close(); return {}; }
   const signals = [];
   const lastSignals = [];
+  // The handover and the topic state of this turn are committed here and go out once, in the background (pushLater), when
+  // the hook is done: the operator waited for up to three exchanges with GitHub (stop with a commit 4.7 s, without 0.35 s,
+  // 2026-12-25). A push that fails leaves the agent a task and its mark, and the next end of a turn pushes in place.
+  let toPush = false;
+  const pushTurn = () => {
+    if (!toPush || !hasRemote(ctx.brainDir)) return;
+    toPush = false;
+    if (pushLater(ctx.brainDir)) return;
+    const sync = brainSync(ctx.brainDir);
+    if (sync.conflict) signals.push(`conflict: ${sync.conflict.join(', ')} (brain not merged, P-040)`);
+    else if (sync.error) signals.push(`unpushed: ${sync.unpushed ?? unpushedCount(ctx.brainDir)} (${sync.error})`);
+  };
   // One brain write per turn for the buffered logs (P-030); `ops` (the topic state) go into the same commit and are pushed.
   const flush = (ops = [], message = null, { retry = false } = {}) => {
     try {
-      const res = flushBuffer(ctx, input.session_id, { sync: ops.length > 0, ops, message });
+      const res = flushBuffer(ctx, input.session_id, { sync: false, ops, message });
       signals.push(...res.signals);
-      if (res.sync?.conflict) signals.push(`conflict: ${res.sync.conflict.join(', ')} (brain not merged, P-040)`);
-      else if (res.sync?.error && res.sync.error !== 'no remote origin') signals.push(`unpushed: ${res.sync.unpushed ?? unpushedCount(ctx.brainDir)} (${res.sync.error})`);
+      if (ops.length && res.written) toPush = true;
       if (ops.length) return null;
     } catch (err) {
       if (retry) return err.message.split('\n')[0];
@@ -291,7 +302,7 @@ export async function run(input) {
     // The log commit stays local: it goes out with the next brain write or here once the oldest unpushed commit is
     // logs.stop_push_minutes old (audit 2.3a: 756 push-per-Stop commits, ~27 min of waiting). A save whose push went to the
     // background and has not gone through goes out now (pendingPush, P-040); one still running is not waited for (pushInFlight).
-    let unpushed = unpushedCount(ctx.brainDir);
+    let unpushed = toPush ? 0 : unpushedCount(ctx.brainDir); // the turn's own push takes the logs along
     if (unpushed > 0 && ((pendingPush(ctx.brainDir) && !pushInFlight(ctx.brainDir)) || oldestUnpushedAgeMs(ctx.brainDir) >= (ctx.policy.logs?.stop_push_minutes ?? 30) * 6e4)) {
       const sync = brainSync(ctx.brainDir);
       unpushed = sync.unpushed ?? unpushedCount(ctx.brainDir);
@@ -301,6 +312,7 @@ export async function run(input) {
   };
   // Signals are queued for the next prompt (P-023 c).
   const queue = () => {
+    pushTurn();
     if (!ctx.thread || !(signals.length + lastSignals.length)) return;
     updateThreadState(ctx.brainDir, ctx.thread, (state) => ({ ...state, pending_signals: [...(state.pending_signals || []), ...signals, ...lastSignals].slice(-(ctx.policy.limits?.hook_signal_lines ?? 2)) }));
   };
@@ -335,7 +347,7 @@ export async function run(input) {
   if (typeof msg === 'string' && reply.emptySection && !input.stop_hook_active) lastSignals.push(EMPTY_SECTION_NOTE(reply.emptySection));
   if (typeof msg === 'string' && reply.oldForm.length && !input.stop_hook_active) lastSignals.push(OLD_FORM_NOTE(reply.oldForm));
   if (writeErrors.length) lastSignals.push(HANDOVER_NOTE(writeErrors));
-  if (carried.writes?.size) { held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
+  if (carried.writes?.size) { toPush = true; held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);
   // Topic main counts with its items for the operator (bob 2026-11-29: a main thread whose handover of main held 3 questions
   // got "this thread holds no topic" at every reply; save handover main takes --questions and --tasks). Its next step gives no
@@ -454,10 +466,10 @@ export async function writeReplyHandovers(ctx, writes, signals = []) {
   // Loaded only in a turn that writes: the write pulls in the stores and checks the hook does not need otherwise.
   const { writeHandover } = await import('../scripts/handover-write.mjs');
   const errors = [];
-  // Serial: each write commits and pushes the brain (one git index).
+  // Serial: each write commits the brain (one git index); the hook pushes them together (pushTurn).
   for (const [topic, fields] of writes) {
     try {
-      const w = writeHandover(ctx, topic, { fields, lenient: true });
+      const w = writeHandover(ctx, topic, { fields, lenient: true, sync: false });
       errors.push(...(w.notes || []).map((n) => `${topic}: ${n}`));
       if (w.error) errors.push(`${topic}: ${w.error.split('\n').join('; ')}`);
       else if (w.merged?.added) signals.push(`handover ${topic}: ${w.merged.added} item(s) added to Hotové`);

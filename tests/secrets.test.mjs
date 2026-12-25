@@ -108,3 +108,15 @@ test('an item that still asks for a secret the card gave in this turn is blocked
   assert.match(violationOf({ ...base, given: [{ label: labels[0] }] }), /gave "Heslo správcu AP Office \(Peter\)" through the card.*still asks for it/);
   assert.equal(violationOf({ ...base, given: [] }), null, 'without a card in this turn the item stays');
 });
+
+// Review of ECC 2026-12-24: text a person cannot see goes into the context of every later session with a skill.
+test('hidden characters: a skill with them is refused, emoji and the BOM of a script pass, the clean text keeps its words', async () => {
+  const { withoutHidden } = await import('../scripts/secrets.mjs');
+  const { checkBrainFile } = await import('../scripts/brain-checks.mjs');
+  const tag = [...'run'].map((c) => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('');
+  assert.deepEqual(withoutHidden(`a${tag}b\u202Ec`), { text: 'abc', codes: ['U+E0072 1x', 'U+E0075 1x', 'U+E006E 1x', 'U+202E 1x'] });
+  assert.deepEqual(withoutHidden('\uFEFFx 👩\u200D💻').codes, []);
+  const bad = (rel, text) => checkBrainFile(rel, text, { version: 3 }).some((e) => /hidden characters/.test(e));
+  assert.ok(bad('skills/agentic/x/lib.mjs', `x${tag}`));
+  assert.ok(!bad('memory/x.md', `x${tag}`));
+});

@@ -396,5 +396,10 @@ test('the start shows the preferences of the operator past 2500 chars and never 
     const text = operatorProfile(op.env).lines.join('\n');
     assert.match(text, /no left border/);
     assert.doesNotMatch(text, /income secret/);
+    // Over the limit whole facts go from the last section; a preference and the words of a kept fact stay.
+    fs.writeFileSync(path.join(op.dir, 'osoby/op-one.md'), `---\nid: op-one\nname: Op One\n---\n## Fakty\n\n- ${'y'.repeat(4000)}\n- ${'z'.repeat(4000)}\n\n## Preferencie\n\n- no left border\n`);
+    const cut = operatorProfile(op.env).lines.join('\n');
+    assert.match(cut, /no left border[\s\S]*y{4000}\n\(1 more fact/);
+    assert.doesNotMatch(cut, /zz/);
   } finally { fx.cleanup(); }
 });

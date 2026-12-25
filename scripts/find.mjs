@@ -1,7 +1,7 @@
 // Deterministic lookup in brain (P-031). Returns paths and one-line descriptions, never content.
 // find, findWords, findRelatesTo and findSimilar read the session (its brain and domain repos: save, error, hooks);
 // the *All variants read every store of the machine (D-0028, the find CLI).
-import { allRecords, readDecisions, normalizedNames } from './records.mjs';
+import { allRecords, normalizedNames } from './records.mjs';
 import { normalizeKey, tokens } from './keys.mjs';
 import { foreignAuthor, byTag } from './authors.mjs';
 import { machineRecords, decisionRefs } from './stores.mjs';
@@ -175,13 +175,6 @@ export function findClosestAll(ctx, query) {
 
 export function findSimilarAll(ctx, key) {
   return select(machineRecords(ctx), similar(key));
-}
-
-/** A valid decision "skill pre <procedure> zamietnutý" (P-005): the procedure named in the title, or in relates_to (records saved before D-0029). */
-export function rejectedProposal(brainDir, name) {
-  const n = normalizeKey(name);
-  return readDecisions(brainDir).some((d) => (!d.status || d.status === 'valid') && /zamietnut|rejected/i.test(`${d.title} ${d.description}`)
-    && (`-${normalizeKey(d.title)}-`.includes(`-${n}-`) || d.relates_to.some((v) => normalizeKey(v) === n)));
 }
 
 /** Matches with `by: <name>` on a record another operator added (authors: recordAuthors of scripts/authors.mjs). */

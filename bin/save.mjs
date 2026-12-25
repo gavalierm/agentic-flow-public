@@ -14,7 +14,7 @@
 //   tracked in git; a new link that resolves to none of them is refused (scripts/links.mjs)
 //   save.mjs decision --remove D-XXXX [--repo [<repo>]] [--path <file>] --reason "operator <YYYY-MM-DD>: <why>"   only on an explicit operator order (P-008); --path when two decisions share the ID
 //   save.mjs rule <name> [--repo [<repo>]] --content "..." (--enforced-by <file>[:<symbol>][,...] | --unenforced "<why code cannot check it>") [--title "..."] | --remove --reason "..."
-//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--open-files <name with *>[,..]] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") [--from-procedure <name>] | --remove --reason "..."
+//   save.mjs skill <name> --description "..." --content "..." --origin error|routine [--aliases a,b] [--part-of <root skill>] [--open-files <name with *>[,..]] [--script <file>[,<file>]] [--doc <file>.md[,<file>.md]] [--remove-script <file>[,<file>]] [--replace [--base <commit>] | --sed 's/<pattern>/<replacement>/[gim]' ...] (--doc: a text file of the skill, read on demand and named in SKILL.md; existing skill: --script, --doc or --description alone keeps the body; an edit needs --origin error|routine|operator, operator with --reason "operator <date>: ...") | --remove --reason "..."
 //   save.mjs handover <topic> (--task ".." --done "a; b" --next "a; b" --files "a; b" --questions "a; b" --tasks "a; b" [--done-replace "a; b"] | --file <path>)
 //                        six sections (P-011); --next (a step in Ďalší krok) is refused in a topic in mode discussion (spec 10.6)
 //   save.mjs docs [--message "..."]   persona only: commits the files written directly into docs/ (P-024)
@@ -63,7 +63,6 @@ import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rul
 import { buildIndexes } from '../scripts/index.mjs';
 import { splitNote } from '../scripts/brain-checks.mjs';
 import { writeHandover, HANDOVER_FIELDS } from '../scripts/handover-write.mjs';
-import { removeNames } from '../scripts/logs.mjs';
 import { readTopic, heldTopics } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, hasData, layoutRefusal, topicHome, topicWorkLabel } from '../scripts/layout.mjs';
 import { hasTypeTriage, targetRepoDir, mainTargetRepo, targetRepos, targetProtected, contentWrite, contentWhere } from '../scripts/target.mjs';
@@ -94,7 +93,7 @@ import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRef
 
 // A list option given more than once is one list (report-d0e80285: the parser kept the last value and the items of the
 // others were lost); --sed applies every expression in order (2026-11-12). Any other repeated option stops the call.
-const LIST_OPTIONS = ['aliases', 'doc', 'enforced-by', 'from-procedure', 'relates-to', 'remove-doc', 'remove-script', 'script', 'sources', 'supersede', 'supersedes', 'unrelate'];
+const LIST_OPTIONS = ['aliases', 'doc', 'enforced-by', 'relates-to', 'remove-doc', 'remove-script', 'script', 'sources', 'supersede', 'supersedes', 'unrelate'];
 const HANDOVER_LISTS = ['done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
 const args = parseArgs(process.argv.slice(2), { repeat: { sed: true, ...Object.fromEntries(LIST_OPTIONS.map((k) => [k, ','])), ...Object.fromEntries(HANDOVER_LISTS.map((k) => [k, '; '])) } });
 // An option save does not know stops the call before anything is read or written (report-b733e1a4: it was ignored and
@@ -1398,7 +1397,6 @@ function saveSkill(ctx) {
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
   skillTests(skillDir, path.dirname(path.dirname(skillDir)), ops, expired);
-  if (args['from-procedure']) ops.push(removeNames(ctx.brainDir, 'procedures.log', asList(args['from-procedure'])));
   // The text of the skill is its body with its text files (--doc): what changes it is compared, a script alone is not.
   const oldFull = oldText ? withDocs(oldText, skillDocs(skillDir)) : null;
   const checked = fullText === oldFull ? () => {} : checkRecord(ctx, { kind: 'skill', rel, content: fullText, labelContent: ops[0].content, before: oldFull });
@@ -1732,7 +1730,7 @@ function saveHandover(ctx) {
  */
 function savePerson(ctx) {
   const alias = rest.join(' ');
-  if (!alias) fail('usage: save.mjs person <alias|id> [--domain [<domain>]] (--content "<one fact>" [--section kto|komunikacia|roly|fakty|sukromne] [--source <s>] | --name | --aliases a,b | --domains d1,d2) | save.mjs person <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] [--new]   (a new person)');
+  if (!alias) fail('usage: save.mjs person <alias|id> [--domain [<domain>]] (--content "<one fact>" [--section kto|komunikacia|preferencie|roly|fakty|sukromne] [--source <s>] | --name | --aliases a,b | --domains d1,d2) | save.mjs person <id> --name "<name>" --content "..." [--aliases a,b] [--domains d1,d2] [--new]   (a new person)');
   const repo = requireOperatorRepo();
   const domain = args.domain === undefined ? null : args.domain !== true ? String(args.domain) : ctx.domain?.root ? path.basename(ctx.domain.root) : fail('--domain without a name: this session has no domain; name it: --domain <domain>');
   const fields = { name: args.name, aliases: args.aliases, domains: args.domains, content: args.content, source: args.source, another: !!args.new };

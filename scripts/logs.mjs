@@ -332,7 +332,8 @@ export function flushBuffer(ctx, sessionId, { sync = true, ops: extra = [], mess
   }
   const failLines = readLog(brainDir, 'failures.log');
   // The signal of a repeated command sequence is gone (operator 2026-11-30: in 21 days it rang for 40 sequences and no
-  // skill came of it); a repeated procedure is still named at done (procedures.log, P-030).
+  // skill came of it). The counters of procedures and derivations at done went the same way (2026-12-25: 12 names in two
+  // months, none came a third time); the old lines only rotate away.
   const newFails = entries.filter((e) => e.kind === 'fail').map((e) => `${e.t} ${e.agent || 'main'} ${sessionId} ${(e.command || e.tool || '?').replace(/\s+/g, ' ').slice(0, 120)} :: ${(e.error || '').split('\n')[0].slice(0, 160)}`);
   failLines.push(...newFails);
   const oldFailures = failLines.filter((l) => {
@@ -354,26 +355,6 @@ export function flushBuffer(ctx, sessionId, { sync = true, ops: extra = [], mess
   const res = ops.length ? brainWrite(ctx, { ops, internal: true, sync, message: message ? `${message}; ${named}` : named }) : { committed: false, unpushed: 0 };
   for (const p of parts) fs.rmSync(p.file, { force: true });
   return { written: res.committed, signals, unpushed: res.unpushed, sync: res.sync, failures: newFails.length };
-}
-
-/** procedures.log / derivations.log (P-005, P-006): append names, rotate, report repeats. */
-export function recordNames(ctx, logName, names, { thread }) {
-  const { brainDir, policy } = ctx;
-  const lines = readLog(brainDir, logName, { rotationDays: policy.logs.rotation_days });
-  const date = today();
-  const entries = names.map((n) => `${date} ${n} ${thread || '-'}`);
-  lines.push(...entries);
-  const counts = countByField(lines);
-  return { op: appendOp(logName, entries, { brainDir }), counts, lines };
-}
-
-export function existingNames(brainDir, logName) {
-  const lines = readLog(brainDir, logName);
-  return [...countByField(lines).entries()].map(([name, n]) => ({ name, count: n }));
-}
-
-export function removeNames(brainDir, logName, names) {
-  return dropOp(logName, names, brainDir);
 }
 
 /** Session field of a failure line (`<time> <agent> <session> <command> :: <error>`). */
