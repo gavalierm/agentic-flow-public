@@ -441,7 +441,7 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
       // The domain root deploys the skills of all repos: an old copy in a repo root goes (dropRepoCopies, report-547bb76c),
       // and a crontab line that ran it gets a warning with the new path (report-162928c4).
       if (ctx.domain?.root && path.resolve(ctx.projectDir) === path.resolve(ctx.domain.root)) {
-        const repoDirs = domainRepos(ctx.domain, ctx.brainDir).map((r) => r.dir);
+        const repoDirs = [...new Set([ctx.brainDir, ...domainRepos(ctx.domain, ctx.brainDir).map((r) => r.dir)].map((d) => path.resolve(d)))];
         notices.push(...crontabDropNotes(ctx.projectDir, repoDirs, dropRepoCopies(repoDirs, { harness }), { harness }).map((w) => `warning: ${w}`));
       }
     } catch (err) {

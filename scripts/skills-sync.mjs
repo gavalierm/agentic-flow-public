@@ -281,6 +281,18 @@ export function brainSkillPathText(text, { brainDir, prefix, names }) {
   return String(text).replace(re, (m, dir, name) => `${dir}${prefix}${name}`);
 }
 
+/**
+ * Text of a copy deployed at the domain root: a path into the skills of a repo of the domain or of the brain,
+ * "<repo>/.claude/skills/<name>", names the copy of the root, "<root>/.claude/skills/<name>". The repo copies are not
+ * renewed there: paths of a persona brain named its prefixed copies, frozen since the domain mode (2026-12-25).
+ */
+export function rootSkillPathText(text, { repos, names, prefix = '' }) {
+  if (!repos?.length || !names?.length) return String(text);
+  const alt = (list) => [...list].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  const re = new RegExp(`(?<=^|[^\\w.\\-])(?:${alt(repos)})/(\\.(?:claude|agents)/skills/)${prefix ? `(?:${escapeRe(prefix)})?` : ''}(?=(?:${alt(names)})(?![\\w-]|\\.\\w))`, 'g');
+  return String(text).replace(re, '$1');
+}
+
 /** Rewrite the text files of a deployed copy (rewrite(text, isTopSkillMd)); binary files (a NUL byte) stay as copied. */
 function rewriteSkillDir(dir, rewrite, top = dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -379,7 +391,11 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
   const unique = new Set();
   skills.push(...fromRepos.filter((s) => (unique.has(s.name) ? false : (unique.add(s.name), true))));
   // Another project on a persona brain: paths into the brain repo's skills point to its prefixed copies (report-117ef1b9).
-  const brainPrefix = prefix ? '' : brainRepoSkillPrefix(brainDir);
+  const rootBrain = domainRootBrainDir(projectDir);
+  const atRoot = Boolean(rootBrain && brainDir && path.resolve(rootBrain) === path.resolve(brainDir));
+  // The repos of the domain: folders of the root with git. A repo named like the root is left out (its paths are the root's).
+  const rootRepos = atRoot ? fs.readdirSync(projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== path.basename(projectDir) && fs.existsSync(path.join(projectDir, e.name, '.git'))).map((e) => e.name) : [];
+  const brainPrefix = prefix || atRoot ? '' : brainRepoSkillPrefix(brainDir);
   const ownFiles = prefix ? new Map(own.map((s) => [s.name, new Set(skillFiles(s.dir))])) : null;
   // A part is deployed as one only when its root is deployed too: else nobody would name its guide.
   const rootNames = new Set(skills.map((s) => s.name));
@@ -392,10 +408,14 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
       : brainPrefix && own.includes(s) ? (dest) => rewriteSkillDir(dest, (text) => brainSkillPathText(text, { brainDir, prefix: brainPrefix, names: ownNames }))
         : null,
   }));
+  if (atRoot) {
+    const names = items.map((it) => it.name);
+    for (const it of items) it.rewrite = (dest) => rewriteSkillDir(dest, (text) => rootSkillPathText(text, { repos: rootRepos, names, prefix: brainRepoSkillPrefix(brainDir) }));
+  }
   if (h.withWorkflowSkills) for (const name of workflowNames) items.push({ name, src: path.join(PLUGIN_ROOT, 'skills', name), rewrite: substitutePluginRoot });
   const generated = items.map((it) => it.name);
   // What the text of a copy depends on besides its source: a change of it deploys every skill again.
-  const context = JSON.stringify([readJson(path.join(PLUGIN_ROOT, 'package.json'), {}).version || '', PLUGIN_ROOT, prefix, brainPrefix, prefix || brainPrefix ? ownNames : [], ownFiles ? [...ownFiles].map(([n, f]) => [n, [...f]]) : []]);
+  const context = JSON.stringify([readJson(path.join(PLUGIN_ROOT, 'package.json'), {}).version || '', PLUGIN_ROOT, prefix, brainPrefix, prefix || brainPrefix ? ownNames : [], rootRepos, ownFiles ? [...ownFiles].map(([n, f]) => [n, [...f]]) : []]);
   fs.mkdirSync(target, { recursive: true });
   const lock = path.join(target, SYNC_LOCK);
   const { previous, inUse } = withLock(lock, { ...SYNC_WAIT, busy: (dir, age) => `skills: another process deploys them into ${target} for ${Math.round(age / 1000)} s; nothing deployed by this one, the next session start or save.mjs skill deploys them` }, () => {

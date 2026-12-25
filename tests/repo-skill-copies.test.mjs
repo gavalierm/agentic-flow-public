@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dropRepoCopies, crontabDropWarnings, GENERATED_MARKER, REPO_COPY_IDLE_MS } from '../scripts/skills-sync.mjs';
+import { dropRepoCopies, crontabDropWarnings, rootSkillPathText, syncBrainSkills, GENERATED_MARKER, REPO_COPY_IDLE_MS } from '../scripts/skills-sync.mjs';
 
 test('a domain-root start drops the old deployed skills of a repo root, keeps a fresh copy and a hand-written skill', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-copies-'));
@@ -46,4 +46,24 @@ test('a crontab line that ran a dropped repo copy gets the path of the domain ro
   const out = crontabDropWarnings(tab, { root, repoDirs: [repo], dropped: ['web/indexacia'] });
   assert.equal(out.length, 1);
   assert.match(out[0], /^crontab line 1: \.claude\/skills\/indexacia\/ of web is gone -> /);
+});
+
+// 2026-12-25: the domain-root copies of a persona brain named "<brain>/.claude/skills/<persona>-<name>", a copy frozen
+// since the domain mode, so sessions ran old scripts.
+test('a copy deployed at the domain root names the root copies, not the skills of a repo or of the persona brain', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'root-copies-'));
+  try {
+    const brain = path.join(root, 'agent-alice');
+    const skill = path.join(brain, 'skills', 'agentic', 'shell-paths');
+    fs.mkdirSync(path.join(brain, '.git'), { recursive: true });
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(root, '.agentic-domain'), JSON.stringify({ brain: 'agent-alice' }));
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), `---\nname: shell-paths\n---\nnode ${root}/agent-alice/.claude/skills/alice-shell-paths/x.mjs\n`);
+    syncBrainSkills({ projectDir: root, brainDir: brain });
+    assert.match(fs.readFileSync(path.join(root, '.claude', 'skills', 'shell-paths', 'SKILL.md'), 'utf8'), new RegExp(`node ${root}/\\.claude/skills/shell-paths/x\\.mjs`));
+    const text = 'web/.claude/skills/a/ /d/shop/web/.claude/skills/a/f.sh other/.claude/skills/a web/.claude/skills/own';
+    assert.equal(rootSkillPathText(text, { repos: ['web'], names: ['a'] }), '.claude/skills/a/ /d/shop/.claude/skills/a/f.sh other/.claude/skills/a web/.claude/skills/own');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
