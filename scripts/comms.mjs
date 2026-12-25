@@ -24,7 +24,7 @@ import { withLock } from './lock.mjs';
 import { machineName, servicesDir, threadStateFile } from './config.mjs';
 import { knownBrains } from './update.mjs';
 import { PERSONA_REPO_RE, PERSONA_PREFIX } from './persona-name.mjs';
-import { dataPath, layoutOf, DOMAIN_MARKER } from './layout.mjs';
+import { dataPath, layoutOf, DOMAIN_MARKER, domainRootBrainDir } from './layout.mjs';
 import { readTopicRecord, readHolderRecord, listTopicRecords } from './topic-files.mjs';
 import { brainId, brainName } from './brain-id.mjs';
 
@@ -47,8 +47,11 @@ export function servicesClient(env = process.env) {
  * `agent-<name>/`; mail addresses `@alice/main`, `alice/<topic>` stay when the repo is renamed or moved).
  */
 export function mailProjectName(ctx) {
-  const name = ctx.projectName;
-  return ctx.persona && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : name;
+  // A session at the domain root of a persona has the folder "Alice/" as its project, the mailbox is that of agent-alice:
+  // the mail refused "Alice" (403) and the main thread did not get its message (report-f90b195a, 2026-12-25).
+  const rootBrain = ctx.persona ? null : domainRootBrainDir(ctx.projectDir);
+  const name = rootBrain ? path.basename(rootBrain) : ctx.projectName;
+  return (ctx.persona || rootBrain) && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : ctx.projectName;
 }
 /**
  * Mail project of this project: `comms.project` of the workflow configuration, else the mail name (mailProjectName).

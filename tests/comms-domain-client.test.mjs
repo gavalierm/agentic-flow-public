@@ -13,7 +13,7 @@ for (const k of ['WORKFLOW_COMMS_CLIENT', 'WORKFLOW_COMMS_CONFIG']) delete proce
 process.env.WORKFLOW_SERVICES_DIR = path.join(tmp, 'no-services');
 process.env.WORKFLOW_MACHINE_COMMS = path.join(tmp, 'machine', 'comms.json');
 process.env.WORKFLOW_MAINTAINER_MAIL = path.join(tmp, 'machine', 'maintainer-mail.json');
-const { commsSettings, maintainerMailLine } = await import('../scripts/comms.mjs');
+const { commsSettings, commsProjectName, maintainerMailLine } = await import('../scripts/comms.mjs');
 
 const root = path.join(tmp, 'Moje projekty');
 const client = path.join(root, 'comms', 'bin', 'comms.mjs');
@@ -41,3 +41,11 @@ test('an old mark of a missing client ends once the client is found; another cau
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('from the domain root of a persona the mail name is the persona, not the folder (report-f90b195a)', () => {
+  const home = path.join(tmp, 'Alice');
+  fs.mkdirSync(path.join(home, 'agent-alice', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.agentic-domain'), '{"brain":"agent-alice"}');
+  assert.equal(commsProjectName({ projectDir: home, projectName: 'Alice', config: {} }), 'alice');
+  assert.equal(commsProjectName({ projectDir: domain, projectName: 'Obchod', config: {} }), 'Obchod');
+});
