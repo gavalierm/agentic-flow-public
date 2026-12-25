@@ -46,7 +46,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { replyEndLine } from '../scripts/topic-turn.mjs';
-import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf } from '../scripts/config.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf, sameName } from '../scripts/config.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText, conflictText } from '../scripts/brain.mjs';
@@ -248,7 +248,7 @@ function projectRepo(ctx) {
   const named = own?.from === 'topic' || own?.from === 'project';
   if (named && own.list.length > 1) return null;
   const name = named ? own.list[0] : sessionRepo(ctx);
-  const repo = name && domainRepos(ctx.domain, ctx.brainDir).find((r) => r.name === name);
+  const repo = name && domainRepos(ctx.domain, ctx.brainDir).find((r) => sameName(r.name, name));
   if (!repo || repoPublic(repo.dir) || targetProtected(repo.dir) || !originUrl(repo.dir)) return null;
   return name;
 }
@@ -1690,7 +1690,7 @@ const HANDOVER_OPTIONS = [...HANDOVER_FIELDS, 'done-replace', 'file', 'project',
 function saveHandover(ctx) {
   const repo = repoTarget(ctx);
   if (repo) return saveRepoHandover(ctx, repo);
-  const [topic] = rest;
+  const topic = rest[0]?.toLowerCase();
   // An unknown option or no content overwrote the topic's handover with an empty one (pilot of v0.9.73, 2026-11-12:
   // `save.mjs handover <topic> --help`): refuse before anything is written, the current handover stays.
   // `--topic <id>` from memory got only the usage line: name the replacement, as comms send does (report-d718bc1f).
@@ -1784,7 +1784,7 @@ function sourceRepo(ctx, id) {
   if (typeof args.repo === 'string') {
     const dir = targetRepoDir(ctx, args.repo);
     if (!dir) fail(`--repo ${args.repo}: no such repo of ${ctx.domain ? 'the domain' : 'this session'}`);
-    return { name: args.repo, dir, clone: hasData(dir, 'outputs') };
+    return { name: path.basename(dir), dir, clone: hasData(dir, 'outputs') };
   }
   if (hasTypeTriage(ctx.brainDir)) {
     const topic = readTopic(ctx.brainDir, id);

@@ -522,6 +522,8 @@ export function parseArgs(argv, { help = true, repeat = {} } = {}) {
       args._.push(a);
     }
   }
+  // Topic ids are lower case by rule; an id typed with capitals names the same topic.
+  for (const key of ['topic', 'topic-id']) if (typeof args[key] === 'string') args[key] = args[key].toLowerCase();
   if (help && (args.help !== undefined || args._.includes('-h'))) helpOnly(args);
   for (const [key, all] of Object.entries(values)) {
     if (new Set(all).size < 2 || repeat[key] === true) continue;

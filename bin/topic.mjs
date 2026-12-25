@@ -29,7 +29,7 @@
 //           copy <id> [--operator-approved]   code copy (branch topic/<id>); a discussion topic gets one only after the
 //                        operator approved its implementation (D-0020), recorded in topics/<id>/topic.json; done merges it
 import { parseArgs, fail, localTime, gitToplevel, threadLink, passedLine } from '../scripts/util.mjs';
-import { loadContext, foreignProjectCwd, resolveDomain } from '../scripts/config.mjs';
+import { loadContext, foreignProjectCwd, resolveDomain, sameName } from '../scripts/config.mjs';
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +41,8 @@ import { topicLine } from '../scripts/index.mjs';
 import { snapshotTopic } from '../scripts/snapshot.mjs';
 
 const args = parseArgs(process.argv.slice(2));
-const [cmd, id] = args._;
+const [cmd, typed] = args._;
+const id = typed?.toLowerCase();
 const out = (s) => process.stdout.write(s + '\n');
 const str = (v) => (typeof v === 'string' && v.trim() ? v : null);
 const originContext = (ctx) => { try { const o = loadContext({ requireBrain: false }); return o.brainDir ? o : ctx; } catch { return ctx; } };
@@ -61,7 +62,7 @@ function projectArg(value) {
   const cwd = gitToplevel(process.cwd()) || process.cwd();
   const domain = resolveDomain(cwd, os.homedir(), { field: false });
   const repos = domainRepos(domain);
-  const hit = repos.find((r) => r.name === value);
+  const hit = repos.find((r) => sameName(r.name, value));
   if (hit) return hit.dir;
   const where = domain ? `domain ${domain.root}` : `no domain above ${cwd}`;
   fail(`--project ${value}: expected the name of a repo in the domain or a path to it; ${value} is neither a folder under ${process.cwd()} nor a repo of the ${where}${repos.length ? ` (repos: ${repos.map((r) => r.name).join(', ')})` : ''}`);

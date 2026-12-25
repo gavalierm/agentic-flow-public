@@ -5,7 +5,7 @@ import path from 'node:path';
 import { git, gitRemote, readText, readJson, nowIso, relPosix, toPosix, realPathLoose, cutShort } from './util.mjs';
 import { stamp, live } from './lock.mjs';
 import { installPushHook, pushBranch } from './push-hook.mjs';
-import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, loadPolicy, threadStateFile, readWorkflowConfig, PERSONA_BRAIN, t3ProjectDir } from './config.mjs';
+import { isWakeTurn, machineName, sameMachine, inSubagent, inHarness, readThreadState, updateThreadState, mainCheckout, WORKTREES_DIR, loadContext, loadPolicy, threadStateFile, readWorkflowConfig, PERSONA_BRAIN, t3ProjectDir, sameName } from './config.mjs';
 import { targetRepos } from './target.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
 import { bellContinuation, activeTimer, turnRunning } from './waker.mjs';
@@ -602,7 +602,7 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, pla
 export function topicRepoContext(ctx, topic) {
   const name = topic?.kind === 'code' ? topic.repo || topic.project : null;
   if (!name || !ctx.domain || path.basename(mainCheckout(ctx.projectDir)) === name) return ctx;
-  const hit = domainRepos(ctx.domain).find((r) => r.name === name);
+  const hit = domainRepos(ctx.domain).find((r) => sameName(r.name, name));
   if (!hit) return ctx;
   let repoCtx;
   try { repoCtx = loadContext({ project: hit.dir }); } catch { return ctx; }

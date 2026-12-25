@@ -108,6 +108,9 @@ function subdirs(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { return []; }
 }
 
+/** Two names are one name: the workflow does not depend on the case of a name (operator 2026-12-25). */
+export const sameName = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+
 /** Name for matching: case, spaces, dashes and underscores ignored ("Home assistant" = "home-assistant"). */
 export const matchKey = (s) => String(s || '').toLowerCase().replace(/[\s_-]+/g, '');
 

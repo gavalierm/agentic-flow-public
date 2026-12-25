@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, gitRemote, gitRemoteStart, readJson } from './util.mjs';
-import { BRAIN_COMMIT_TAG, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, readWorkflowConfig } from './config.mjs';
+import { BRAIN_COMMIT_TAG, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, readWorkflowConfig, sameName } from './config.mjs';
 import { dataPath, dataRel, hasData, hasScratch } from './layout.mjs';
 import { cloneWrite, fastForwardCheckout } from './own-clone.mjs';
 import { readTopicRecord } from './topic-files.mjs';
@@ -105,11 +105,13 @@ function projectRepoName(ctx, topic) {
 export function targetRepoDir(ctx, name) {
   if (!name) return null;
   if (ctx?.domain?.root) {
-    const dir = path.join(ctx.domain.root, name);
+    let entries = [];
+    try { entries = fs.readdirSync(ctx.domain.root); } catch { /* no domain folder */ }
+    const dir = path.join(ctx.domain.root, entries.includes(name) ? name : entries.find((e) => sameName(e, name)) || name);
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
   }
   const main = ctx?.projectDir ? mainCheckout(ctx.projectDir) : null;
-  return main && path.basename(main) === name && fs.existsSync(path.join(main, '.git')) ? main : null;
+  return main && sameName(path.basename(main), name) && fs.existsSync(path.join(main, '.git')) ? main : null;
 }
 
 /** The main target repo of a topic as { name, dir }, or an error text (no target repo, or not on this machine). */

@@ -4,7 +4,7 @@
 //   skill-check.mjs diff <name> --file <new>   what an edit of the skill would change in its text (cosmetic = none)
 import fs from 'node:fs';
 import { parseArgs, fail } from '../scripts/util.mjs';
-import { loadContext } from '../scripts/config.mjs';
+import { loadContext, sameName } from '../scripts/config.mjs';
 import { checkProject, formatFindings, projectSkills, meaningDiff } from '../scripts/skill-check.mjs';
 
 const args = parseArgs(process.argv.slice(2));
@@ -14,7 +14,7 @@ try {
   const ctx = loadContext({ project: args.project });
   if (args._[0] === 'diff') {
     const name = args._[1];
-    const skill = projectSkills(ctx).find((s) => s.name === name);
+    const skill = projectSkills(ctx).find((s) => sameName(s.name, name));
     if (!skill || !args.file) fail('usage: skill-check.mjs diff <name> --file <new SKILL.md>');
     const diff = meaningDiff(fs.readFileSync(skill.file, 'utf8'), fs.readFileSync(args.file, 'utf8'));
     out(diff.length ? `text changes (${diff.length}):\n${diff.map((d) => `  ${d}`).join('\n')}` : 'text kept (cosmetic)');

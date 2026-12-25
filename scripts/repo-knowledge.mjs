@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git, readJson, toPosix, isInside, listFiles, escapeRe } from './util.mjs';
-import { BRAIN_COMMIT_TAG, DOMAIN_MARKER, WORKTREES_DIR, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, resolveDomain, threadId } from './config.mjs';
+import { BRAIN_COMMIT_TAG, DOMAIN_MARKER, WORKTREES_DIR, WORKFLOW_CONFIG, brainScriptEnv, mainCheckout, resolveDomain, threadId, sameName } from './config.mjs';
 import { readHolder } from './brain.mjs';
 import { cloneWrite, ownCloneDir } from './own-clone.mjs';
 import { checkBrainFile } from './brain-checks.mjs';
@@ -199,7 +199,7 @@ export function adapterSkillSources(projectDir, brainDir) {
 export function repoByName(domain, name, brainDir = null) {
   if (!domain) throw new Error('--repo needs a domain (.agentic-domain); this project is not in one (D-0002)');
   const repos = domainRepos(domain, brainDir);
-  const hit = repos.find((r) => r.name === name);
+  const hit = repos.find((r) => sameName(r.name, name));
   if (!hit) throw new Error(`--repo ${name}: no such repo in domain ${path.basename(domain.root)} (repos: ${repos.map((r) => r.name).join(', ') || 'none'})`);
   if (!fs.existsSync(path.join(hit.dir, '.git'))) throw new Error(`--repo ${name}: ${hit.dir} is not a git repo; knowledge is committed into the repo`);
   return hit;

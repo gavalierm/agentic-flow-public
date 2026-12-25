@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine } from '../scripts/util.mjs';
 import { knownBrains } from '../scripts/update.mjs';
-import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName } from '../scripts/config.mjs';
+import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, withLift } from '../scripts/bypass.mjs';
 import { keepStamped } from '../scripts/skill-approval.mjs';
 import { STANDING_WORDS, standingStamps, findStanding, addStanding, revokeStanding } from '../scripts/standing-stamp.mjs';
@@ -479,8 +479,8 @@ function cmdSend(ctx) {
     } else {
       // A message to a topic this thread holds lands back in this thread: the work belongs here, not in the mail
       // (alice 2026-11-02: an error report to maintainer/workflow-dev woke its own sender).
-      const own = !addr.brain || (ctx.brainDir && [ownBrainId(ctx), brainName(ctx.brainDir)].includes(addr.brain));
-      if (own && ctx.brainDir && ctx.thread && heldTopics(ctx.brainDir, ctx.thread).some((t) => t.id === addr.topic && topicProject(s, t) === addr.project)) {
+      const own = !addr.brain || (ctx.brainDir && [ownBrainId(ctx), brainName(ctx.brainDir)].some((b) => sameName(b, addr.brain)));
+      if (own && ctx.brainDir && ctx.thread && heldTopics(ctx.brainDir, ctx.thread).some((t) => t.id === addr.topic && sameName(topicProject(s, t), addr.project))) {
         fail(`this thread holds ${addr.project}/${addr.topic}: the message would come back to you; handle it here instead of sending it (P-041)`);
       }
       destination = formatAddress(addr);

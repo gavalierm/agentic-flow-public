@@ -13,7 +13,7 @@ for (const k of ['WORKFLOW_COMMS_CLIENT', 'WORKFLOW_COMMS_CONFIG']) delete proce
 process.env.WORKFLOW_SERVICES_DIR = path.join(tmp, 'no-services');
 process.env.WORKFLOW_MACHINE_COMMS = path.join(tmp, 'machine', 'comms.json');
 process.env.WORKFLOW_MAINTAINER_MAIL = path.join(tmp, 'machine', 'maintainer-mail.json');
-const { commsSettings, commsProjectName, maintainerMailLine } = await import('../scripts/comms.mjs');
+const { commsSettings, commsProjectName, maintainerMailLine, parseAddress } = await import('../scripts/comms.mjs');
 
 const root = path.join(tmp, 'Moje projekty');
 const client = path.join(root, 'comms', 'bin', 'comms.mjs');
@@ -47,5 +47,10 @@ test('from the domain root of a persona the mail name is the persona, not the fo
   fs.mkdirSync(path.join(home, 'agent-alice', '.git'), { recursive: true });
   fs.writeFileSync(path.join(home, '.agentic-domain'), '{"brain":"agent-alice"}');
   assert.equal(commsProjectName({ projectDir: home, projectName: 'Alice', config: {} }), 'alice');
-  assert.equal(commsProjectName({ projectDir: domain, projectName: 'Obchod', config: {} }), 'Obchod');
+  assert.equal(commsProjectName({ projectDir: domain, projectName: 'Obchod', config: {} }), 'obchod');
+});
+
+test('mail names and addresses do not depend on case', () => {
+  assert.equal(commsProjectName({ config: { comms: { project: 'ShopSK' } } }), 'shopsk');
+  assert.deepEqual(parseAddress('Zeta/Dashboard', 'x'), { brain: null, machine: null, project: 'zeta', topic: 'dashboard' });
 });

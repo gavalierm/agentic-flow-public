@@ -51,7 +51,7 @@ export function mailProjectName(ctx) {
   // the mail refused "Alice" (403) and the main thread did not get its message (report-f90b195a, 2026-12-25).
   const rootBrain = ctx.persona ? null : domainRootBrainDir(ctx.projectDir);
   const name = rootBrain ? path.basename(rootBrain) : ctx.projectName;
-  return (ctx.persona || rootBrain) && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : ctx.projectName;
+  return ((ctx.persona || rootBrain) && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : ctx.projectName || '').toLowerCase();
 }
 /**
  * Mail project of this project: `comms.project` of the workflow configuration, else the mail name (mailProjectName).
@@ -60,7 +60,7 @@ export function mailProjectName(ctx) {
  */
 export function commsProjectName(ctx) {
   const raw = ctx.config?.comms;
-  return (raw && typeof raw === 'object' && raw.project) || mailProjectName(ctx);
+  return (raw && typeof raw === 'object' && raw.project?.toLowerCase()) || mailProjectName(ctx);
 }
 export const LEVELS = ['blocker', 'steer', 'assist'];
 /**
@@ -1034,7 +1034,7 @@ export function isMainTopic(t) {
 
 /** Mail project of a topic: the project its record names (D-0035), else the session's mail project. */
 export function topicProject(s, t) {
-  return (t && typeof t.project === 'string' && t.project) || s.project;
+  return ((t && typeof t.project === 'string' && t.project) || s.project)?.toLowerCase();
 }
 
 /**
@@ -1043,7 +1043,8 @@ export function topicProject(s, t) {
  * this project and brain). Returns { persona } | { brain, machine, project, topic }, or null.
  */
 export function parseAddress(to, defaultProject) {
-  const raw = String(to || '').trim();
+  // Mail names are lower case (operator 2026-12-25), the server folds them the same way.
+  const raw = String(to || '').trim().toLowerCase();
   // Persona main thread (P-045): `@<persona>/main` or `@<persona>`.
   const p = /^@([a-z0-9][a-z0-9._-]*)(?:\/main)?$/i.exec(raw);
   if (p) return { persona: p[1] };
@@ -1051,7 +1052,7 @@ export function parseAddress(to, defaultProject) {
   if (q) return { brain: q[1], machine: q[2] || null, project: q[3], topic: q[4] };
   const m = /^(?:([a-z0-9][a-z0-9._-]*)\/)?([a-z0-9][a-z0-9-]*)$/i.exec(raw);
   if (!m) return null;
-  return { brain: null, machine: null, project: m[1] || defaultProject, topic: m[2] };
+  return { brain: null, machine: null, project: m[1] || defaultProject?.toLowerCase(), topic: m[2] };
 }
 
 /** The address as text: `@<persona>/main`, `[<brain>[@<machine>]:]<project>/<topic>`. */

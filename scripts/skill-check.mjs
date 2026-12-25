@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { sameName } from './config.mjs';
 import { PLUGIN_ROOT, readJson, escapeRe } from './util.mjs';
 import { parseFrontmatter, asList } from './frontmatter.mjs';
 import { readSkills } from './records.mjs';
@@ -437,7 +438,7 @@ export function checkProject(ctx, only = null) {
   const limit = ctx.policy?.limits?.skill_description_chars ?? 300;
   const skills = projectSkills(ctx);
   const known = knownSkillNames(ctx, skills);
-  return skills.filter((s) => !only || s.name === only).map((s) => ({
+  return skills.filter((s) => !only || sameName(s.name, only)).map((s) => ({
     ...s,
     findings: [...checkSkill({ name: s.name, dir: s.dir, text: fs.readFileSync(s.file, 'utf8'), owner: s.owner, projectDir: ctx.projectDir, limit, known, layout: workLayout(ctx) }), ...testRotation(s.dir, withDocs(fs.readFileSync(s.file, 'utf8'), skillDocs(s.dir)))],
   }));
