@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
@@ -79,4 +80,22 @@ test('done --topic --cancel in data 1: nothing merged, the copy ends, the branch
     assert.match(g(remote, 'ls-tree', '-r', '--name-only', 'topic/pushed'), /pushed\.txt/);
     assert.ok(!g(remote, 'ls-tree', '-r', '--name-only', 'main').includes('pushed.txt'));
   } finally { fx.cleanup(); }
+});
+
+// report-24a91a8d, report-173317ad (2026-12-25): in domain mode the project of a session is the domain root, which has no
+// topics; done removed the topic in git, then stopped here: tmp/ stayed and the mail topic was not closed.
+test('the work files of a closed topic are removed also when the session runs at the domain root', async () => {
+  const { removeTopicTmp } = await import('../scripts/triage.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'done-domain-'));
+  try {
+    const brain = path.join(root, 'shop-brain');
+    fs.mkdirSync(path.join(brain, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(brain, 'policy.json'), JSON.stringify({ data_layout: '2.1' }));
+    fs.writeFileSync(path.join(root, '.agentic-domain'), JSON.stringify({ brain: 'shop-brain' }));
+    const tmp = path.join(brain, 'topics', 't1', 'tmp');
+    fs.mkdirSync(tmp, { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'export.csv'), 'x');
+    assert.equal(removeTopicTmp(brain, root, 't1').length, 1);
+    assert.ok(!fs.existsSync(tmp));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -11,7 +11,7 @@ import { shownImages, shownTargets, sweepShown, SHOWN_KEEP_DAYS } from './shown-
 import { isWakeTurn, supervisorTurn, dialogAnsweredInTurn } from './config.mjs';
 import { bellContinuation } from './waker.mjs';
 import { brainWrite, readHolder, isHolderOf } from './brain.mjs';
-import { dataPath, layoutOf, relPath, workDirFor, hasData, hasScratch } from './layout.mjs';
+import { dataPath, layoutOf, relPath, workDirFor, hasData, hasScratch, domainRootBrainDir } from './layout.mjs';
 import { readTopicRecord } from './topic-files.mjs';
 
 /** Who gave the topic (`assigned_by` of .tema.json): the operator (topic create from a thread) or code. */
@@ -137,7 +137,8 @@ export function handoverTask(text) {
 export function removeTopicTmp(brainDir, projectDir, id, extra = []) {
   const dirs = new Set(extra.map((d) => path.resolve(d)));
   for (const root of [brainDir, projectDir]) {
-    if (!root || hasScratch(root)) continue;
+    // A domain root keeps no topics: asked for its work folder the close stopped before the mail close (2026-12-25).
+    if (!root || domainRootBrainDir(root) || hasScratch(root)) continue;
     dirs.add(path.resolve(workDirFor(root, id)));
   }
   const shown = shownImages(brainDir);

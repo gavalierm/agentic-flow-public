@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { updateThreadState, readThreadState } from './config.mjs';
-import { MAIN, dataPath, workDirFor, hasScratch } from './layout.mjs';
+import { MAIN, dataPath, workDirFor, hasScratch, domainRootBrainDir } from './layout.mjs';
 import { readTopicRecord } from './topic-files.mjs';
 import { pruneEmptyTree } from './leftovers.mjs';
 import { readJson, lexicallyInside } from './util.mjs';
@@ -66,7 +66,7 @@ export function sweepShown(brainDir, projectDir, now = Date.now()) {
   const limit = now - SHOWN_KEEP_DAYS * 86400000;
   const removed = [];
   for (const root of new Set([brainDir, projectDir].filter(Boolean))) {
-    if (hasScratch(root)) continue;
+    if (domainRootBrainDir(root) || hasScratch(root)) continue;
     const topics = dataPath(root, 'topics');
     let ids = [];
     try { ids = fs.readdirSync(topics, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { continue; }
