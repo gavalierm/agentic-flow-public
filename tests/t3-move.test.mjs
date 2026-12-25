@@ -3,7 +3,7 @@
 // not know, `t3 thread list` lists the project of the current folder, and a move would take the threads of that project.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveDomainThreads } from '../scripts/t3-move.mjs';
+import { moveDomainThreads, inheritedSettings } from '../scripts/t3-move.mjs';
 
 test('only threads of the old projects inside the domain root move, to the project at the root', async () => {
   const projects = [
@@ -29,4 +29,16 @@ test('only threads of the old projects inside the domain root move, to the proje
   assert.equal(res.moved, 1);
   const dry = await moveDomainThreads('/x/Dom', { projects, run, call: () => assert.fail('dry run moved'), dry: true, home: '/none' });
   assert.deepEqual(dry.sources.map((s) => s.threads.map((t) => t.id)), [['t1']]);
+});
+
+// The operator reported the loss of the icon and the colour after a move (2026-12-25).
+test('the domain project takes over the model and the icon of its old projects, and keeps its own', () => {
+  const icon = (text, color) => JSON.stringify({ kind: 'monogram', text, color });
+  const model = JSON.stringify({ instanceId: 'acc', model: 'm' });
+  const dom = { id: 'dom', title: 'Dom' };
+  assert.deepEqual(inheritedSettings(dom, [{ title: 'a', icon: icon('A', 'red'), model }, { title: 'b', model }]).set,
+    { defaultModelSelection: { instanceId: 'acc', model: 'm' }, projectIcon: { kind: 'monogram', text: 'A', color: 'red' } });
+  assert.deepEqual(inheritedSettings(dom, [{ icon: icon('A', 'red') }, { icon: icon('B', 'red') }]).set, { projectIcon: { kind: 'monogram', text: 'DM', color: 'red' } });
+  assert.deepEqual(inheritedSettings({ ...dom, icon: icon('X', 'blue'), model }, [{ icon: icon('A', 'red'), model: '{}' }]).set, {});
+  assert.deepEqual(inheritedSettings(dom, [{ title: 'a' }]), { set: {}, notes: [] });
 });

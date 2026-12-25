@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { loadPolicy } from '../config.mjs';
 import { t3ShowCommand } from '../thread-title.mjs';
 import { t3Home } from '../t3-clear.mjs';
-import { t3Projects } from '../t3-projects.mjs';
+import { t3Projects, T3_COLORS, t3DefaultColor } from '../t3-projects.mjs';
 
 export const THREADS_TIMEOUT_MS = 8000;
 /** Calls of the CLI at a time: each one starts a runtime, more of them would load the machine the threads work on. */
@@ -53,19 +53,6 @@ const info = (t) => ({
   status: t.status || null, settled: t.settled === true, settledAt: t.settledAt || null, snoozed: t.snoozed === true, snoozedUntil: t.snoozedUntil || null,
   archived: t.archived === true, model: t.model || null, updated: t.updatedAt || null, created: t.createdAt || null, parent: t.parentThreadId || null,
 });
-
-/** The colour names of a project icon in T3, in the order of T3: the default colour of a project is an index into it. */
-const T3_COLORS = ['gray', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
-/**
- * The colour T3 shows for a project without a chosen icon: the monogram takes it from the title (the client of T3
- * 0.1.14, read 2026-12-07). The store holds no colour then, so the board counts it the same way.
- */
-export function t3DefaultColor(title) {
-  const text = String(title || '').normalize('NFKC').trim().toLocaleLowerCase('en-US') || 'project';
-  let n = 0;
-  for (const ch of text) n = (n * 31 + ch.codePointAt(0)) % T3_COLORS.length;
-  return T3_COLORS[n];
-}
 
 /**
  * The colour a project has in T3 (operator 2026-12-07: the board takes it as the tint of a project and of its brain):

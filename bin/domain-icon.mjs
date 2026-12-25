@@ -3,7 +3,7 @@
 // favicon.svg. The session start takes the icon of a repo by itself; this sets one by hand.
 //   domain-icon.mjs status [--project <domain root>]
 //   domain-icon.mjs set <file .svg|.png|.ico|.jpg|.webp> [--project <domain root>]
-//   domain-icon.mjs monogram [--text <letters>] [--color <#hex>] [--project <domain root>]
+//   domain-icon.mjs monogram [--text <1-2 letters>] [--color <T3 colour name|#hex>] [--project <domain root>]   (default: as T3 shows the name)
 //   domain-icon.mjs t3 [--project <domain root>]      the T3 project shows the root icon (when it has no icon of its own)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import { DOMAIN_ICON, ROOT_ICON, iconSvg, monogramSvg, findRepoIcon, hasDomainIc
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
-if (!['status', 'set', 'monogram', 't3'].includes(cmd)) fail('usage: domain-icon.mjs status | set <file> | monogram [--text XY] [--color #hex] | t3   [--project <domain root>]');
+if (!['status', 'set', 'monogram', 't3'].includes(cmd)) fail('usage: domain-icon.mjs status | set <file> | monogram [--text XY] [--color name|#hex] | t3   [--project <domain root>]');
 
 // A repo of a domain names the root above it: the icon belongs to the domain project.
 let root = path.resolve(typeof args.project === 'string' ? args.project : process.cwd());

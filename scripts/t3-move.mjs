@@ -4,7 +4,8 @@
 // keeps its conversation and then works in the domain root (tried on a scratch thread 2026-12-21).
 import { isInside } from './util.mjs';
 import { t3Home, t3Runtime } from './t3-clear.mjs';
-import { t3Projects } from './t3-projects.mjs';
+import { t3Projects, t3Monogram } from './t3-projects.mjs';
+import crypto from 'node:crypto';
 import { runCli } from './t3-setup.mjs';
 
 /** One call of the T3 WebSocket RPC (orchestration protocol 2): resolves with the value of its Exit, rejects with its cause. */
@@ -66,13 +67,42 @@ export function domainProjects(root, projects) {
 }
 
 /**
+ * What the domain project takes over from its old projects when it has none of its own: the default model (with its account)
+ * and the icon the operator chose (operator 2026-12-25: a move without them lost the icon and the colour). One value of all
+ * old projects is taken; for several icons of one colour, the letters of the domain in that colour. Scripts are only named:
+ * they run in the folder of the old repo. Returns { set: fields of project.update, notes }.
+ */
+export function inheritedSettings(target, sources) {
+  const set = {}, notes = [];
+  const values = (key) => [...new Set(sources.map((s) => s[key]).filter(Boolean))].map((v) => JSON.parse(v));
+  const models = target.model ? [] : values('model');
+  if (models.length === 1) set.defaultModelSelection = models[0];
+  else if (models.length) notes.push(`the old projects have ${models.length} default models: choose one for ${target.title}`);
+  const icons = target.icon || target.favicon ? [] : values('icon');
+  const colors = [...new Set(icons.map((i) => i.color))];
+  if (icons.length === 1) set.projectIcon = icons[0];
+  else if (icons.length && colors.length === 1 && colors[0]) set.projectIcon = { ...t3Monogram(target.title), color: colors[0] };
+  else if (icons.length) notes.push(`the old projects have ${icons.length} icons: choose one for ${target.title}`);
+  const scripts = sources.filter((s) => s.scripts);
+  if (scripts.length) notes.push(`scripts of ${scripts.map((s) => s.title).join(', ')} are not moved: they run in the folder of the repo`);
+  return { set, notes };
+}
+
+/**
  * Moves every thread of the old projects of the domain at `root` to the domain project. Serial on purpose: each move
  * takes the thread's lock and detaches its provider session; T3 refuses a running thread, so a second run after its
  * turn moves what is left (moved threads are no longer listed).
  */
 export async function moveDomainThreads(root, { dry = false, run, platform, home = t3Home(), projects = t3Projects(home), call = rpcCall, token } = {}) {
   const { target, sources } = domainProjects(root, projects);
-  const res = { target, sources: [], moved: 0, failed: [] };
+  const { set, notes } = inheritedSettings(target, sources);
+  const res = { target, sources: [], moved: 0, failed: [], settings: Object.keys(set), notes };
+  if (!dry && res.settings.length) {
+    try {
+      token ??= issueToken({ run, platform });
+      await call('projects.mutate', { type: 'project.update', commandId: crypto.randomUUID(), projectId: target.id, ...set }, { token, home });
+    } catch (err) { res.settings = []; notes.push(`settings of the old projects not set (${err.message}): set them by t3_project_update`); }
+  }
   for (const src of sources) {
     const threads = projectThreads(src.id, { run, platform });
     res.sources.push({ ...src, threads });
@@ -90,6 +120,8 @@ export async function moveDomainThreads(root, { dry = false, run, platform, home
 
 export function moveLines(res, { dry = false } = {}) {
   const lines = [`domain project: ${res.target.title} ${res.target.id} (${res.target.root})`];
+  if (res.settings.length) lines.push(`${dry ? 'would take' : 'took'} over from the old projects: ${res.settings.join(', ')}`);
+  lines.push(...res.notes);
   if (!res.sources.length) return [...lines, 'no old T3 project inside the domain root: nothing to move'];
   for (const s of res.sources) {
     lines.push(`${s.title} ${s.id} (${s.root}): ${s.threads.length} thread(s)`);

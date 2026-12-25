@@ -9,7 +9,7 @@ import { domainRootBrainDir } from './layout.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
 import { spawn } from 'node:child_process';
 import { toPosix, PLUGIN_ROOT } from './util.mjs';
-import { t3Projects } from './t3-projects.mjs';
+import { t3Projects, t3Monogram } from './t3-projects.mjs';
 import { rpcCall, issueToken } from './t3-move.mjs';
 import { brainWrite } from './brain.mjs';
 
@@ -43,14 +43,30 @@ export function iconSvg(file, label = '') {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="${escapeXml(label)}">\n  <image width="64" height="64" href="data:${mime};base64,${data.toString('base64')}"/>\n</svg>\n`;
 }
 
-/** A monogram icon: initials of the domain name on a color picked from the name (the icon of a domain with no logo). */
+// The tone of each T3 colour name in an SVG file (T3 draws the 600 tone in its light look and the 400 one in the dark: 500 fits both).
+const TONES = {
+  gray: '#6b7280', red: '#ef4444', orange: '#f97316', amber: '#f59e0b', yellow: '#eab308', lime: '#84cc16', green: '#22c55e', emerald: '#10b981', teal: '#14b8a6',
+  cyan: '#06b6d4', sky: '#0ea5e9', blue: '#3b82f6', indigo: '#6366f1', violet: '#8b5cf6', purple: '#a855f7', fuchsia: '#d946ef', pink: '#ec4899', rose: '#f43f5e',
+};
+
+/**
+ * The icon of a domain with no logo: the monogram T3 itself shows for the name (t3Monogram). A look of its own replaced the
+ * known icon and colour of the project (Alice 2026-12-25: a fuchsia HO became a green H). `color`: a T3 colour name or a #hex.
+ * data-t3 keeps the T3 icon in the file, so every machine sets it as the icon of the project (t3ProjectIcon).
+ */
 export function monogramSvg(name, { text = null, color = null } = {}) {
-  const words = String(name).split(/[\s_.-]+/).filter(Boolean);
-  const initials = (text || (words.length > 1 ? words.slice(0, 2).map((w) => w[0]) .join('') : (words[0] || '?')[0])).toUpperCase().slice(0, 3);
-  const palette = ['#047857', '#1d4ed8', '#ea580c', '#6d28d9', '#475569', '#b45309', '#be123c', '#0e7490'];
-  const fill = color || palette[crypto.createHash('sha1').update(String(name)).digest()[0] % palette.length];
-  const size = initials.length > 1 ? 28 : 36;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="${escapeXml(name)}">\n  <rect width="64" height="64" rx="14" fill="${escapeXml(fill)}"/>\n  <text x="32" y="${initials.length > 1 ? 42 : 45}" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="${size}" font-weight="700" fill="#ffffff">${escapeXml(initials)}</text>\n</svg>\n`;
+  const auto = t3Monogram(name);
+  const letters = (text ? [...text].slice(0, 2).join('') : auto.text).toUpperCase();
+  const tone = color || auto.color;
+  const fill = escapeXml(TONES[tone] || tone);
+  const mark = TONES[tone] ? ` data-t3="${escapeXml(`${letters}:${tone}`)}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="64" height="64" role="img" aria-label="${escapeXml(name)}"${mark}>\n  <rect width="16" height="16" rx="4" fill="${fill}" fill-opacity="0.14"/>\n  <text x="8" y="10.8" text-anchor="middle" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="8.25" font-weight="700" textLength="${[...letters].length > 1 ? 12 : 6}" lengthAdjust="spacingAndGlyphs" fill="${fill}">${escapeXml(letters)}</text>\n</svg>\n`;
+}
+
+/** The T3 icon a monogram file of this module stands for, else null (a logo). */
+function markedIcon(file) {
+  const m = /^<svg [^>]*data-t3="([\p{L}\p{N}]{1,2}):([a-z]+)"/u.exec(fs.readFileSync(file, 'utf8'));
+  return m && TONES[m[2]] ? { kind: 'monogram', text: m[1], color: m[2] } : null;
 }
 
 /** The first icon a repo of the domain has: { repo, rel, file } or null. */
@@ -114,15 +130,16 @@ export function missingIconLine(root) {
 /**
  * The T3 project at the root shows the copied icon: T3 finds a root favicon only when the project is added, so a project
  * added before its icon existed gets the path set (RPC projects.mutate, as the icon menu of T3). A project with an icon or a
- * path of its own (the operator's choice) is left alone. Returns a line, or null when nothing was to do.
+ * path of its own (the operator's choice) is left alone. A monogram is set as the icon of T3 itself: it has the look of T3. Returns a line, or null when nothing was to do.
  */
 export async function t3ProjectIcon(root, { projects = t3Projects(), call = rpcCall, token } = {}) {
   const dst = path.join(root, ROOT_ICON);
   if (!fs.existsSync(dst) || !projects) return null;
   const at = projects.filter((p) => p.root && path.resolve(p.root) === path.resolve(root));
   if (at.length !== 1 || at[0].icon || at[0].favicon) return null;
+  const icon = markedIcon(dst);
   token ??= issueToken();
-  await call('projects.mutate', { type: 'project.update', commandId: crypto.randomUUID(), projectId: at[0].id, faviconPath: dst }, { token });
+  await call('projects.mutate', { type: 'project.update', commandId: crypto.randomUUID(), projectId: at[0].id, ...(icon ? { projectIcon: icon } : { faviconPath: dst }) }, { token });
   return `T3: projekt ${at[0].title} ukazuje ikonu ${toPosix(dst)}`;
 }
 

@@ -7,7 +7,9 @@ import { createRequire } from 'node:module';
 import { isInside, readJson } from './util.mjs';
 import { t3Home } from './t3-clear.mjs';
 
-/** Rows of the projects T3 knows: [{ id, title, root, icon, favicon }] (icon: its JSON text or null; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
+const readJsonText = (text) => { try { return JSON.parse(text); } catch { return null; } };
+
+/** Rows of the projects T3 knows: [{ id, title, root, icon, favicon, model, scripts }] (icon and model, the default one of new threads: JSON text or null; scripts: their count; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
 export function t3Projects(home = t3Home()) {
   const warn = process.emitWarning;
   try {
@@ -19,9 +21,33 @@ export function t3Projects(home = t3Home()) {
     try {
       // select *: a store of an older T3 has no favicon_path, and a named column would make the whole read null.
       return db.prepare('select * from projection_projects where deleted_at is null').all()
-        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null, archived: !!r.archived_at }));
+        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null, model: r.default_model_selection_json || null, scripts: (readJsonText(r.scripts_json) || []).length, archived: !!r.archived_at }));
     } finally { db.close(); }
   } catch { return null; }
+}
+
+/** The colour names of a project icon in T3, in the order of T3: the default colour of a project is an index into it. */
+export const T3_COLORS = ['gray', 'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
+/**
+ * The colour T3 shows for a project without a chosen icon: the monogram takes it from the title (the client of T3
+ * 0.1.14, read 2026-12-07). The store holds no colour then, so the board counts it the same way.
+ */
+export function t3DefaultColor(title) {
+  const text = String(title || '').normalize('NFKC').trim().toLocaleLowerCase('en-US') || 'project';
+  let n = 0;
+  for (const ch of text) n = (n * 31 + ch.codePointAt(0)) % T3_COLORS.length;
+  return T3_COLORS[n];
+}
+
+/**
+ * The icon T3 shows for a project without a chosen one (T3 0.1.17, read 2026-12-25): letters and colour of the title. The
+ * letters: the first of the first word, and a digit of that word, else the first of the last word, else the last of the only one.
+ */
+export function t3Monogram(title) {
+  const words = String(title || '').normalize('NFKC').match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) || ['PR'];
+  const first = [...words[0]];
+  const second = first.slice(1).find((c) => /\p{N}/u.test(c)) ?? (words.length > 1 ? [...words.at(-1)][0] : first.at(-1));
+  return { kind: 'monogram', text: `${first[0]}${second}`.toUpperCase(), color: t3DefaultColor(title) };
 }
 
 /**
