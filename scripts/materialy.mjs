@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isInside, localTime, escapeRe } from './util.mjs';
+import { plainName } from './keys.mjs';
 import { LAYOUT, dataPath, dataRel, dataLayoutVersion, layoutFor, layoutOf, workDirFor, workLabel, topicHome, topicWorkLabel, separateProject, hasData, hasScratch } from './layout.mjs';
 
 // Layout 1; a message names the folder of the repository it is about (materialyDir(root)).
@@ -91,8 +92,7 @@ const validSubpath = (name) => typeof name === 'string' && !!name && !name.inclu
  * lowercase, every run of spaces and characters other than a-z 0-9 . _ - becomes one `-`.
  */
 export function normalizeName(part) {
-  const s = part.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-  return s || 'subor';
+  return plainName(part) || 'subor';
 }
 
 /**

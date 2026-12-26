@@ -27,6 +27,7 @@ import { PERSONA_REPO_RE, PERSONA_PREFIX } from './persona-name.mjs';
 import { dataPath, layoutOf, DOMAIN_MARKER, domainRootBrainDir } from './layout.mjs';
 import { readTopicRecord, readHolderRecord, listTopicRecords } from './topic-files.mjs';
 import { brainId, brainName } from './brain-id.mjs';
+import { plainName } from './keys.mjs';
 
 /**
  * Default client locations relative to the project, first existing wins. Recommended layout (pilot 2026-11-01): mail is
@@ -43,6 +44,11 @@ export function servicesClient(env = process.env) {
   return path.join(servicesDir(env), 'agentic-comms', 'bin', 'comms.mjs');
 }
 /**
+ * A project name the mail takes (letters, digits, `.`, `_`, `-`, the first one a letter or a digit). A domain root project
+ * has the name of its folder: "Home Assistant" was refused (400), so its topics had no mailbox (report-9ee95b42, 2026-12-26).
+ */
+export const mailName = (name) => plainName(name).replace(/^[^a-z0-9]+/, '');
+/**
  * Mail name of a project: a persona repo `agent-<name>` is the persona `<name>` (v3: the domain `<name>/` holds the repo
  * `agent-<name>/`; mail addresses `@alice/main`, `alice/<topic>` stay when the repo is renamed or moved).
  */
@@ -51,7 +57,7 @@ export function mailProjectName(ctx) {
   // the mail refused "Alice" (403) and the main thread did not get its message (report-f90b195a, 2026-12-25).
   const rootBrain = ctx.persona ? null : domainRootBrainDir(ctx.projectDir);
   const name = rootBrain ? path.basename(rootBrain) : ctx.projectName;
-  return ((ctx.persona || rootBrain) && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : ctx.projectName || '').toLowerCase();
+  return mailName((ctx.persona || rootBrain) && PERSONA_REPO_RE.test(name || '') ? name.slice(PERSONA_PREFIX.length) : ctx.projectName || '');
 }
 /**
  * Mail project of this project: `comms.project` of the workflow configuration, else the mail name (mailProjectName).
@@ -60,7 +66,7 @@ export function mailProjectName(ctx) {
  */
 export function commsProjectName(ctx) {
   const raw = ctx.config?.comms;
-  return (raw && typeof raw === 'object' && raw.project?.toLowerCase()) || mailProjectName(ctx);
+  return (raw && typeof raw === 'object' && mailName(raw.project)) || mailProjectName(ctx);
 }
 export const LEVELS = ['blocker', 'steer', 'assist'];
 /**
@@ -1034,7 +1040,7 @@ export function isMainTopic(t) {
 
 /** Mail project of a topic: the project its record names (D-0035), else the session's mail project. */
 export function topicProject(s, t) {
-  return ((t && typeof t.project === 'string' && t.project) || s.project)?.toLowerCase();
+  return (t && typeof t.project === 'string' && mailName(t.project)) || s.project;
 }
 
 /**

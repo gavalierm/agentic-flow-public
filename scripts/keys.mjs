@@ -11,6 +11,11 @@ export function normalizeKey(text) {
     .replace(/^-+|-+$/g, '');
 }
 
+/** A name by P-049 that keeps `.` and `_`: no diacritics, lowercase, every other run of characters is one `-`. */
+export function plainName(text) {
+  return String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 export function hasDiacritics(text) {
   return /[^\x00-\x7F]/.test(String(text));
 }

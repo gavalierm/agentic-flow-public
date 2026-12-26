@@ -13,7 +13,7 @@ for (const k of ['WORKFLOW_COMMS_CLIENT', 'WORKFLOW_COMMS_CONFIG']) delete proce
 process.env.WORKFLOW_SERVICES_DIR = path.join(tmp, 'no-services');
 process.env.WORKFLOW_MACHINE_COMMS = path.join(tmp, 'machine', 'comms.json');
 process.env.WORKFLOW_MAINTAINER_MAIL = path.join(tmp, 'machine', 'maintainer-mail.json');
-const { commsSettings, commsProjectName, maintainerMailLine, parseAddress } = await import('../scripts/comms.mjs');
+const { commsSettings, commsProjectName, topicProject, maintainerMailLine, parseAddress } = await import('../scripts/comms.mjs');
 
 const root = path.join(tmp, 'Moje projekty');
 const client = path.join(root, 'comms', 'bin', 'comms.mjs');
@@ -53,4 +53,11 @@ test('from the domain root of a persona the mail name is the persona, not the fo
 test('mail names and addresses do not depend on case', () => {
   assert.equal(commsProjectName({ config: { comms: { project: 'ShopSK' } } }), 'shopsk');
   assert.deepEqual(parseAddress('Zeta/Dashboard', 'x'), { brain: null, machine: null, project: 'zeta', topic: 'dashboard' });
+});
+
+test('a domain folder with a space or diacritics gives a name the mail takes, also from an old topic record (report-9ee95b42)', () => {
+  assert.equal(commsProjectName({ projectDir: domain, projectName: 'Home Assistant', config: {} }), 'home-assistant');
+  assert.equal(commsProjectName({ projectDir: domain, projectName: 'Domácnosť', config: {} }), 'domacnost');
+  assert.equal(topicProject({ project: 'x' }, { project: 'home assistant' }), 'home-assistant');
+  assert.equal(topicProject({ project: 'x' }, {}), 'x');
 });
