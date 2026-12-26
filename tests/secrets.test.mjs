@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, givenSecrets, itemAsksGiven } from '../scripts/secrets.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, renewSecret, givenSecrets, itemAsksGiven } from '../scripts/secrets.mjs';
 import { violationOf } from '../hooks/stop.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
@@ -119,4 +119,29 @@ test('hidden characters: a skill with them is refused, emoji and the BOM of a sc
   const bad = (rel, text) => checkBrainFile(rel, text, { version: 3 }).some((e) => /hidden characters/.test(e));
   assert.ok(bad('skills/agentic/x/lib.mjs', `x${tag}`));
   assert.ok(!bad('memory/x.md', `x${tag}`));
+});
+
+// v2.0.340 allowed the renewal of an expired token in the rule and the hook refused its overwrite (report-d2f12cc4).
+test('renewSecret: the old value stays beside the new one; a new file, another folder and an empty value are refused', () => {
+  const fx = setup();
+  try {
+    const dir = ensureSecretsDir(fx.project);
+    const file = path.join(dir, 'svc-access');
+    assert.throws(() => renewSecret(file, 'new'), /does not exist/);
+    fs.writeFileSync(file, 'old\n');
+    assert.throws(() => renewSecret(file, '\n'), /no value/);
+    const kept = renewSecret(file, 'new\n');
+    assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readFileSync(kept, 'utf8')], ['new\n', 'old\n']);
+    const env = path.join(dir, 'svc.env');
+    fs.writeFileSync(env, 'A=1\nK=old\n');
+    assert.throws(() => renewSecret(env, 'x', { key: 'B' }), /no line B=/);
+    renewSecret(env, "n'w $x", { key: 'K' });
+    assert.equal(fs.readFileSync(env, 'utf8'), "A=1\nK='n'\\''w $x'\n");
+    const out = path.join(fx.project, 'data.txt');
+    fs.writeFileSync(out, 'x\n');
+    assert.throws(() => renewSecret(out, 'new'), /is no file in local/);
+    fs.symlinkSync(out, path.join(dir, 'link'));
+    assert.throws(() => renewSecret(path.join(dir, 'link'), 'new'), /is no file in local/);
+    assert.equal(fs.readFileSync(out, 'utf8'), 'x\n');
+  } finally { fx.cleanup(); }
 });

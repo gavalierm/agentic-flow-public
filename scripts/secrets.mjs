@@ -22,6 +22,36 @@ export function ensureSecretsDir(root) {
 }
 
 /**
+ * Writes a renewed value over a stored one (P-059: an approved procedure renews the expired access it already uses). Only
+ * a file that exists in a local/tajomstva/; the old content stays beside it, so nothing is lost (P-018). With `key` only the
+ * line `key=` of a .env file changes. Returns the path of the old copy; the value is never in a message.
+ */
+export function renewSecret(file, value, { key = null, now = new Date() } = {}) {
+  const v = String(value ?? '').replace(/\r?\n$/, '');
+  if (!v.trim()) throw new Error('no value on stdin (did the command of the service fail?); nothing written');
+  if (!fs.existsSync(file)) throw new Error(`${file} does not exist: renew replaces a stored value, a new access is approved by the operator (P-059)`);
+  const real = fs.realpathSync(file);
+  if (!real.split(path.sep).join('/').includes(`/local/${SECRETS_DIR}/`) || !fs.statSync(real).isFile()) throw new Error(`${file} is no file in local/${SECRETS_DIR}/`);
+  const old = fs.readFileSync(real, 'utf8');
+  let text = `${v}\n`;
+  if (key) {
+    if (/[\r\n]/.test(v)) throw new Error('a value of a .env line has one line; nothing written');
+    const lines = old.split('\n');
+    const at = lines.findLastIndex((l) => l.startsWith(`${key}=`));
+    if (at < 0) throw new Error(`${file} has no line ${key}=; nothing written`);
+    lines[at] = `${key}=${/^[\w.:/+=@%-]*$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`}`;
+    text = lines.join('\n');
+  }
+  const kept = `${real}.stary-${now.toISOString().replace(/[:.]/g, '-')}`;
+  fs.copyFileSync(real, kept, fs.constants.COPYFILE_EXCL);
+  fs.chmodSync(kept, 0o600);
+  const tmp = `${real}.new-${process.pid}`;
+  fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+  fs.renameSync(tmp, real);
+  return kept;
+}
+
+/**
  * Characters a person does not see and an agent reads: zero-width space and joiners of words, direction overrides, the tag
  * block that holds a whole hidden text (review of ECC 2026-12-24). The joiners of emoji and the BOM scripts strip are none.
  */

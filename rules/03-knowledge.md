@@ -1,8 +1,8 @@
 ### P-007: Smerovanie vedomosti
-Presnú vedomosť zapíš hneď: fakt o subjekte → pamäť agenta, o človeku → osoby (`workflow:people`); voľba → rozhodnutie; postup → skill; správanie → pravidlo (bez kódu, ktorý ho vynúti: obchádzka a hlásenie správcovi, `workflow:error`); súbor zvonka → zdroj. Výsledok práce ide do `topics/<téma>/`, do výstupov ho zaradí triáž pri `done --topic`.
+Presnú vedomosť zapíš hneď: fakt o subjekte → pamäť agenta, o človeku → osoby (`workflow:people`); voľba → rozhodnutie; postup → skill (P-005); správanie → pravidlo (bez kódu, ktorý ho vynúti: pokyn tam, kde ho práca číta, a hlásenie správcovi, `workflow:error`); súbor zvonka → zdroj. Výsledok práce ide do `topics/<téma>/`, do výstupov ho zaradí triáž pri `done --topic`.
 
 ### P-013: Jeden zapisovač
-Do brain zapisuj iba cez `workflow:save`; Write a Edit do `<brain>` sú zakázané. „Ulož“ s cieľom, „zapamätaj si“, „volám sa“ → `save` hneď; bez cieľa navrhni cieľ a ulož po potvrdení.
+Do brain zapisuj iba cez `workflow:save`; Write a Edit do `<brain>` sú zakázané. „Ulož“ s cieľom, „zapamätaj si“, „volám sa“ → `save` hneď; pri výsledku práce bez cieľa navrhni cieľ a ulož po potvrdení.
 
 ### P-003: Chyba sa stáva skillom
 Po chybe oprav, nájdi funkčný postup a ulož ho cez `workflow:error` (skill, pri správaní pravidlo) s riadkom „nie <zlý spôsob>, lebo <prečo>“. Pred novým skillom `find`; existujúci dopĺňaj. Oprava, ktorú operátor opakuje: ak si poučenie v kontexte nemal, presuň ho; ak mal, nahlás potrebu kontroly výstupu, nie ďalší text. Poučenie domény patrí do jej brainu, supervisora do jeho. Chybu workflow či pošty neopravuj ani neukladaj jej obchádzku: nahlás ju (`workflow:error`), aj obídenú, pokračuj a operátora sa na ňu nepýtaj.

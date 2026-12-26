@@ -113,14 +113,14 @@ function judgePrompt(rule, corpus) {
  * command in WORKFLOW_RULE_JUDGE_CMD (gets the prompt on stdin, prints the JSON). Falls back to word-stem similarity
  * when no judge runs (WORKFLOW_RULE_JUDGE=off, CLI missing or failing). Returns { overlaps, conflicts, code_instead, by }.
  */
-export function judgeRule(rule, corpus, { spawn } = {}) {
+export function judgeRule(rule, corpus, { spawn, model = 'haiku' } = {}) {
   const lexical = () => ({ overlaps: similarRules(rule.text, corpus).map((s) => ({ id: s.id, how: `shared terms: ${s.shared.join(', ')}` })), conflicts: [], code_instead: '', by: 'lexical' });
   if (process.env.WORKFLOW_RULE_JUDGE === 'off' || !spawn) return lexical();
   const prompt = judgePrompt(rule, corpus);
   const custom = process.env.WORKFLOW_RULE_JUDGE_CMD;
   const res = custom
     ? spawn('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout: 120_000, windowsHide: true })
-    : spawn('claude', modelArgs('haiku', '--json-schema', JSON.stringify(JUDGE_SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 120_000, cwd: '/', windowsHide: true });
+    : spawn('claude', modelArgs(model, '--json-schema', JSON.stringify(JUDGE_SCHEMA)), { input: prompt, encoding: 'utf8', timeout: 120_000, cwd: '/', windowsHide: true });
   if (res.status !== 0 || !res.stdout) return lexical();
   try {
     const data = judgeData(res.stdout);
