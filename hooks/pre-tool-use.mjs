@@ -803,11 +803,15 @@ export function bashTargets(command, cwd = process.cwd(), { skipRmdir = false, s
     const tEq = operands.find((w) => w.startsWith('--target-directory='));
     if (tEq) tDir = tEq.slice('--target-directory='.length);
     else if (tOpt >= 0 && operands[tOpt + 1]) tDir = operands[tOpt + 1];
-    const sources = tDir ? (() => { const k = args.indexOf(tDir); return k >= 0 ? [...args.slice(0, k), ...args.slice(k + 1)] : args; })() : args.slice(0, -1);
+    // `cp -r a b $W/`: the destination is known only to the shell (shellWrites expands an assigned one), so every named operand
+    // is a source. args drops the variable, and b was read as the destination: a copy out of the brain was refused as a write
+    // into it, and the refusal closed b for the turn (report-4ad2dcc2, 2026-12-27).
+    const toUnknown = !tDir && /^['"]?[$`]/.test(operands.filter((w) => !w.startsWith('-') && !/^['"]?[<>|(]/.test(w) && !/^[0-9]*>/.test(w)).pop() || '');
+    const sources = tDir ? (() => { const k = args.indexOf(tDir); return k >= 0 ? [...args.slice(0, k), ...args.slice(k + 1)] : args; })() : toUnknown ? args : args.slice(0, -1);
     if (['rm', ...(skipRmdir ? [] : ['rmdir']), 'truncate', 'shred'].includes(prog)) targets.push(...args.map((w) => abs(unmask(w))));
-    if (prog === 'mv' && (tDir || args.length > 1)) targets.push(...sources.map((w) => abs(unmask(w))), ...intoDir(tDir || args[args.length - 1], sources, Boolean(tDir)));
+    if (prog === 'mv' && !toUnknown && (tDir || args.length > 1)) targets.push(...sources.map((w) => abs(unmask(w))), ...intoDir(tDir || args[args.length - 1], sources, Boolean(tDir)));
     else if (prog === 'mv') targets.push(...args.map((w) => abs(unmask(w))));
-    if (prog === 'cp' && (tDir || args.length > 1)) targets.push(...intoDir(tDir || args[args.length - 1], sources, Boolean(tDir)));
+    if (prog === 'cp' && !toUnknown && (tDir || args.length > 1)) targets.push(...intoDir(tDir || args[args.length - 1], sources, Boolean(tDir)));
     for (const m of part.matchAll(/(?:^|\s)(>{1,2})\s*(\S+)/g)) {
       const target = unmask(m[2]);
       if (skipAppend && m[1] === '>>') continue;

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setup } from './helpers.mjs';
 import { accountEmailCall, bashTargets, executedText, forcedAddIgnored, foregroundWait, gitBashPath, gitWriteDirs, historyOperation, maskShell, recursiveModeChange, secretPrint, stripHeredocs, shellWriteTargets } from '../hooks/pre-tool-use.mjs';
-import { analyze, namesPath, runsText, withoutDataHeredocs } from '../scripts/bypass.mjs';
+import { analyze, bypassOf, namesPath, runsText, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { inPlaceEdits } from '../scripts/own-files.mjs';
 
 const MAIL = 'owner@example.test';
@@ -171,4 +171,21 @@ test('a secret manager command whose values reach the output is refused; names t
     'bws project list', 'bw get username gh', 'vault kv list secret/', 'op inject -i t -o local/tajomstva/x', 'echo bws secret list', 'grep -rn "bws secret get" skills']) {
     assert.equal(secretPrint(cmd), null, cmd);
   }
+});
+
+// report-4ad2dcc2 (2026-12-27): `W=$PWD/x; cp -r <brain>/a <brain>/b $W/` was refused as a write into the brain (b was read
+// as the destination), and the copy with a literal destination was then refused as a bypass.
+test('a copy out of a folder is no write into it, and a refused write there does not close it for a copy out', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-out-'));
+  try {
+    const [a, b, dst] = ['a', 'b', 'dst'].map((n) => { fs.mkdirSync(path.join(cwd, 'brain', n), { recursive: true }); return path.join(cwd, 'brain', n); });
+    const out = path.join(cwd, 'out');
+    assert.deepEqual(bashTargets(`W=$PWD/out; cp -r ${a} ${b} $W/`, cwd), []);
+    assert.deepEqual(bashTargets(`mv ${a} ${b} "$W/"`, cwd), [a, b], 'mv removes every source');
+    assert.deepEqual(bashTargets(`cp -r ${a} ${dst}`, cwd), [path.join(dst, 'a')]);
+    const lock = (command, denial) => bypassOf({ tool: 'Bash', toolInput: { command }, cwd, denials: [{ key: 'k', tool: 'Bash', paths: [b], write: true, reason: 'x', ...denial }] });
+    assert.equal(lock(`cp -r ${a} ${b} ${out}`), null, 'a copy out');
+    for (const c of [`cp -r ${a} ${b}`, `cp ${a}/x ${b}/x > ${out}`, `cp -t ${b} ${a}/x`, `cp ${b}/x ${out}; rm -r ${b}/x`, `mv ${b} ${out}`]) assert.ok(lock(c), c);
+    assert.ok(lock(`cp -r ${b} ${out}`, { harness: true, write: false }), 'a read the operator refused stays closed');
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 });

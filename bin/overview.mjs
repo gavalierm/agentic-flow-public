@@ -99,7 +99,10 @@ try {
         // policy supervisor.comms: `@<persona>/main`, `[<project>/]<topic>` or `<brain>[@<machine>]:<project>/<topic>` (mail model 3).
         const to = !addr ? ['--maintainer'] : addressArgs(addr);
         const dest = addr ? sup.comms : 'the maintainer';
-        const text = [`Prehľad supervisora (overview.mjs, spec 3.9): ${fresh.length} nový nález(y), spolu ${res.findings.length}.`, ...res.findings.map((f) => `- ${findingLine(f)}`)].join('\n');
+        // The new findings whole, the known ones by name: the mail did not say which one of 17 was new, so its reader judged
+        // all of them again (2026-12-27). The names stay, because this mail replaces an unread older one (--supersede-key).
+        const known = res.findings.filter((f) => !fresh.includes(f));
+        const text = [`Prehľad supervisora (overview.mjs, spec 3.9): ${fresh.length} nový nález(y), spolu ${res.findings.length}.`, ...fresh.map((f) => `- ${findingLine(f)}`), ...(known.length ? [`Už nahlásené skôr (${known.length}; znova ich neposudzuj, ak o nich operátor vie): ${known.map((f) => `${f.brain}/${f.id}`).join(', ')}`] : [])].join('\n');
         const sent = runClient(ctx, ['send', '--text', '-', '--level', 'assist', ...to, '--supersede-key', 'overview'], { input: text, timeoutMs: 10000 });
         if (!sent.ok) fail(`overview: ${fresh.length} new finding(s), mail to ${dest} failed (${sent.error}); the next run tries again`);
         // Only a sent mail records the findings: a failed one is tried again at the next run.

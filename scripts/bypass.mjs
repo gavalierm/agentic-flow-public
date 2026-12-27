@@ -201,9 +201,16 @@ const rooted = (e) => process.platform === 'win32' || !e.startsWith('/') || fs.e
 // Options whose value is a name pattern for the program (rsync, tar, grep, rg, find), not a path the call reaches.
 const PATTERN_OPTIONS = new Set(['--exclude', '--include', '--exclude-dir', '--include-dir', '--filter', '--glob', '--iglob', '-name', '-iname']);
 
-/** Paths a call reaches and whether it may change them. A shell command counts as read-only only when every program in it is a known reader. */
+/** The operands `cp` only reads: all but the last; none known with a redirect or `-t DIR` in the command. */
+function copySources(words, segment) {
+  if (/[<>]/.test(segment) || words.some((w) => /^(-[a-zA-Z]*t.*|--target-directory(=.*)?)$/.test(w))) return [];
+  return words.filter((w) => !w.startsWith('-')).slice(0, -1);
+}
+
+/** Paths a call reaches and whether it may change them; `reads`: the paths among them it only copies from. A shell command counts as read-only only when every program in it is a known reader. */
 export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = []) {
   const raw = [];
+  const copied = new Set(); // the entries of raw that are sources of cp
   let write = FILE_WRITE_TOOLS.includes(tool);
   for (const k of ['file_path', 'notebook_path', 'path']) if (typeof toolInput[k] === 'string' && toolInput[k]) raw.push([toolInput[k], cwd]);
   if (tool === 'Glob' && toolInput.pattern) {
@@ -238,6 +245,8 @@ export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = [])
       } else if (!READ_PROGRAMS.has(program)) write = true;
       let skipNext = INTERPRETERS.has(program);
       let pattern = false;
+      const sources = program === 'cp' ? copySources(t.slice(i + 1), segment) : [];
+      const from = raw.length;
       for (const tok of t.slice(i + 1)) {
         if (skipNext && !tok.startsWith('-')) { skipNext = INTERPRETERS.has(tok.split(/[\\/]/).pop().toLowerCase()); continue; }
         // The value of a filter option is a pattern, no path (`rsync --exclude=.DS_Store`, `find -name .git`): a file of
@@ -252,11 +261,14 @@ export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = [])
           if (fs.existsSync(path.resolve(dir, e))) raw.push([e, dir]);
         }
       }
+      for (const r of raw.slice(from)) if (sources.some((s) => expand(s) === r[0])) copied.add(r);
     }
   }
   const wide = [cwd, ...anchors];
-  const paths = [...new Set(raw.map(([p, base]) => path.resolve(base, expand(p))))].filter((p) => !broad(p, wide));
-  return { paths, write };
+  const full = ([p, base]) => path.resolve(base, expand(p));
+  const paths = [...new Set(raw.map(full))].filter((p) => !broad(p, wide));
+  const changed = new Set(raw.filter((r) => !copied.has(r)).map(full));
+  return { paths, write, reads: paths.filter((p) => !changed.has(p)) };
 }
 
 /** Workflow hook denials of this turn, kept in thread state. */
@@ -434,7 +446,9 @@ export function bypassOf({ tool, toolInput = {}, cwd = process.cwd(), anchors = 
     // A refusal by the operator in the dialog is the operator's decision: it locks reads too.
     if (d.harness ? prev.write && !cur.write : !prev.write || !cur.write) continue;
     // A folder above the refused path counts only when it exists (git grep -- docs after docs/principles was refused).
-    const hit = cur.paths.find((p) => prev.paths.some((q) => isInside(q, p) || (isInside(p, q) && fs.existsSync(p))));
+    // A copy out of a path changes nothing in it: after a refused write there it is a read (report-4ad2dcc2, 2026-12-27).
+    const reach = d.harness ? cur.paths : cur.paths.filter((p) => !found.reads.includes(p));
+    const hit = reach.find((p) => prev.paths.some((q) => isInside(q, p) || (isInside(p, q) && fs.existsSync(p))));
     if (hit) return { denial: d, path: hit };
   }
   return null;
