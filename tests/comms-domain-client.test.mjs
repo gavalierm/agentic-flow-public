@@ -13,7 +13,7 @@ for (const k of ['WORKFLOW_COMMS_CLIENT', 'WORKFLOW_COMMS_CONFIG']) delete proce
 process.env.WORKFLOW_SERVICES_DIR = path.join(tmp, 'no-services');
 process.env.WORKFLOW_MACHINE_COMMS = path.join(tmp, 'machine', 'comms.json');
 process.env.WORKFLOW_MAINTAINER_MAIL = path.join(tmp, 'machine', 'maintainer-mail.json');
-const { commsSettings, commsProjectName, topicProject, maintainerMailLine, parseAddress } = await import('../scripts/comms.mjs');
+const { commsSettings, commsProjectName, topicProject, closeTopicInMail, maintainerMailLine, parseAddress } = await import('../scripts/comms.mjs');
 
 const root = path.join(tmp, 'Moje projekty');
 const client = path.join(root, 'comms', 'bin', 'comms.mjs');
@@ -60,4 +60,19 @@ test('a domain folder with a space or diacritics gives a name the mail takes, al
   assert.equal(commsProjectName({ projectDir: domain, projectName: 'Domácnosť', config: {} }), 'domacnost');
   assert.equal(topicProject({ project: 'x' }, { project: 'home assistant' }), 'home-assistant');
   assert.equal(topicProject({ project: 'x' }, {}), 'x');
+});
+
+test('a closed topic is closed in the mail under its own project, though its record is gone (report-abd4f2fd)', () => {
+  const log = path.join(tmp, 'args.log');
+  const fake = path.join(tmp, 'fake.mjs');
+  fs.writeFileSync(fake, `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n'); console.log(JSON.stringify({ ok: true, model: 3 }));`);
+  Object.assign(process.env, { WORKFLOW_COMMS_CLIENT: fake, WORKFLOW_COMMS_SPAWN: '1' });
+  try {
+    const ctx = { projectDir: domain, projectName: 'Obchod', config: {}, policy: {} };
+    assert.equal(closeTopicInMail(ctx, 'a', { project: 'obchod-web' }).ok, true);
+    assert.equal(closeTopicInMail(ctx, 'b', {}).ok, true);
+    const calls = fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('register-topic'));
+    assert.match(calls[0], /--project obchod-web --topic a .*--close/);
+    assert.match(calls[1], /--project obchod --topic b .*--close/);
+  } finally { delete process.env.WORKFLOW_COMMS_CLIENT; delete process.env.WORKFLOW_COMMS_SPAWN; }
 });

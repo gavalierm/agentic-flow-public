@@ -459,13 +459,13 @@ function doneTopic(ctx, id) {
   if (scratch) out(scratch);
   const cited = citedResults(ctx, id);
   if (cited) out(cited);
-  closedTail(ctx, id, holder);
+  closedTail(ctx, id, holder, topic);
 }
 
 /** After a topic closed: the mail service closes it, the thread is settled (P-036, P-045), the previous holders named. */
-function closedTail(ctx, id, holder) {
+function closedTail(ctx, id, holder, topic) {
   // The mail closes the topic too: new mail gets 410 at once, waiting mail bounces to its senders (alice 2026-11-02).
-  const comms = closeTopicInMail(ctx, id);
+  const comms = closeTopicInMail(ctx, id, topic);
   if (comms.ok) out(`mail: topic ${id} closed in the mail service (new mail refused, waiting mail returned to the senders)`);
   else if (!comms.skipped) out(`mail: closing ${id} in the mail service failed (${comms.reason}); ${comms.unavailable ? 'the next session start of this brain does it again' : 'the mail refused it, it is not repeated'}`);
   // P-036: the topic's T3 thread is settled with the topic (only inside T3). A thread that also holds the persona main
@@ -751,7 +751,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
   out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
   out(`topic ${id} closed: ${base}/ removed in git (its history keeps it).${nextSession(ctx)}`);
-  closedTail(ctx, id, holder);
+  closedTail(ctx, id, holder, topic);
 }
 
 /** A cancelled topic (spec 5.4) keeps its commits: its branch on origin, or in a repo without one. Returns the names of those repos. */
@@ -831,7 +831,7 @@ function cancelTopic3(ctx, id, topic) {
   out(formatWriteResult(res, [`${base}/`]));
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed`);
   out(`topic ${id} cancelled (spec 5.4): no triage, no merge; ${base}/ removed in git, ${branchStays(id, local)}; saved sources and facts stay.`);
-  closedTail(ctx, id, holder);
+  closedTail(ctx, id, holder, topic);
 }
 
 /**

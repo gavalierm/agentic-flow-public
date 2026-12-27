@@ -975,15 +975,19 @@ function changePendingMail(brainDir, change) {
 }
 
 /** One mail step of a topic that ends its holder; a step the mail could not take is kept for the next session start. */
-function endInMail(ctx, id, op) {
-  const res = registerTopic(ctx, id, op === 'close' ? { close: true } : { holder: null, release: true });
+function endInMail(ctx, id, op, record = null) {
+  const res = registerTopic(ctx, id, { ...(op === 'close' ? { close: true } : { holder: null, release: true }), project: record?.project ? topicProject(commsSettings(ctx), record) : null });
   if (!ctx.brainDir || res.ok || res.skipped) return res;
   const entry = { id, project: res.project, op, at: new Date().toISOString() };
   if (res.unavailable) changePendingMail(ctx.brainDir, (list) => (list.some((p) => samePending(p, entry)) ? list : [...list, entry]));
   return res;
 }
-/** Close topic `id` in the mail (done --topic). */
-export const closeTopicInMail = (ctx, id) => endInMail(ctx, id, 'close');
+/**
+ * Close topic `id` in the mail (done --topic). `record`: the topic as it was before its folder was removed; it names the mail
+ * project. Without it the mail got the session's project, answered "not registered", and the topic stayed open there with its
+ * holder: mail to it reached nobody (report-abd4f2fd, 2026-12-27; 15 topics).
+ */
+export const closeTopicInMail = (ctx, id, record = null) => endInMail(ctx, id, 'close', record);
 /** The mail stops carrying a holder of topic `id` (release, handoff). */
 export const releaseTopicInMail = (ctx, id) => endInMail(ctx, id, 'release');
 
