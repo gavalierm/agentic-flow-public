@@ -1503,7 +1503,9 @@ export function foregroundWait(command) {
   const AT_CMD = String.raw`(?:^|[;&|({\n'"\x60]|\b(?:then|do|else)\b)\s*(?:(?:sudo|env|nice|nohup|time|exec|command|timeout(?:\s+-\S+)*\s+\S+)(?:\s+-\S+)*\s+)*`;
   if (new RegExp(`${AT_CMD}(?:\\/\\S*\\/)?watch\\s+(-\\S+\\s+)*[^\\s;&|)]`).test(cmd)) return 'watch';
   if (/(?<![\w.\/-])gh\s+(?:-\S+\s+)*run\s+watch\b/.test(cmd)) return 'gh run watch';
-  if (/(?<![\w.\/-])tail\s+(?:[^\s;&|]+\s+)*?(?:-[A-Za-z0-9]*[fF]|--follow(?:=\S*)?)(?=[\s;&|)]|$)/.test(cmd)) return 'tail -f';
+  // The flag must stand on the line of the tail (a `\` at the end continues it): `| tail -1`, a new line and `rm -rf x` gave the -f
+  // of rm to tail (report-13ced333, 2026-12-27).
+  if (/(?<![\w.\/-])tail(?:[^\S\n]|\\\n)+(?:[^\s;&|]+(?:[^\S\n]|\\\n)+)*?(?:-[A-Za-z0-9]*[fF]|--follow(?:=\S*)?)(?=[\s;&|)]|$)/.test(cmd)) return 'tail -f';
   if (/(?:^|\s)--watch(?:=[^\s;&|]*)?(?=[\s;&|)]|$)/.test(cmd)) return '--watch';
   for (const m of cmd.matchAll(/\bsleep\s+(\d+(?:\.\d+)?)([smhd]?)\b/g)) {
     if (Number(m[1]) * WAIT_UNIT[m[2]] > 10) return `sleep ${m[1]}${m[2]}`;

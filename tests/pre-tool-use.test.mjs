@@ -107,10 +107,10 @@ test('a file the thread created is rewritten and deleted without confirmation; f
 // Bug 2026-11-15 (v1.7.0): `error.mjs watch` (prints the issue answers that did not ring) was denied as watch(1);
 // the word is a wait only as a command, `gh run watch`, `tail -f` or a --watch flag.
 test('foreground wait: real waits only', () => {
-  for (const c of ['node /h/.claude/skills/workflow/bin/error.mjs watch 2>&1 | head -10', 'node bin/error.mjs watch', 'node bin/issues.mjs list', 'node bin/comms.mjs list', 'tail -n 20 log.txt', 'tail -n 3 x; grep -f pats y', 'grep -n watch hooks/x.mjs']) {
+  for (const c of ['node /h/.claude/skills/workflow/bin/error.mjs watch 2>&1 | head -10', 'node bin/error.mjs watch', 'node bin/issues.mjs list', 'node bin/comms.mjs list', 'tail -n 20 log.txt', 'tail -n 3 x; grep -f pats y', 'node x.mjs | tail -1\nrm -rf d', 'grep -n watch hooks/x.mjs']) {
     assert.equal(foregroundWait(c), null, c);
   }
-  for (const c of ['watch -n 5 ls', 'watch ls', 'sudo watch -n 1 df', 'cd x && watch -n 5 ls', "bash -c 'watch -n 5 ls'", 'gh run watch', 'gh run watch 123 --exit-status', 'tail -f log.txt', 'tail -n 5 -F log.txt', 'tail --follow=name log.txt', 'kubectl get pods --watch', 'tsc --watch', 'gh pr checks 12 --watch', 'until test -f x; do sleep 1; done', 'while true; do ls; sleep 5; done', 'sleep 60']) {
+  for (const c of ['watch -n 5 ls', 'watch ls', 'sudo watch -n 1 df', 'cd x && watch -n 5 ls', "bash -c 'watch -n 5 ls'", 'gh run watch', 'gh run watch 123 --exit-status', 'tail -f log.txt', 'tail -n 5 \\\n -f log.txt', 'cd x\ntail -f log.txt\nls', 'tail -n 5 -F log.txt', 'tail --follow=name log.txt', 'kubectl get pods --watch', 'tsc --watch', 'gh pr checks 12 --watch', 'until test -f x; do sleep 1; done', 'while true; do ls; sleep 5; done', 'sleep 60']) {
     assert.ok(foregroundWait(c), c);
   }
 });
