@@ -103,6 +103,7 @@ test('domain root: the session works with the domain brain, the root keeps no da
     assert.throws(() => dataPath(fx.root, 'topics'), /does not exist/);
     const r = fx.hook('session-start.mjs', {}, { cwd: fx.root });
     assert.match(r.context, /Dáta domény .*projekt = koreň domény .*repá domény: project/);
+    assert.match(r.context, /`<projekt>\/\.claude\/skills\/` v skille je \S+\/\.claude\/skills\//);
     assert.doesNotMatch(r.context, /brain: none|work refused/);
     assert.equal(fs.existsSync(path.join(fx.root, '.gitignore')), false, 'no stray .gitignore in the root');
     assert.equal(t3ProjectDir(fx.project), path.resolve(fx.root));
