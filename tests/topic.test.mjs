@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
+import { classThread } from '../scripts/topic.mjs';
 
 test('two clones claim the same topic at once: exactly one wins, loser sees the holder', async () => {
   const fx = setup({ second: true });
@@ -89,5 +90,36 @@ test('topic create: record carries mode (class discussion -> discussion, else of
     assert.deepEqual(t.turn, { state: 'hotovo', alarm_at: null });
     // The free handover has the six sections (P-011), Úlohy pre operátora included.
     assert.match(fx.read('topics/talk/handover.md'), /## Otvorené otázky\n-\n## Úlohy pre operátora\n-\n$/);
+  } finally { fx.cleanup(); }
+});
+
+// Operator 2026-12-28: work on access rights, accounts or passwords never runs on a weak model, also a small one.
+test('work on access rights: --rights or the subject raises the model of the thread and the worker, the task text does not', () => {
+  const fx = setup();
+  try {
+    const ctx = { policy: JSON.parse(fs.readFileSync(new URL('../policy/policy.json', import.meta.url), 'utf8')) };
+    const { classes, rights_class: strong } = ctx.policy.topics;
+    const create = (id, ...args) => {
+      const r = fx.run('topic.mjs', ['create', id, ...args]);
+      assert.equal(r.status, 0, r.out);
+      return JSON.parse(fx.read(`topics/${id}/topic.json`));
+    };
+    const plain = create('menu', '--subject', 'Farba menu', '--class', 'web', '--task', 'Prihlásenie: heslo je v local/tajomstva', '--no-claim', '--no-copy');
+    assert.equal(plain.rights, undefined);
+    assert.equal(classThread(ctx, plain).model, classes.web.thread.model);
+    const net = create('db', '--subject', 'Nové heslo databázy', '--class', 'ops', '--no-claim');
+    assert.equal(net.kind, 'discussion');
+    assert.deepEqual(classThread(ctx, net), classes[strong].thread);
+    const said = create('roly', '--subject', 'Kto smie mazať piesne', '--class', 'web', '--rights', '--no-claim', '--no-copy');
+    assert.deepEqual(classThread(ctx, said), classes[strong].thread);
+
+    // Found later, inside a topic of a weak class: the brief marks the topic and the hook wants the strong model.
+    create('web1', '--subject', 'Úprava webu', '--class', 'web');
+    const brief = fx.run('delegate.mjs', ['prepare', '--implement', '--rights', '--task', 'Uprav kontrolu prístupu.']);
+    assert.equal(brief.status, 0, brief.out);
+    assert.match(brief.stderr, new RegExp(`model: "${classes[strong].subagent_model}"`));
+    const agent = (model) => fx.hook('pre-tool-use.mjs', { tool_name: 'Agent', tool_input: { subagent_type: 'workflow:worker', prompt: brief.stdout, model } }).json.hookSpecificOutput?.permissionDecision;
+    assert.equal(agent(classes.web.subagent_model), 'deny');
+    assert.notEqual(agent(classes[strong].subagent_model), 'deny');
   } finally { fx.cleanup(); }
 });

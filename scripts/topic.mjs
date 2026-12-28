@@ -15,7 +15,7 @@ import { turnFields } from './topic-state.mjs';
 import { joinParentGroupLater } from './t3-group.mjs';
 import { pendingBuffers, flushBuffer } from './logs.mjs';
 import { readTopics } from './records.mjs';
-import { isValidId } from './keys.mjs';
+import { isValidId, plainName } from './keys.mjs';
 import { dataPath, dataRel, layoutOf, topicWorkDir, domainRootBrainDir } from './layout.mjs';
 import { ASSIGNED_OPERATOR, ASSIGNED_TECHNICAL, hasTriage } from './triage.mjs';
 import { topicOp, holderOp, fieldsOp, MODES, openTopicExists, closedTopicExists, closedTopicDir, readTopicRecord, holderFromText, workDir, workTopic } from './topic-files.mjs';
@@ -223,6 +223,24 @@ export const TOPIC_CLASSES = {
   discussion: { kind: 'discussion', when: 'discussion and design with the operator' },
 };
 
+/**
+ * Work that changes access rights, access policy, user accounts, login or passwords runs on the model of the class
+ * topics.rights_class, also when it is small (operator 2026-12-28: "nesmie sa stat, ze sa tam posle slaby model ktory veci
+ * pokazi"). The topic keeps its class (kind, copy); `rights` in its record raises only the model of its thread and workers.
+ * The agent says so with --rights; the subject is the net when it forgets. The task text is not read: a template of tasks
+ * names login and passwords in each of them (45 of 62 matches on 182 topics; the subject alone gave 2, both right).
+ */
+export const RIGHTS_HELP = '--rights: the work changes access rights, access policy, user accounts, login or passwords, also a small change; its thread and workers run on the strongest model of the policy (topics.rights_class)';
+const RIGHTS_SUBJECT = /(?:^|-)(?:opravneni|hesl[aou]|hesiel|password|permission|prihlasovani|prihlaseni|login|oauth|rls(?:-|$)|acl(?:-|$)|access-polic|pristupov[a-z]*-prav|prav[ao]?-(?:po)?uzivatel|(?:po)?uzivatelsk[a-z]*-(?:prav|uct|kont|rol))/;
+export const rightsSubject = (...texts) => texts.some((t) => RIGHTS_SUBJECT.test(plainName(t)));
+/** The class whose model a topic runs on: its own, or topics.rights_class for work on access rights. */
+const modelClass = (ctx, topic, cls) => (topic?.rights ? ctx?.policy?.topics?.rights_class : cls);
+/** Model of a worker for work of class `cls` in the topic; null when the policy names none. */
+export function workerModel(ctx, topic, cls = null) {
+  const model = topicClass(ctx, modelClass(ctx, topic, cls))?.subagent_model;
+  return typeof model === 'string' && model ? model : null;
+}
+
 /** The model of a started thread as the commands print it: the caller sees what the class picked. */
 const modelText = ({ model, effort }) => (model ? `${model}${effort ? `, effort ${effort}` : ''}` : 'the default model of the T3 project');
 
@@ -323,7 +341,7 @@ export const ONE_TOPIC = (id, held) => {
   return `topic ${id}: this thread holds topic ${ids}, and one thread holds one topic (P-037, operator 2026-12-10). To work on ${id} in this thread, first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then run this command again. To keep ${ids} here, ${id} goes into a new thread (a new topic: topic.mjs create ... --new-thread --requested-by operator; an existing free one: topic.mjs thread ${id} --requested-by operator). Do not ask the operator whether to release: the order to work on ${id} is the consent (P-025)`;
 };
 
-function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null }) {
+function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, rights = false, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null }) {
   if (!isValidId(id)) throw new Error(`topic id "${id}" must be lowercase letters, digits and hyphens (P-036)`);
   if (id === MAIN_TOPIC) throw new Error('topic id "main" is reserved for the persona main thread: use topic.mjs main (P-045)');
   if (!subject || !String(subject).trim()) throw new Error('topic needs --subject "<one sentence>" (P-045)');
@@ -359,6 +377,7 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   const topic = { id, subject: String(subject).trim(), ...(title && String(title).trim() ? { title: String(title).trim() } : {}), class: String(cls), kind, state: 'working', created: nowIso() };
   // flow-public#87: the task is kept with the topic, so the drift judge compares new work with it, not only with the subject.
   if (task && String(task).trim()) topic.task = String(task).trim();
+  if (rights || rightsSubject(topic.subject, topic.title)) topic.rights = true;
   if (forNewThread) topic.thread_requested_by = requestedBy;
   // The creating thread may clean up its own topic (test, mistake) without operator approval (P-018).
   if (ctx.thread) topic.created_by = ctx.thread;
@@ -545,7 +564,7 @@ export function threadMessageFile(ctx, id) {
  * before the classes), whose thread starts on the project's default model as before.
  */
 export function classThread(ctx, topic) {
-  return topic?.class ? topicClass(ctx, topic.class)?.thread || null : null;
+  return topic?.class || topic?.rights ? topicClass(ctx, modelClass(ctx, topic, topic.class))?.thread || null : null;
 }
 
 /**
@@ -621,7 +640,7 @@ export function topicRepoContext(ctx, topic) {
  * whose own thread never claimed it; mail has no address without a holder and t3_thread_send is not for other agents'
  * work (Bob 2026-11-03: thread of tracker-remote-verify stood on a question). A held topic is refused (takeover is P-037).
  */
-export function startThreadForTopic(ctx, id, { task = null, mode, run, forThread = null, requestedBy = null } = {}) {
+export function startThreadForTopic(ctx, id, { task = null, rights = false, mode, run, forThread = null, requestedBy = null } = {}) {
   guardThread(ctx, 'thread', { allowWake: true, codeStart: !forThread });
   requestedBy = threadRequester(requestedBy, ctx.policy);
   if (!topicExists(ctx.brainDir, id)) throw new Error(`topic ${id} does not exist (archived or never created)`);
@@ -632,8 +651,8 @@ export function startThreadForTopic(ctx, id, { task = null, mode, run, forThread
   // flow-public#87: a new task for the thread is kept with the topic (drift judge).
   const newTask = task && String(task).trim();
   // flow-public#87 and spec 3.4: the new task and who asked for the thread are kept with the topic.
-  if ((newTask && topic.task !== newTask) || topic.thread_requested_by !== requestedBy) {
-    topic = { ...topic, ...(newTask ? { task: newTask } : {}), thread_requested_by: requestedBy };
+  if ((newTask && topic.task !== newTask) || (rights && !topic.rights) || topic.thread_requested_by !== requestedBy) {
+    topic = { ...topic, ...(newTask ? { task: newTask } : {}), ...(rights ? { rights: true } : {}), thread_requested_by: requestedBy };
     brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, topic)], message: `topic thread ${id} (requested by ${requestedBy})` });
   }
   // The thread of a repo topic starts in the repo's T3 project, as create --project does (D-0035).
@@ -1493,8 +1512,8 @@ export function implementationClass(ctx, topic, asked = null) {
     if (!IMPLEMENT_CLASSES.includes(want)) throw new Error(`--implement ${want} is not a class of an implementation (D-0021): ${IMPLEMENT_HELP}`);
     cls = want;
   }
-  const model = topicClass(ctx, cls)?.subagent_model;
-  if (!model || typeof model !== 'string') throw new Error(`policy topics.classes.${cls}.subagent_model is not set: an implementation of class ${cls} has no model; set it in policy.json (a blocker of the policy, no fallback model, D-0021)`);
+  const model = workerModel(ctx, topic, cls);
+  if (!model) throw new Error(`policy topics.classes.${cls}.subagent_model is not set: an implementation of class ${cls} has no model; set it in policy.json (a blocker of the policy, no fallback model, D-0021)`);
   return { cls, model };
 }
 
@@ -1506,17 +1525,16 @@ export function expectedImplementation(ctx, topic) {
   const last = Array.isArray(topic?.implementations) ? topic.implementations.at(-1) : null;
   const cls = IMPLEMENT_CLASSES.includes(topic?.class) ? topic.class : IMPLEMENT_CLASSES.includes(last?.class) ? last.class : null;
   if (!cls) return null;
-  const model = topicClass(ctx, cls)?.subagent_model;
-  return { cls, model: typeof model === 'string' && model ? model : null };
+  return { cls, model: workerModel(ctx, topic, cls) };
 }
 
-/** Evidence of an implementation (D-0020): {at, class, model} appended to `implementations` in topic.json. */
-export function recordImplementation(ctx, id, { cls, model }) {
+/** Evidence of an implementation (D-0020): {at, class, model} appended to `implementations` in topic.json; `rights` marks the topic. */
+export function recordImplementation(ctx, id, { cls, model, rights = false }) {
   return withBrainLock(ctx.brainDir, () => {
     const topic = readTopic(ctx.brainDir, id);
     if (!topic) throw new Error(`topic ${id} does not exist (archived or never created)`);
     const entry = { at: nowIso(), class: cls, model };
-    const next = { ...topic, implementations: [...(Array.isArray(topic.implementations) ? topic.implementations : []), entry] };
+    const next = { ...topic, ...(rights ? { rights: true } : {}), implementations: [...(Array.isArray(topic.implementations) ? topic.implementations : []), entry] };
     const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic implement ${id}: class ${cls}, model ${model} by ${ctx.thread}` });
     return { entry, write };
   });

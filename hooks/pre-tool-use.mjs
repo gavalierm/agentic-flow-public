@@ -1745,7 +1745,7 @@ export function implementCheck(ctx, toolInput = {}) {
     if (marker.cls !== expected.cls) return `the marker names class ${marker.cls}, topic ${topic.id} implements as class ${expected.cls}: rebuild the brief with ${prepare}${want}`;
     const model = typeof toolInput.model === 'string' ? toolInput.model.trim() : '';
     if (!model) return `the implementation worker of topic ${topic.id} has no model: without it the worker runs on CLAUDE_CODE_SUBAGENT_MODEL (the cheap model); pass model: "${expected.model}" (class ${expected.cls}, policy topics.classes.${expected.cls}.subagent_model, P-053); brief from ${prepare}`;
-    if (model.toLowerCase() !== expected.model.toLowerCase()) return `model "${model}" is not the model of class ${expected.cls} (topic ${topic.id}): pass model: "${expected.model}" (policy topics.classes.${expected.cls}.subagent_model, P-053); brief from ${prepare}`;
+    if (model.toLowerCase() !== expected.model.toLowerCase()) return `model "${model}" is not the model of class ${expected.cls}${topic.rights ? ' for work on access rights' : ''} (topic ${topic.id}): pass model: "${expected.model}" (policy topics.classes.${expected.cls}.subagent_model, P-053); brief from ${prepare}`;
   }
   return null;
 }

@@ -127,4 +127,5 @@ Hodnoty určil agent (operátor delegoval rozhodnutie, 2026-10-31). Sú to vých
 | Kópia kódu témy | `../<project>-topics/<id>/` | P-036 | vždy samostatný klon vedľa projektu, aj v T3 |
 | Súbežné celé behy testov | 2 na stroj (`AGENTIC_TEST_SLOTS`) | D-0069 | `npm test` beží cez `scripts/test-slot.mjs` so spoločným priečinkom `~/.local/state/agentic/test-slots` (aj `agentic-comms`); preťaženie 2026-11-15: desať behov naraz na 4 jadrách |
 | Zmrazenie (`freeze`) | žiadne | P-074 | `brain.mjs freeze on --until <verzia> --reason "<dôvod>" [--allow <téma>,..] [--repos <repo>,..]` / `off`; predvolené repá `agentic-flow` a `agentic-comms` (aj `-public`); hlásenia chýb sa prijímajú ďalej, `topic create` kódovej témy v zmrazenom repe mimo povolených odmietne |
+| Trieda, ktorej model dostane práca s oprávneniami, účtami a heslami (`topics.rights_class`) | `code` |
 | Spoločné checkouty (`topics.shared_checkouts`) | žiadne navyše: spoločný je hlavný checkout repa s `<doména>/.worktrees/<repo>/` | P-065 | zoznam ciest (relatívne k doméne) pridá repo bez worktree tém |

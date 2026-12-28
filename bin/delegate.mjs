@@ -15,6 +15,8 @@
 //                                                    topic/<topic>--<task>, spec 3.7): the brief names that worktree; there
 //                                                    the worker commits itself (each commit pushed by the post-commit hook),
 //                                                    the topic thread merges it with topic.mjs task-merge
+//   delegate.mjs prepare ... --rights             -> the work changes access rights, accounts or passwords: the model of
+//                                                    topics.rights_class (operator 2026-12-28); with --implement the topic is marked
 //   delegate.mjs check (--file <result> | --stdin) -> verifies the "Failures" section (its length is the brief's, P-027)
 // Bundling (issue #28): a skill's full text goes into the brief only when at least STRONG_MATCHES meaningful task words
 // match its trigger, and only while the bundled text stays under the size limit. Weaker matches are listed by name and path.
@@ -26,7 +28,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseArgs, fail, readStdin, readText, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { loadContext, inSubagent } from '../scripts/config.mjs';
-import { heldTopics, hasCodeCopy, isDiscussionTopic, implementationClass, ensureCodeCopy, taskCopy, recordImplementation, implementMarker, IMPLEMENT_CLASSES, IMPLEMENT_HELP } from '../scripts/topic.mjs';
+import { heldTopics, hasCodeCopy, isDiscussionTopic, implementationClass, workerModel, ensureCodeCopy, taskCopy, recordImplementation, implementMarker, IMPLEMENT_CLASSES, IMPLEMENT_HELP } from '../scripts/topic.mjs';
 import { isMainTopic } from '../scripts/comms.mjs';
 import { readSkills } from '../scripts/records.mjs';
 import { personaSkillPrefix, prefixSkillText } from '../scripts/skills-sync.mjs';
@@ -200,8 +202,9 @@ export function implementTopic(ctx, asked) {
 // The code copy comes from the topic record (its repo, scripts/topic.mjs topicRepoDir), so a persona whose session runs in
 // its brain delegates into the copy of the repo, not of its brain. taskCopyName (--task-copy <task>, spec 3.7): the brief
 // names the worktree of that task (topic.mjs task-copy), made when missing; several workers run only in separate ones.
-export function prepareImplementation(ctx, { implement, topic: askedTopic, taskCopy: taskCopyName = null }) {
-  const topic = implementTopic(ctx, askedTopic);
+export function prepareImplementation(ctx, { implement, topic: askedTopic, taskCopy: taskCopyName = null, rights = false }) {
+  const held = implementTopic(ctx, askedTopic);
+  const topic = rights ? { ...held, rights: true } : held;
   if (!hasCodeCopy(topic)) {
     const approved = isDiscussionTopic(topic);
     throw new Error(`topic ${topic.id} (${topic.class ? `class ${topic.class}` : topic.kind}) has no code copy: ${approved ? `its implementation is approved by the operator (D-0020); after the operator's explicit yes: topic.mjs copy ${topic.id} --operator-approved` : `make it: topic.mjs copy ${topic.id}`}, then rerun delegate.mjs prepare --implement${IMPLEMENT_CLASSES.includes(topic.class) ? '' : ' <class>'} --task-file <file> (classes: ${IMPLEMENT_HELP})`);
@@ -209,8 +212,8 @@ export function prepareImplementation(ctx, { implement, topic: askedTopic, taskC
   if (taskCopyName === true || (taskCopyName !== null && !String(taskCopyName).trim())) throw new Error('--task-copy needs a task name (the worktree topic/<topic>--<task>)');
   const { cls, model } = implementationClass(ctx, topic, typeof implement === 'string' ? implement : null);
   const copy = taskCopyName ? taskCopy(ctx, String(taskCopyName).trim(), { topic: topic.id }) : ensureCodeCopy(ctx, topic.id);
-  recordImplementation(ctx, topic.id, { cls, model });
-  return { id: topic.id, cls, model, copy: copy.path, branch: copy.branch, task: taskCopyName ? String(taskCopyName).trim() : null, marker: implementMarker({ id: topic.id, cls, model, copy: copy.path, branch: copy.branch }) };
+  recordImplementation(ctx, topic.id, { cls, model, rights });
+  return { id: topic.id, cls, model, rights: !!topic.rights, copy: copy.path, branch: copy.branch, task: taskCopyName ? String(taskCopyName).trim() : null, marker: implementMarker({ id: topic.id, cls, model, copy: copy.path, branch: copy.branch }) };
 }
 
 if (process.argv[1]?.endsWith('delegate.mjs')) try {
@@ -231,7 +234,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
       if (needsWrite(task) && !writeToolsOf(agentDef).length) fail(`agent type ${args.agent} has no Write, Edit or Bash (${toPosixPath(agentDef.file)}: tools ${agentDef.tools ? agentDef.tools.join(', ') : 'all'}${agentDef.disallowed.length ? `, disallowed ${agentDef.disallowed.join(', ')}` : ''}) and the brief asks it to store files: give the writing part to workflow:worker, or have the agent return the data and store it in the parent (report-dd4ad700)`);
     }
     if (args['task-copy'] !== undefined && !args.implement) fail('--task-copy goes with --implement: the worktree of a task is where an implementation worker changes the code (spec 3.7)');
-    const impl = args.implement ? prepareImplementation(ctx, { implement: args.implement, topic: args.topic, taskCopy: args['task-copy'] ?? null }) : null;
+    const impl = args.implement ? prepareImplementation(ctx, { implement: args.implement, topic: args.topic, taskCopy: args['task-copy'] ?? null, rights: !!args.rights }) : null;
     // The work files of the brief: the topic of the implementation or of --topic, else the first held topic (report-a5766e3d).
     const named = impl ? null : namedTopic(ctx, args.topic, 'the work of a worker');
     const briefTopic = impl?.id || named?.topic?.id || named?.held[0]?.id || null;
@@ -282,14 +285,15 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
     out(parts.join('\n'));
     const names = (list) => (list.length ? list.map((s) => s.skillName).join(', ') : 'none');
     process.stderr.write(`bundled skills: ${names(bundled.map((b) => b.skill))}; listed: ${names(listed)}\n`);
-    if (impl) process.stderr.write(`agent: Agent tool (subagent_type workflow:worker) with model: "${impl.model}" and this block as the prompt (class ${impl.cls} of topic ${impl.id}, P-053); ${impl.task ? `the worker commits in the task worktree, the merge (topic.mjs task-merge ${impl.task}) and release stay in this thread (spec 3.7)` : 'commit, merge and release stay in this thread'} (D-0020)\n`);
+    if (impl) process.stderr.write(`agent: Agent tool (subagent_type workflow:worker) with model: "${impl.model}" and this block as the prompt (class ${impl.cls} of topic ${impl.id}${impl.rights ? ', work on access rights' : ''}, P-053); ${impl.task ? `the worker commits in the task worktree, the merge (topic.mjs task-merge ${impl.task}) and release stay in this thread (spec 3.7)` : 'commit, merge and release stay in this thread'} (D-0020)\n`);
+    else if (args.rights) process.stderr.write(`agent: Agent tool (subagent_type workflow:worker) with model: "${workerModel(ctx, { rights: true })}" and this block as the prompt (work on access rights, P-053)\n`);
   } else if (cmd === 'check') {
     const text = args.file ? fs.readFileSync(args.file, 'utf8') : readStdin();
     const errors = checkResult(text);
     if (errors.length) fail(`worker result rejected:\n- ${errors.join('\n- ')}`, 2);
     out(`worker result ok (${text.length} chars); process its Failures via workflow:error`);
   } else {
-    fail('usage: delegate.mjs prepare --task "..." | prepare --task-file <file> [--agent <type>] [--topic <id>] [--implement [web|code|ops] [--topic <id>]] | check --file <result>');
+    fail('usage: delegate.mjs prepare --task "..." | prepare --task-file <file> [--agent <type>] [--topic <id>] [--rights] [--implement [web|code|ops] [--topic <id>]] | check --file <result>');
   }
 } catch (err) {
   fail(err.message);

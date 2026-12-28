@@ -2,6 +2,7 @@
 // topic.mjs create <id> --subject "..." [--title "<2-5 words>"] --class web|code|ops|discussion [--task "<task>"] [--no-claim] [--no-copy] [--here]
 //                        [--new-thread | --for-thread <new thread id>] --requested-by operator|supervisor   a new thread only
 //                        on the explicit request of the operator or the supervisor, recorded in topic.json (spec 3.4)
+//                        --rights (create, thread): work on access rights, accounts or passwords, on the strongest model
 //                        open topics of the same repo or project whose scope overlaps are listed (overlap: lines), nothing refused
 //           claim <id> [--force --operator-approved] [--mode operator|auto]   a takeover lists "Hotové" and the pushed branches
 //                        topic/<id> and topic/<id>--* to compare (spec 4.2.3)
@@ -33,7 +34,7 @@ import { loadContext, foreignProjectCwd, resolveDomain, sameName } from '../scri
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines, moveTopic } from '../scripts/topic.mjs';
+import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, RIGHTS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines, moveTopic } from '../scripts/topic.mjs';
 import { refreshResults } from '../scripts/target.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
@@ -74,9 +75,9 @@ try {
   const foreign = foreignProjectCwd(ctx, args.project);
   if (foreign) fail(foreign);
   if (cmd === 'create') {
-    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--here | --new-thread --requested-by operator|supervisor]\n${CLASS_HELP}`);
+    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--rights] [--here | --new-thread --requested-by operator|supervisor]\n${CLASS_HELP}\n${RIGHTS_HELP}`);
     // The class decides the kind (D-0021): web and code get a code copy, ops and discussion do not.
-    const res = createTopic(ctx, { id, subject: args.subject, title: typeof args.title === 'string' ? args.title : null, here: !!args.here, class: args.class, kind: typeof args.kind === 'string' ? args.kind : null, mode: args.mode, claim: !args['no-claim'], copy: !args['no-copy'], forThread: args['for-thread'] || null, task: args.task || null, explicitProject: !!args.project, requestedBy: str(args['requested-by']),
+    const res = createTopic(ctx, { id, subject: args.subject, title: typeof args.title === 'string' ? args.title : null, here: !!args.here, class: args.class, kind: typeof args.kind === 'string' ? args.kind : null, mode: args.mode, claim: !args['no-claim'], copy: !args['no-copy'], forThread: args['for-thread'] || null, task: args.task || null, rights: !!args.rights, explicitProject: !!args.project, requestedBy: str(args['requested-by']),
       // Layout 2 (D-0044): topic create from a thread is a topic the operator gave; from code without a thread it is technical.
       assignedBy: ctx.thread ? 'operator' : 'technical',
       origin: args.project ? originContext(ctx) : ctx,
@@ -84,7 +85,7 @@ try {
       // (--requested-by); otherwise this thread claims the topic itself, also when it already holds one.
       newThread: !!args['new-thread'] && !args.here && !args['no-claim'] && !args['for-thread'] });
     for (const l of res.overlap || []) out(l);
-    out(`topic ${id} created (class ${res.topic.class}, ${res.topic.kind})`);
+    out(`topic ${id} created (class ${res.topic.class}, ${res.topic.kind}${res.topic.rights ? ', rights: strongest model' : ''})`);
     if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}" on ${res.model} (class ${res.topic.class}); it holds the topic (this thread does not)`);
     const link = res.thread ? threadLink(topicTitle(res.topic), res.thread) : null;
     if (link) out(passedLine(link));
@@ -95,8 +96,8 @@ try {
     if (res.replace) for (const l of replaceLines(res.replace)) out(l);
     if (res.claim && !res.claim.ok) process.exit(1);
   } else if (cmd === 'thread') {
-    if (!id) fail('usage: topic.mjs thread <id> --requested-by operator|supervisor [--task ".."] [--mode operator|auto] [--for-thread <id started by t3_thread_launch>]');
-    const res = startThreadForTopic(ctx, id, { task: args.task || null, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']) });
+    if (!id) fail('usage: topic.mjs thread <id> --requested-by operator|supervisor [--task ".."] [--rights] [--mode operator|auto] [--for-thread <id started by t3_thread_launch>]');
+    const res = startThreadForTopic(ctx, id, { task: args.task || null, rights: !!args.rights, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']) });
     if (!res.ok) fail(res.reason);
     out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id} on ${res.model}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
     const link = threadLink(topicTitle(readTopic(ctx.brainDir, id) || { id }), res.thread);
