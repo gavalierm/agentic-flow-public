@@ -14,7 +14,7 @@
 //   comms.mjs ack --id <id>[,<id>]                      a picked message that needs no answer: done (acked); not after an interim answer
 //   comms.mjs withdraw --id <id>                        take back a message you sent that has no final answer (done, withdrawn)
 //   comms.mjs send --level blocker|steer|assist (--to [<brain>[@<machine>]:]<project>/<topic> | [<project>/]<topic> | --to @<persona>/main | --maintainer | --to thread/<id> (maintainer only)) (--text "..." | --file <path>) [--ttl 5m|30m] [--from <held topic>] [--key <key>] [--stamp]
-//   comms.mjs send --forward --to <project>/<topic> --text "<the operator's request, whole>"   hand the request over for good:
+//   comms.mjs send --forward [--other-machine] --to <project>/<topic> --text "<the operator's request, whole>"   hand the request over for good:
 //                        an assist that asks for no answer; prints the sentence with the link for the operator (2026-11-30)
 //   comms.mjs send --reply-to <id> --state hotovo|otázka|čakám [--wait-for "<what>"] [--cancels <id of your final reply>] [--text ...] [--stamp]
 //                                                       the answer with its state (P-061), one operation of the mail (resolve): one final
@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine } from '../scripts/util.mjs';
 import { knownBrains } from '../scripts/update.mjs';
-import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameName } from '../scripts/config.mjs';
+import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameMachine, sameName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, withLift } from '../scripts/bypass.mjs';
 import { withoutHidden } from '../scripts/secrets.mjs';
 import { keepStamped } from '../scripts/skill-approval.mjs';
@@ -384,7 +384,7 @@ function stampClient(res) {
 }
 
 /** Options `send` reads; an unknown one was dropped silently and the error named only the next missing option (report-66bf5f76). */
-const SEND_OPTIONS = ['maintainer', 'level', 'to', 'topic', 'text', 'file', 'reply-to', 'state', 'wait-for', 'cancels', 'key', 'ttl', 'from', 'project', 'forward', 'stamp'];
+const SEND_OPTIONS = ['maintainer', 'level', 'to', 'topic', 'text', 'file', 'reply-to', 'state', 'wait-for', 'cancels', 'key', 'ttl', 'from', 'project', 'forward', 'other-machine', 'stamp'];
 const SEND_SUGGEST = { body: 'text', message: 'text', category: 'level', kind: 'level', priority: 'level', reply: 'reply-to', 'reply_to': 'reply-to' };
 
 /** Thread that holds the topic a message went to, when the topic's brain is on this machine (own, or the resolved one); else null. */
@@ -395,6 +395,26 @@ function recipientHolder(ctx, addr, data) {
   for (const b of brains.filter(Boolean)) { try { const t = readHolder(b, addr.topic)?.thread; if (t) return t; } catch { /* no such topic there */ } }
   return null;
 }
+
+/**
+ * The other machine whose thread holds the topic, or null. T3 shows the operator the threads of their own machine: a request
+ * handed over to a thread elsewhere went to a person who did not ask, and the one who did could not read the result
+ * (operator 2026-12-28: "poslal si pracu invokovanu na tomto stroji, do ineho stroja.. ako si to precitame?"). Read before
+ * the send from the brains of this machine; the machine the mail resolved is checked after it.
+ */
+function otherMachine(ctx, addr) {
+  if (addr.machine) return sameMachine(addr.machine) ? null : addr.machine;
+  const brains = [...new Set([ctx.brainDir, ...knownBrains()].filter(Boolean))].filter((b) => !addr.brain || sameName(brainName(b), addr.brain));
+  for (const b of brains) {
+    try {
+      const project = topicMailProject(b, addr.topic);
+      const holder = readHolder(b, addr.topic);
+      if (holder?.thread && (!project || sameName(project, addr.project))) return sameMachine(holder.machine) ? null : holder.machine;
+    } catch { /* no such topic there */ }
+  }
+  return null;
+}
+const ELSEWHERE = (destination, machine) => `--forward refused: the thread of ${destination} runs on ${machine}, and the operator who gave this request sits at ${machineName()}: they would not see that thread, its questions or its result. Start a thread here with the whole request: topic.mjs create <id> --subject "..." --class ... --task "..." --new-thread --requested-by operator (it writes that topic by mail when it needs something of it). --other-machine only when the operator said the work is for the person of that machine`;
 
 function cmdSend(ctx) {
   guardMain('send');
@@ -488,6 +508,8 @@ function cmdSend(ctx) {
       }
       destination = formatAddress(addr);
       topicAddr = addr;
+      const machine = forward && !args['other-machine'] ? otherMachine(ctx, addr) : null;
+      if (machine) fail(`${ELSEWHERE(destination, machine)}; nothing sent`);
     }
     clientArgs.push(...addressArgs(addr));
   }
@@ -501,6 +523,11 @@ function cmdSend(ctx) {
   // 409 ambiguous (model 3): the topic is open in several brains; nothing was written, the line names each exact address.
   if (!sent.ok && sent.data?.status === 409) { const line = ambiguousLine(sent); if (line) fail(line); }
   const data = must(sent);
+  const landed = String(data.resolved || '').split('@')[1];
+  if (forward && landed && !args['other-machine'] && !sameMachine(landed)) {
+    const back = runClient(ctx, ['withdraw', '--id', data.id]);
+    fail(`${ELSEWHERE(destination, landed)}; ${back.ok ? `the message ${data.id} is withdrawn` : `withdraw the message: comms.mjs withdraw --id ${data.id}`}`);
+  }
   // The reply to this message rings this thread; its session project may have no brain (another cwd next time): the
   // thread's state in this brain makes it the thread's mail home (threadMailBrain), also for the bell hook.
   if (ctx.brainDir && ctx.thread && !inSubagent()) { try { patchThreadState(ctx.brainDir, ctx.thread, { mail_sent_at: new Date().toISOString() }); } catch { /* only a hint */ } }
