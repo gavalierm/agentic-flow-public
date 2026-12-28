@@ -55,8 +55,6 @@ import { knownBrains } from '../scripts/update.mjs';
 import { escapeRe } from '../scripts/util.mjs';
 import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
-import { startSweep } from '../scripts/auto-close.mjs';
-import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
 import { uncommittedShared, UNCOMMITTED_REASON } from '../scripts/own-files.mjs';
 import { forgedPageLinks } from '../scripts/board/link.mjs';
@@ -89,6 +87,14 @@ export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value
 const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša|prečíta|zmera|porovna)(?:[ťt]|l)|(?:po|pre)zrie[ťt]|(?:po|pre)zrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
 export const verifyOffer = (reply) => (reply.questions || []).find((q) => VERIFY_OFFER_RE.test(q.trim())) || null;
 export const VERIFY_OFFER_REASON = (item) => `the item "${item.slice(0, 120)}" offers to verify or find out: that is the work, not a question for the operator (P-019, operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie, zdroje"). Do it now and answer with the result and its sources, and write the handover block again without that question. Ask the operator only for what the check needs from them (an input, access, a consent to change a live system, a cost), and name it`;
+// Operator 2026-12-28 (report-cd164941): "ak mám niečo testovať, tak v tej úlohe musí byť priložený aj dočasný súbor, ktorý
+// popisuje step by step… čo mám stlačiť a na čo sa mám zamerať". Only an item that starts with the test ("Otestovať web
+// na dev…"): "Overiť heslo k AP" is no test of a change. The steps are a link to a file anywhere in the reply; the link to
+// the handover is no steps. 14 days before: about ten such tasks, one with a file.
+const TEST_TASK_RE = /^(?:prosím,?\s+)?(?:otestuj(?:te)?|otestova[ťt]|vyskúšaj(?:te)?|vyskúša[ťt]|test(?:uj(?:te)?|ova[ťt])?|try\s+out)(?![\p{L}\p{N}])/iu;
+const STEPS_LINK_RE = /\]\(<?(?:\/|[A-Za-z]:[\\/])(?![^)>]*handover\.md)[^)>]*\.(?:md|txt|html)(?::\d+)?>?\)/i;
+export const testWithoutSteps = (reply, msg) => (STEPS_LINK_RE.test(String(msg || '')) ? null : (reply.tasks || []).find((t) => TEST_TASK_RE.test(t.replace(/^[*_\s]+/, ''))) || null);
+export const TEST_STEPS_REASON = (item) => `the task "${item.slice(0, 120)}" asks the operator to test and links no file with the steps (P-058, operator 2026-12-28: "musí byť jasné a zreteľné, čo mám stlačiť a na čo sa mám zamerať"). Write a short .md file into the work files of the topic: numbered steps, one line each: what to open (a link), what to press, what must be seen; the last step says what to write back. No prose, no background. Then write the task again with the Markdown link to that file (absolute path)`;
 // Operator 2026-12-22 ("Tvoje odpovede som uložil do brainu." -> "chcem aby brain bol menovaný konkrétne"): a domain holds
 // several stores of knowledge (its brain, the .brain/ of each repo, the brain of a persona), so a sentence that says "brain"
 // and not which one blocks once. A name: a folder name ending in -brain, the name of a brain of this machine or of its domain
@@ -230,6 +236,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const offer = verifyOffer(reply);
   if (offer) return VERIFY_OFFER_REASON(offer);
+  const untold = testWithoutSteps(reply, msg);
+  if (untold) return TEST_STEPS_REASON(untold);
   const stale = given.length ? itemAsksGiven(reply.operator, given.map((g) => g.label)) : null;
   if (stale) return GIVEN_SECRET_REASON(stale, given.map((g) => g.label).join('", "'));
   const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
@@ -436,10 +444,6 @@ export async function run(input) {
   } else flush();
   // A worker or a command in the background still uses its files, also when the reply ends with a question (report-4b089e82).
   tidyWork(ctx, work, { waiting: reply.state === WAITING || taskRuns(before.wakers, now), now, signals });
-  // Topics whose work ended close by themselves: a detached sweep of the brain, at most once in some hours (auto-close.mjs).
-  startSweep(ctx, { now });
-  // Facts about people the conversations of the machine hold go into their records (people-harvest.mjs), detached too.
-  startHarvest({ now });
   queue();
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings

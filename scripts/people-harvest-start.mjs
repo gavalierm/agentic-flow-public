@@ -1,4 +1,4 @@
-// Starts the harvest of people (people-harvest.mjs) from Stop. A file of its own: Stop loads it at every turn and the job
+// Starts the harvest of people (people-harvest.mjs) from the prompt hook. A file of its own: the hook loads it at every turn and the job
 // with its imports is needed four times a day (P-079).
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,9 +8,9 @@ const EVERY_MS = 6 * 3600 * 1000;
 export const stampFile = (env) => path.join(machineConfigDir(env), 'people-harvest.json');
 
 /**
- * Called by Stop: starts the harvest detached when the last one is older than EVERY_MS. Inside T3 only. The first call
+ * Called by UserPromptSubmit: starts the harvest detached when the last one is older than EVERY_MS. Inside T3 only. The first call
  * only sets the start: older conversations are read by hand (people.mjs harvest --days). The stamp is written first, so a
- * second Stop sees it; done_until moves only when the job wrote its facts.
+ * second prompt sees it; done_until moves only when the job wrote its facts.
  */
 export function startHarvest({ now = Date.now(), env = process.env } = {}) {
   if (!env.T3CODE_THREAD_ID || env.WORKFLOW_PEOPLE_HARVEST === 'off') return false;

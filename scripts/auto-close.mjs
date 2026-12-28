@@ -18,7 +18,7 @@
 // 2026-11-30); idle alone never closes it (a discussion owes nothing by its nature, spec 10.6).
 // Not closed here: topic main, a paused topic, a topic with a next step, a topic without a holder or with an archived
 // holder thread (the overview).
-// Cost (P-079): Stop reads one small file; the sweep runs detached at most once in `sweep_hours` (6) per brain and rings
+// Cost (P-079): the prompt hook reads one small file; the sweep runs detached at most once in `sweep_hours` (6) per brain and rings
 // at most `max_per_sweep` (3) threads, because every ring is a model turn. T3 only (the CLI rings the thread).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,15 +59,16 @@ const days = (ms) => Math.max(1, Math.round(ms / DAY));
 
 /**
  * The topics to close now: [{ topic, thread, why }], the longest idle first. `threadState(thread)` answers what T3 says
- * about a thread ({ known, gone, settledAt }); it is asked only for a topic that may close.
+ * about a thread ({ known, gone, settledAt }); it is asked only for a topic that may close. `skipThread`: the thread whose
+ * turn starts the sweep; somebody just wrote into it, so its topic is in use although its files are old.
  */
-export function closeCandidates(brainDir, policy, { now = Date.now(), threadState = (thread) => t3ThreadState(policy, thread, { timeout: 15_000 }) } = {}) {
+export function closeCandidates(brainDir, policy, { now = Date.now(), skipThread = null, threadState = (thread) => t3ThreadState(policy, thread, { timeout: 15_000 }) } = {}) {
   const s = autoCloseSettings(policy);
   if (!s.idleMs && !s.settledMs) return [];
   const least = Math.min(s.idleMs || Infinity, s.settledMs || Infinity);
   const out = [];
   const topics = readTopics(brainDir)
-    .filter((t) => t.holder?.thread && sameMachine(t.holder.machine) && workEnded(t))
+    .filter((t) => t.holder?.thread && t.holder.thread !== skipThread && sameMachine(t.holder.machine) && workEnded(t))
     .map((t) => ({ t, idle: now - lastChange(brainDir, t.id) }))
     .filter((x) => x.idle >= least && x.idle < now)
     .sort((a, b) => b.idle - a.idle);
@@ -181,10 +182,10 @@ export function sweep(ctx, opts = {}) {
 }
 
 /**
- * Called by Stop: start the sweep detached when the last one is older than sweep_hours. Inside T3 only (the thread id
- * of T3 is set), so no test and no other harness starts it. The stamp is written first: a second Stop sees it.
+ * Called by UserPromptSubmit: start the sweep detached when the last one is older than sweep_hours. Inside T3 only (the thread id
+ * of T3 is set), so no test and no other harness starts it. The stamp is written first: a second prompt sees it.
  */
-export function startSweep(ctx, { now = Date.now(), env = process.env } = {}) {
+export function startSweep(ctx, { now = Date.now(), env = process.env, skipThread = null } = {}) {
   if (!env.T3CODE_THREAD_ID || env.WORKFLOW_AUTO_CLOSE === 'off' || !ctx?.brainDir || !ctx.projectDir) return false;
   const s = autoCloseSettings(ctx.policy);
   if (!s.idleMs && !s.settledMs) return false;
@@ -192,7 +193,7 @@ export function startSweep(ctx, { now = Date.now(), env = process.env } = {}) {
   if (now - last < s.sweepMs) return false;
   try {
     writeJson(stampFile(ctx.brainDir), { swept_at: new Date(now).toISOString(), results: [] });
-    const child = spawn(process.execPath, [SELF, '--project', ctx.projectDir], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...env, WORKFLOW_THREAD_ID: '', T3CODE_THREAD_ID: '' } });
+    const child = spawn(process.execPath, [SELF, '--project', ctx.projectDir, ...(skipThread ? ['--skip-thread', skipThread] : [])], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...env, WORKFLOW_THREAD_ID: '', T3CODE_THREAD_ID: '' } });
     child.on('error', () => {});
     child.unref();
     return true;
@@ -205,7 +206,7 @@ if (isMain(import.meta.url)) {
   try {
     const ctx = loadContext({ project: typeof args.project === 'string' ? args.project : undefined });
     if (!ctx.brainDir) throw new Error('no brain');
-    for (const r of sweep(ctx, { dryRun: !!args['dry-run'], recheckMs: RING_RECHECK_MS })) process.stdout.write(`${r.topic}\t${r.thread}\t${r.why}\t${r.dry ? 'dry run' : r.rung ? `rung${r.again ? ' (twice: the first run failed)' : ''}` : `not rung: ${r.error}`}\n`);
+    for (const r of sweep(ctx, { dryRun: !!args['dry-run'], skipThread: typeof args['skip-thread'] === 'string' ? args['skip-thread'] : null, recheckMs: RING_RECHECK_MS })) process.stdout.write(`${r.topic}\t${r.thread}\t${r.why}\t${r.dry ? 'dry run' : r.rung ? `rung${r.again ? ' (twice: the first run failed)' : ''}` : `not rung: ${r.error}`}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);

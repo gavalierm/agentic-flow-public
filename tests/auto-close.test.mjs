@@ -54,6 +54,7 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', remove: true, at: new Date().toISOString() });
     assert.deepEqual(ids(active), ['finished'], 'the deleted schedule is no waker');
 
+    assert.deepEqual(closeCandidates(ctx.brainDir, ctx.policy, { threadState: active, skipThread: holder }), [], 'the thread somebody just wrote into keeps its topic');
     const [c] = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active });
     const sent = [];
     const ok = (cmd, args) => { sent.push([cmd, ...args]); return { status: 0, stdout: '', stderr: '' }; };

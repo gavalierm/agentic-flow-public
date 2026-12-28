@@ -23,7 +23,8 @@ import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { startScout } from '../scripts/scout.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK, topicPromptPatch } from '../scripts/topic.mjs';
-import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
+import { closeTrigger, closeTurnLine, startSweep } from '../scripts/auto-close.mjs';
+import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, repeatedQuestions, ITEMS_FORM } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
@@ -616,6 +617,13 @@ export async function run(input) {
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
   if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, ...(progress.progress_at ? { turn_share: SHARE_ASK.test(ownPlain(input.prompt)) } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  // The two background jobs of the machine start with the turn, not at its end: a thread that is settled right after its
+  // reply takes the processes of its session with it. In one brain the sweep never finished that way and its stamp held the
+  // next one for 6 h, 77 finished topics stayed open (2026-12-28). Both are detached and run at most once in some hours.
+  if (state) {
+    startSweep(ctx, { skipThread: ctx.thread });
+    startHarvest();
+  }
   if (extras.length) lines.push(extras.join('; '));
   const limited = enforceLines(lines.join('\n'), ctx.policy?.limits?.hook_signal_lines ?? 2);
   // Nothing new: empty context (contextOutput leaves additionalContext out).
