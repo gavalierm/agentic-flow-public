@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { domain3 } from './layout-2-helpers.mjs';
+import { patchThreadState } from '../scripts/config.mjs';
 import { clearHelpers, backupFolders, pruneBackups, pruneSeries, SERIES_MIN_BYTES, sizeLine, repoWorkFinding, clearSkillCopies, SKILL_COPY_KEEP_MS } from '../scripts/work-classes.mjs';
 import { layoutFor } from '../scripts/layout.mjs';
 
@@ -136,4 +138,23 @@ test('the older large snapshots of a series go, backups, small series and shown 
     assert.deepEqual(clearHelpers(tmp), { files: 1, bytes: 1 });
     assert.deepEqual(fs.readdirSync(path.join(tmp, 'kat', '_pomocne')), []);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// report-4b089e82 (2026-12-28): five workers ran in the background, the thread ended its turn without "čakám" and the end of
+// the turn removed the scripts of a running worker from tmp/_pomocne/.
+test('the helper folder stays while a background worker of the thread runs, also when the reply does not wait', () => {
+  const fx = domain3({ web: false });
+  try {
+    fx.thread();
+    assert.equal(fx.run('topic.mjs', ['create', 't1', '--subject', 'Prieskum', '--class', 'ops']).status, 0);
+    const file = path.join(fx.brain, 'topics', 't1', 'tmp', '_pomocne', 'pracovnik-1', 'a.mjs');
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '1\n');
+    const stop = () => fx.hook('stop.mjs', { stop_hook_active: true, last_assistant_message: 'ok\n\n**Stav:** hotovo' });
+    fx.hook('post-tool-use.mjs', { hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { prompt: 'x', run_in_background: true }, tool_response: { isAsync: true, status: 'async_launched', agentId: 'a1b2c3' } });
+    stop();
+    assert.ok(fs.existsSync(file), 'the worker still runs');
+    patchThreadState(fx.brain, 'a1', { wakers: [] });
+    stop();
+    assert.ok(!fs.existsSync(file), 'no worker runs: the end of the turn empties the folder');
+  } finally { fx.cleanup(); }
 });

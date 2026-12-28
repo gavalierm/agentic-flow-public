@@ -47,7 +47,7 @@ import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
-import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskScans, resumeAtFor } from '../scripts/waker.mjs';
+import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, transcriptTurnTools, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
 import { brainName } from '../scripts/brain-id.mjs';
@@ -387,7 +387,7 @@ export async function run(input) {
   }
   // report-23589fde: the turn ends, so the secret files it got from request_secret go (T3 keeps them 24 h in clear text).
   // A background command or agent of the thread may still read them: they stay until a Stop with none running.
-  if (before.secret_files?.length && !(before.wakers || []).some((w) => (w.kind !== 'scheduler' || w.tasks?.length) && Date.parse(w.until) > now)) {
+  if (before.secret_files?.length && !taskRuns(before.wakers, now)) {
     removeSecretFiles(before.secret_files);
     patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [] });
   }
@@ -434,7 +434,8 @@ export async function run(input) {
       flush(stateOps, stateOps.length ? stateMessage : null);
     } else for (const x of results.filter((r) => !pushed.failed.has(r.id))) { const line = savedLine(x.id, x.res); if (line) signals.push(line); }
   } else flush();
-  tidyWork(ctx, work, { waiting: reply.state === WAITING, now, signals });
+  // A worker or a command in the background still uses its files, also when the reply ends with a question (report-4b089e82).
+  tidyWork(ctx, work, { waiting: reply.state === WAITING || taskRuns(before.wakers, now), now, signals });
   // Topics whose work ended close by themselves: a detached sweep of the brain, at most once in some hours (auto-close.mjs).
   startSweep(ctx, { now });
   // Facts about people the conversations of the machine hold go into their records (people-harvest.mjs), detached too.

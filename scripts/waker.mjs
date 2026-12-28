@@ -130,6 +130,9 @@ export function taskScans(wakers, transcriptPath, min) {
   return [...by].filter(([file]) => file).map(([file, ws]) => ({ file, bytes: taskScanBytes(ws, file, file === transcriptPath ? min : 0) })).filter((s) => s.bytes > 0);
 }
 
+/** A background task or agent of the thread may still run (a schedule without a task is none): the end of a turn keeps the files it reads. */
+export const taskRuns = (wakers, now = Date.now()) => (wakers || []).some((w) => (w.kind !== 'scheduler' || w.tasks?.length) && Date.parse(w.until) > now);
+
 /** Wakers without those whose tasks all ended: the harness rings nobody for them any more (operator 2026-11-13: a release
  * notified 1 h before still counted for 2 h, so "Stav: hotovo" passed with a next step in the handover). */
 export function withoutFinished(wakers, finished) {
