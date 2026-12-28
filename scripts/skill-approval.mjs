@@ -55,11 +55,21 @@ export function stampedYes(brainDir, thread, right, name) {
  */
 export const isOpenFile = (patterns, file) => patterns.some((p) => new RegExp(`^${String(p).split('*').map(escapeRe).join('.*')}$`).test(file));
 
+/**
+ * The thread that keeps a group of skills (policy topics.skill_proposals: { "<name prefix>": "<project>/<topic>" }), or null.
+ * Operator 2026-12-28: a proposal for a skill of the shop came to the maintainer of the workflow, who does not keep it.
+ */
+export function proposalAddress(policy, name) {
+  const hit = Object.entries(policy?.topics?.skill_proposals || {}).find(([prefix]) => name === prefix || name.startsWith(`${prefix}-`));
+  return hit ? String(hit[1]) : null;
+}
+
 /** What to do where the approver is not: the words of a refusal. */
-export function askApprover(right, name) {
+export function askApprover(right, name, policy = null) {
   if (right.machines && !right.machines.length) return `policy skills.approver_machine is empty, so no yes can be checked: on the machine of ${right.who} run brain.mjs approver "${right.who}" --machine <its id>`;
+  const to = proposalAddress(policy, name);
   const where = right.machines ? `on ${right.machines.join(', ')}` : 'on their machine';
-  return `Approval: ${right.who} answers ${where}; a dialog or a word of the operator of this machine (${machineName()}) is not their yes, so do not ask here whether ${right.who} approved. Send the whole proposal (skill ${name}, what changes, why) by comms.mjs send --maintainer --level assist, or to a thread of this brain ${where}; their answer comes as a message with the stamp of an operator (comms send --stamp) that names the skill, read it with comms receive and save again with --approved "<their words>"`;
+  return `Approval: ${right.who} answers ${where}; a dialog or a word of the operator of this machine (${machineName()}) is not their yes, so do not ask here whether ${right.who} approved. Send the whole proposal (skill ${name}, what changes, why) ${to ? `by comms.mjs send --to ${to} --level assist: that thread keeps these skills and gets the yes of ${right.who}, the maintainer of the workflow does not (--maintainer only when that topic is closed)` : `by comms.mjs send --maintainer --level assist, or to a thread of this brain ${where}`}; their answer comes as a message with the stamp of an operator (comms send --stamp) that names the skill, read it with comms receive and save again with --approved "<their words>"`;
 }
 
 /** Unified diff of two states of the skill files ({ name: text }) without the tests. */

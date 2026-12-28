@@ -99,8 +99,19 @@ export function itemsLine(brainDir, topics) {
   return parts.length ? parts.join('; ') : null;
 }
 
-/** The items of the reply, the same in the line of every turn and in the line `save handover` prints. */
-export const ITEMS_FORM = (line) => `an item for the operator you add in this turn goes in full, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK}; a reply that ends "**Stav:** otázka" also writes the item it waits on, word for word from the handover (the operator answers what the reply shows, not the link); the other items of the handover are not repeated, the line "${line}" before the state line names them (the counts at the end of the turn)`;
+const REPEATED_QUESTIONS = 3;
+/**
+ * The open questions a reply repeats in full: those of a turn the operator did not start (operator 2026-12-28: "otvorene
+ * body/otazky sa stracaju … lebo ti chopi posta"). Its reply pushes the earlier one out of their sight: of 46 such turns of
+ * a week that followed an open question 14 ended without its text. In the operator's own turn (`own`: they wrote in it;
+ * the notice of a finished background task is none) the line is enough (2026-12-11).
+ */
+export const repeatedQuestions = (topics, own) => (own ? [] : topics.flatMap((t) => handoverQuestions(t.handover) || []).slice(0, REPEATED_QUESTIONS));
+
+/** The items of the reply, the same in the line of every turn and in the line `save handover` prints. `repeat`: repeatedQuestions. */
+export const ITEMS_FORM = (line, repeat = []) => repeat.length
+  ? `the operator did not start this turn and its reply pushes the earlier one out of their sight: write ${repeat.length === 1 ? 'this open question' : 'these open questions'} of the handover again, in full, numbered under ${QUESTIONS_MARK}, so that each is understood without the history (what it is about, why it is asked, your recommendation), never "see above": ${repeat.map((q, i) => `${i + 1}. ${String(q).trim().slice(0, 700)}`).join(' ')} One the work of this turn answered leaves the handover instead. A new item goes there in full too; the line "${line}" before the state line names the rest (the counts at the end of the turn)`
+  : `an item for the operator you add in this turn goes in full, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK}; a reply that ends "**Stav:** otázka" also writes the item it waits on, word for word from the handover (the operator answers what the reply shows, not the link); the other items of the handover are not repeated, the line "${line}" before the state line names them (the counts at the end of the turn)`;
 
 /**
  * The end of the reply the facts give now, one line `save handover` prints (operator 2026-12-06: Stop refuses a reply whose
@@ -113,7 +124,7 @@ export function replyEndLine(state, held, { now = Date.now(), isMain = () => fal
   const facts = held.map((t) => topicFacts(t, alarms, { turnEnd: now, now, itemsOnly: isMain(t) }));
   if (!facts.length || facts.some((f) => f.questions === null || f.tasks === null)) return null;
   const line = brainDir ? itemsLine(brainDir, held) : null;
-  const parts = [line ? ITEMS_FORM(line) : null];
+  const parts = [line ? ITEMS_FORM(line, repeatedQuestions(held, !state?.turn_started_at || state.progress_at === state.turn_started_at)) : null];
   const waits = facts.some((f) => f.next.length) || alarms.timers.length || alarms.background.length;
   const stateText = summaryState(facts) === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
     : waits ? '"**Stav:** čakám (na <what>)" (a next step, a timer or a background task)'

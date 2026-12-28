@@ -43,6 +43,9 @@ test('the Stop hook writes the hidden handover block and the reply items, leaves
     assert.equal(fx.read(link[1], '/').split('\n')[Number(link[2]) - 1], '## Otvorené otázky');
     assert.equal(stop('Ďalej.\n\n**Otázky na operátora:**\n1. A čo DNS?\n\nOtázky: 2, Úlohy: 0\n\n**Stav:** otázka').decision, undefined);
     assert.deepEqual(handoverQuestions(handover()), ['Mám to nasadiť?', 'A čo DNS?']);
+    // A turn of the mail hides the earlier reply: the agent is told to write the open questions again (operator 2026-12-28).
+    assert.match(prompt(fx, 'turn interrupted, continue from handover'), /these open questions of the handover again, in full.*1\. Mám to nasadiť\? 2\. A čo DNS\?/);
+    assert.doesNotMatch(prompt(fx, 'pokračuj'), /open questions of the handover again/);
     // A reply without the blocks, or with an item saved already, removes and doubles nothing: v2.0.135 emptied the
     // questions the operator never saw when the reply had the state line alone.
     prompt(fx, 'pokračuj');

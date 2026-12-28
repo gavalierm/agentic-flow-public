@@ -108,6 +108,7 @@ Hodnoty určil agent (operátor delegoval rozhodnutie, 2026-10-31). Sú to vých
 | Netriviálna zmena: počet súborov | viac ako 5 súborov v jednej operácii | P-018 | hromadná operácia |
 | Okno kompakcie | 200 000 tokenov | P-026 | kvalita pri veľkom okne klesá skôr, ako sa naplní |
 | Vek nespracovaného zlyhania pre signál | 7 dní | P-030 | týždeň bez spracovania je zabudnuté poučenie |
+| Vlákno, ktoré spravuje skupinu skillov a dostáva návrhy na ich zmenu (`topics.skill_proposals`: `{"<začiatok mena>": "<projekt>/<téma>"}`) | prázdne (návrh ide správcovi) | P-005 | platí iba adresa pošty; súhlas dáva ďalej schvaľovateľ |
 | Schvaľovateľ skillov (`skills.approver`) a jeho stroje (`skills.approver_machine`) | prázdne (bez schválenia) | P-003, P-005 | projekt môže určiť človeka, ktorý skilly schvaľuje; súhlas platí iba z jeho stroja; nastaví `brain.mjs approver` |
 | Prah opakovania odvodenia | 2 výskyty | P-006 | druhé odvodenie už je plytvanie |
 | Výsledok subagenta | bez pevného limitu; dĺžku podľa povahy tasku určí zadanie (SubagentStop vynúti iba „Failures“) | P-027 | záver so zdrojmi, nie obsah |

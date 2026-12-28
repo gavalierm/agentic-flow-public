@@ -1182,7 +1182,7 @@ function requireSkillApproval(ctx, name, before, next, { scripts = [], open = []
   const why = more || (diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its text (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; '));
   // report-b75ba47e: the refusal named only --approved, so threads asked the operator for the approval of a bug fix.
   const fixWay = before === null || fix ? '' : `A fix needs no approval: an edit that fixes a bug (the skill did something it should not) saves again with --fix bug --reason "<what the skill did that it should not>"; one that adapts the skill to a supplier change the operator confirmed, with --fix supplier --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words>" (${FIX_RULE}). `;
-  const ask = right.here ? `Approval: give ${right.who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>"` : askApprover(right, name);
+  const ask = right.here ? `Approval: give ${right.who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>"` : askApprover(right, name, ctx.policy);
   fail(`skill ${name}: this brain saves a skill only with the approval of ${right.who} (${right.machines ? 'policy skills.approver' : 'the author of the skill'}); ${why}. ${fixWay}${ask}. Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
 }
 
@@ -1193,7 +1193,7 @@ function requireSkillApproval(ctx, name, before, next, { scripts = [], open = []
 function requireApprover(ctx, brainDir, policy, name, what, rel = null) {
   const right = skillApprover(brainDir, policy, rel);
   if (!right || right.here || stampedYes(ctx.brainDir, ctx.thread, right, name)) return;
-  fail(`skill ${name}: ${what} needs the approval of ${right.who}; nothing written. ${askApprover(right, name)}`);
+  fail(`skill ${name}: ${what} needs the approval of ${right.who}; nothing written. ${askApprover(right, name, policy)}`);
 }
 
 /** The changed files of an edit, before and after, without the tests: what notOnlyFix reads. */

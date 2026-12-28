@@ -25,7 +25,7 @@ import { startScout } from '../scripts/scout.mjs';
 import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK, topicPromptPatch } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine } from '../scripts/auto-close.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
-import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, ITEMS_FORM } from '../scripts/topic-turn.mjs';
+import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, repeatedQuestions, ITEMS_FORM } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
 
@@ -573,10 +573,10 @@ export async function run(input) {
   // The operator's own words may settle an item the handover holds for them (answer, done, refusal, another way): one line.
   const operatorItems = turnSource === 'operator' && ownPlain(input.prompt) ? operatorItemsLine(workTopics) : null;
   if (operatorItems) extras.push(operatorItems);
-  // Operator 2026-12-11: the reply names the items of the handover by one line with a link, it does not repeat them. Every
-  // turn that ends with a reply gets the line (a bell turn too); nothing checks it at Stop.
+  // Operator 2026-12-11: the reply names the items of the handover by one line with a link, it does not repeat them;
+  // a turn the operator did not start repeats the open questions (operator 2026-12-28). Every turn that ends with a reply gets the line (a bell turn too); nothing checks it at Stop.
   const itemsNamed = state && !protocolOnly ? itemsLine(ctx.brainDir, workTopics) : null;
-  if (itemsNamed) extras.push(`${ITEMS_FORM(itemsNamed)} (P-061)`);
+  if (itemsNamed) extras.push(`${ITEMS_FORM(itemsNamed, repeatedQuestions(workTopics, turnSource === 'operator' && !!ownPlain(input.prompt)))} (P-061)`);
   // P-012: an operator task (no bell, no question, no done/nudge/save/error phrase) while the thread holds a work topic: a judge
   // compares the task with the topic subject in the background; PreToolUse refuses the first write of the turn once on a mismatch.
   // flow-public#72: a thread holding several work topics: the task is judged against all of them, not only the first.
