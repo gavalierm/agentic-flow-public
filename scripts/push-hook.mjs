@@ -5,14 +5,13 @@
 // PostToolUse reports it once (pushFailureLines).
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRemote, toPosix } from './util.mjs';
+import { git, gitRemote, readText, toPosix } from './util.mjs';
 
 export const HOOKS_DIR = 'workflow-hooks';
 export const PUSH_FAILED = 'workflow-push-failed';
 // Hooks git runs in a working tree: each one is passed on to the repo's own (a check of the repo must not get lost).
 const GIT_HOOKS = ['applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'post-rewrite', 'pre-auto-gc', 'reference-transaction', 'push-to-checkout', 'post-index-change', 'sendemail-validate'];
 
-const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 /** Absolute git dir of a worktree, or null. */
 export function gitDirOf(dir) {
@@ -20,23 +19,28 @@ export function gitDirOf(dir) {
   return r.ok ? r.stdout : null;
 }
 
-/** Shell lines that find the repo's own hook folder (the one the worktree had before) into $orig. */
-function origLines(before) {
-  return [
-    `orig=${shq(before || '')}`,
-    'if [ -z "$orig" ]; then orig="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"; fi',
-    'case "$orig" in /*) ;; *) orig="$(git rev-parse --show-toplevel)/$orig" ;; esac',
-  ];
+/**
+ * Shell lines that find the repo's own hook folder into $orig when the hook runs: core.hooksPath outside this worktree (the
+ * repo, the user, the system: the last one wins), else <common dir>/hooks. Not at the install: a repo whose hooks were turned
+ * on later (`git config core.hooksPath scripts/hooks`) ran none of them in its worktrees (report-ce10b3b6).
+ */
+const ORIG_LINES = [
+  'orig=',
+  "while IFS='\t' read -r scope value; do [ \"$scope\" = worktree ] || orig=\"$value\"; done <<EOF",
+  '$(git config --show-scope --type=path --get-all core.hooksPath)',
+  'EOF',
+  'if [ -z "$orig" ]; then orig="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"; fi',
+  'case "$orig" in /*|[A-Za-z]:[/\\\\]*) ;; *) orig="$(git rev-parse --show-toplevel)/$orig" ;; esac',
+];
+
+function wrapper(name) {
+  return ['#!/bin/sh', `# workflow (plan O16): runs the repo's own ${name} hook; written by the workflow, do not edit`, ...ORIG_LINES, `if [ -x "$orig/${name}" ]; then exec "$orig/${name}" "$@"; fi`, 'exit 0', ''].join('\n');
 }
 
-function wrapper(name, before) {
-  return ['#!/bin/sh', `# workflow (plan O16): runs the repo's own ${name} hook; written by the workflow, do not edit`, ...origLines(before), `if [ -x "$orig/${name}" ]; then exec "$orig/${name}" "$@"; fi`, 'exit 0', ''].join('\n');
-}
-
-function postCommit(before) {
+function postCommit() {
   return ['#!/bin/sh',
     '# workflow (spec 3.7, plan O16): every commit of a topic or task branch is pushed at once; written by the workflow',
-    ...origLines(before),
+    ...ORIG_LINES,
     'if [ -x "$orig/post-commit" ]; then "$orig/post-commit" "$@"; fi',
     'branch="$(git symbolic-ref --quiet --short HEAD)" || exit 0',
     'case "$branch" in topic/*) ;; *) exit 0 ;; esac',
@@ -51,8 +55,8 @@ function postCommit(before) {
 }
 
 /**
- * Install the hooks of the worktree `dir` (idempotent): core.hooksPath of this worktree only (extensions.worktreeConfig)
- * points to `<git dir>/workflow-hooks`, which pushes after each commit and passes every hook on to the repo's own folder.
+ * Install the hooks of the worktree `dir` (idempotent; hooks of an older version are written again): core.hooksPath of this
+ * worktree only (extensions.worktreeConfig) points to `<git dir>/workflow-hooks`, which pushes after each commit and passes every hook on to the repo's own folder.
  * Returns { installed, already, error }.
  */
 export function installPushHook(dir) {
@@ -60,16 +64,11 @@ export function installPushHook(dir) {
   if (!gitDir) return { installed: false, error: `${toPosix(dir)} is no git worktree` };
   const hooks = path.join(gitDir, HOOKS_DIR);
   const own = git(['config', '--worktree', '--get', 'core.hooksPath'], { cwd: dir });
-  if (own.ok && path.resolve(own.stdout) === path.resolve(hooks) && fs.existsSync(path.join(hooks, 'post-commit'))) return { installed: false, already: true };
-  // The hook folder the worktree runs before ours: core.hooksPath of the repo (its shared config, else the global one),
-  // else <common dir>/hooks.
-  const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir });
-  const shared = [['--file', path.join(common.stdout, 'config')], ['--global']].map((scope) => git(['config', ...scope, '--get', 'core.hooksPath'], { cwd: dir })).find((r) => r.ok && r.stdout);
-  const before = shared ? shared.stdout : '';
+  if (own.ok && path.resolve(own.stdout) === path.resolve(hooks) && readText(path.join(hooks, 'post-commit'), '') === postCommit()) return { installed: false, already: true };
   fs.mkdirSync(hooks, { recursive: true });
   for (const name of GIT_HOOKS) {
     const file = path.join(hooks, name);
-    fs.writeFileSync(file, name === 'post-commit' ? postCommit(before) : wrapper(name, before));
+    fs.writeFileSync(file, name === 'post-commit' ? postCommit() : wrapper(name));
     fs.chmodSync(file, 0o755);
   }
   const ext = git(['config', 'extensions.worktreeConfig', 'true'], { cwd: dir });
