@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { git, localTime, readJson, writeJson, relPosix, machineConfigDir } from './util.mjs';
 import { tryLock } from './lock.mjs';
-import { machineRoot, brainExists, BRAIN_COMMIT_TAG, DOMAIN_MARKER } from './config.mjs';
+import { machineRoot, sameMachine, brainExists, BRAIN_COMMIT_TAG, DOMAIN_MARKER } from './config.mjs';
 import { domainBrains, subdirs } from './stores.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
 import { layoutOf, dataPath } from './layout.mjs';
@@ -113,7 +113,7 @@ export function topicFindings(rec, { now = Date.now(), hours = STALE_HOURS, last
   }
   const owes = owed.some((w) => w && w.from_topic === rec.id);
   const doneFor = ms(lastPush) === null ? Infinity : (ms(now) - ms(lastPush)) / 3600_000;
-  if (turn.state === DONE && topic.mode !== 'discussion' && !owes && doneFor >= hours) out.push({ kind: 'done', since: lastPush });
+  if (turn.state === DONE && topic.mode !== 'discussion' && !owes && doneFor >= hours) out.push({ kind: 'done', since: lastPush, machine: holder.machine || null });
   return out;
 }
 
@@ -285,6 +285,14 @@ export function writeOverviewState(state, env = process.env) {
  * two writes mailed 16 known findings as new (00:00 and 10:30 the next day).
  */
 export const lockOverviewRun = (env = process.env) => tryLock(`${overviewStateFile(env)}.lock.d`, { staleMs: 30 * 60_000 });
+
+/**
+ * This machine mails the finding: the machine that holds the topic does, because two machines with the same brain mailed
+ * each finding twice (2026-12-27). Another machine mails it only after twice the limit, when the holder's machine did not
+ * act and may be gone. A topic without a holder and a stuck step are mailed by every machine.
+ */
+export const mailedHere = (f, { hours = IDLE_DAYS * 24, now = Date.now(), env = process.env } = {}) => !f.machine || !f.since || sameMachine(f.machine, env)
+  || ms(now) - ms(f.since) >= 2 * hours * 3600_000;
 
 /** Findings not mailed yet: those whose key the state does not hold. */
 export const newFindings = (findings, state) => findings.filter((f) => !(state?.keys || []).includes(findingKey(f)));

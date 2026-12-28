@@ -30,7 +30,7 @@
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { runClient, commsSettings, supervisorOf, parseAddress, addressArgs } from '../scripts/comms.mjs';
-import { overview, overviewLines, findingLine, overviewKeys, newFindings, readOverviewState, writeOverviewState, lockOverviewRun, machineWork, workLines, sinceTime } from '../scripts/overview.mjs';
+import { overview, overviewLines, findingLine, overviewKeys, newFindings, mailedHere, idleHours, readOverviewState, writeOverviewState, lockOverviewRun, machineWork, workLines, sinceTime } from '../scripts/overview.mjs';
 import { preRelease, preReleaseLines } from '../scripts/pre-release.mjs';
 import { missed, missedLines, moveMarks } from '../scripts/missed.mjs';
 
@@ -85,11 +85,12 @@ try {
       const ctx = loadContext({ project: args.project, requireBrain: false });
       const res = overview({ root, ctx, now });
       const state = readOverviewState();
-      const fresh = newFindings(res.findings, state);
-      const keys = overviewKeys(state, res);
+      const mine = res.findings.filter((f) => mailedHere(f, { hours: idleHours(ctx.policy), now }));
+      const fresh = newFindings(mine, state);
+      const keys = overviewKeys(state, { ...res, findings: mine });
       if (!fresh.length) {
         writeOverviewState({ keys, at: new Date(now).toISOString() });
-        out(`overview: ${res.findings.length ? `${res.findings.length} finding(s), none new` : 'nothing waits'}; the supervisor is not woken`);
+        out(`overview: ${res.findings.length ? `${mine.length} finding(s) of this machine, none new` : 'nothing waits'}; the supervisor is not woken`);
       } else {
         const sup = supervisorOf(ctx.policy);
         const s = commsSettings(ctx);
@@ -101,8 +102,8 @@ try {
         const dest = addr ? sup.comms : 'the maintainer';
         // The new findings whole, the known ones by name: the mail did not say which one of 17 was new, so its reader judged
         // all of them again (2026-12-27). The names stay, because this mail replaces an unread older one (--supersede-key).
-        const known = res.findings.filter((f) => !fresh.includes(f));
-        const text = [`Prehľad supervisora (overview.mjs, spec 3.9): ${fresh.length} nový nález(y), spolu ${res.findings.length}.`, ...fresh.map((f) => `- ${findingLine(f)}`), ...(known.length ? [`Už nahlásené skôr (${known.length}; znova ich neposudzuj, ak o nich operátor vie): ${known.map((f) => `${f.brain}/${f.id}`).join(', ')}`] : [])].join('\n');
+        const known = mine.filter((f) => !fresh.includes(f));
+        const text = [`Prehľad supervisora (overview.mjs, spec 3.9): ${fresh.length} nový nález(y), spolu ${mine.length}.`, ...fresh.map((f) => `- ${findingLine(f)}`), ...(known.length ? [`Už nahlásené skôr (${known.length}; znova ich neposudzuj, ak o nich operátor vie): ${known.map((f) => `${f.brain}/${f.id}`).join(', ')}`] : [])].join('\n');
         const sent = runClient(ctx, ['send', '--text', '-', '--level', 'assist', ...to, '--supersede-key', 'overview'], { input: text, timeoutMs: 10000 });
         if (!sent.ok) fail(`overview: ${fresh.length} new finding(s), mail to ${dest} failed (${sent.error}); the next run tries again`);
         // Only a sent mail records the findings: a failed one is tried again at the next run.
