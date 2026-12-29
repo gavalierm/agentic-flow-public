@@ -87,6 +87,14 @@ export const SECRET_REPLY_REASON = (hit) => `the reply writes out a secret value
 const VERIFY_OFFER_RE = /^(?:a\s+)?(?:m[áa]m|chce[šs],?\s+aby\s+som|m[ôo]žem|should\s+i|shall\s+i|do\s+you\s+want\s+me\s+to)(?![\p{L}\p{N}])(?:[\s,]+[^\s?]+){0,3}?[\s,]+(?:(?:overi|zisti|preveri|skontrolova|dohľada|vyhľada|preskúma|otestova|vyskúša|prečíta|zmera|porovna)(?:[ťt]|l)|(?:po|pre)zrie[ťt]|(?:po|pre)zrel|verify|check|find\s+out|look\s+into|investigate)(?![\p{L}\p{N}])/iu;
 export const verifyOffer = (reply) => (reply.questions || []).find((q) => VERIFY_OFFER_RE.test(q.trim())) || null;
 export const VERIFY_OFFER_REASON = (item) => `the item "${item.slice(0, 120)}" offers to verify or find out: that is the work, not a question for the operator (P-019, operator 2026-12-22: "Samozrejme over to, veď som sa ťa na to pýtal… tvoja odpoveď mala byť: overil som to a áno/nie, zdroje"). Do it now and answer with the result and its sources, and write the handover block again without that question. Ask the operator only for what the check needs from them (an input, access, a consent to change a live system, a cost), and name it`;
+// Operator 2026-12-29 ("To som musel hľadať za teba?", an agent asked for the IČO of a firm): a fact anyone can look up is
+// found by the agent. Only facts with a public source, and only an item that names no attempt. 30 days before: asked for
+// about 8 times (IČO, the site of a manufacturer, the host of a site), once after a real attempt.
+const PUBLIC_FACT_RE = /(?<![\p{L}\p{N}])(?:IČO|DIČ|IČ\s+DPH|obchodn(?:é|ého)\s+men[oa]|s[íi]dlo\s+(?:firmy|spoločnosti)|web(?:ov[áú]\s+stránk[au])?\s+výrobcu|(?:hostovan|hostiteľ)[\p{L}]*)(?![\p{L}\p{N}])/u;
+const FACT_ASKED_RE = /^(?:prosím,?\s+)?(?:ak[éáýo]|kto|kde|ktor[éáý]|pošli(?:te)?|napíš(?:te)?|doplň(?:te)?|potrebujem|uveď(?:te)?)(?![\p{L}\p{N}])/iu;
+const ATTEMPT_RE = /nenaš|nenájd|skúsil|skúšal|hľadal|sa\s+ned[aá]|proti\s+robotom|captcha/iu;
+export const publicFact = (reply) => [...(reply.questions || []), ...(reply.tasks || [])].find((q) => { const t = q.replace(/^[*_\s]+/, ''); return FACT_ASKED_RE.test(t) && PUBLIC_FACT_RE.test(t) && !ATTEMPT_RE.test(t); }) || null;
+export const PUBLIC_FACT_REASON = (item) => `the item "${item.slice(0, 120)}" asks the operator for a fact with a public source: find it yourself now (a firm: the business or trade register; a manufacturer: a web search; the host of a site: DNS and whois), use it and name the source, and write the handover block again without that item (P-019, operator 2026-12-29: "To som musel hľadať za teba?"). Ask only after an attempt that failed, and say in the item what you tried`;
 // Operator 2026-12-28 (report-cd164941): "ak mám niečo testovať, tak v tej úlohe musí byť priložený aj dočasný súbor, ktorý
 // popisuje step by step… čo mám stlačiť a na čo sa mám zamerať". Only an item that starts with the test ("Otestovať web
 // na dev…"): "Overiť heslo k AP" is no test of a change. The steps are a link to a file anywhere in the reply; the link to
@@ -236,6 +244,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const offer = verifyOffer(reply);
   if (offer) return VERIFY_OFFER_REASON(offer);
+  const fact = publicFact(reply);
+  if (fact) return PUBLIC_FACT_REASON(fact);
   const untold = testWithoutSteps(reply, msg);
   if (untold) return TEST_STEPS_REASON(untold);
   const stale = given.length ? itemAsksGiven(reply.operator, given.map((g) => g.label)) : null;

@@ -7,12 +7,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createLadder, createPace, curlOnce, decodeBody, htmlText } from '../scripts/web.mjs';
+import { createLadder, createPace, curlOnce, decodeBody, htmlText, ladderLine } from '../scripts/web.mjs';
 import { webStop } from '../scripts/site-session.mjs';
 
 const PAGE = `<html><title>Nôž</title><body><h1>Nôž</h1><p>${'Popis noža s cenou. '.repeat(20)}</p></body></html>`;
 const SHELL = '<html><title>App</title><body><div id="root"></div><script src="/a.js"></script></body></html>';
 const BLOCK = '<html><iframe src="/_Incapsula_Resource?x"></iframe>Request unsuccessful. Incapsula incident ID: 1</html>';
+const CF_BLOCK = `<!DOCTYPE html><head>\n<title>Attention Required! | Cloudflare</title></head><body>Sorry, you have been blocked${' '.repeat(5000)}</body>`;
 const ans = (status, body = '', headers = {}) => ({ status, headers: new Headers({ 'content-type': 'text/html', ...headers }), body: Buffer.from(body) });
 const seen = (r) => ({ ...r, html: String(r.body), text: htmlText(String(r.body)) });
 /** A ladder over given answers: { fetch, curl, browser } are functions of the address; calls lists what was sent. */
@@ -30,6 +31,16 @@ test('the first step that brings the page ends the climb; a block page with 200 
   const b = ladder({ fetch: () => ans(200, BLOCK), curl: () => ans(403, '', { 'cf-mitigated': 'challenge' }), browser: () => ans(200, PAGE) });
   assert.equal((await b.get(U)).step, 'browser'); assert.equal(b.used(), 'fetch curl browser');
   assert.equal(webStop(b.root, 'maker.example'), null);
+  // Operator 2026-12-29: the block page of Cloudflare (403, over 5000 characters) ended the climb at fetch.
+  const c = ladder({ fetch: () => ans(403, CF_BLOCK), curl: () => ans(403, CF_BLOCK), browser: () => ans(200, PAGE) });
+  assert.equal((await c.get(U)).step, 'browser');
+});
+
+test('a curl that got a refusal page hands the agent the command of the ladder; an API, a device and the ladder do not', () => {
+  const line = (cmd, out) => ladderLine(cmd, out, 'site.mjs');
+  assert.match(line(`curl -sL "${U}" -o x.html; python3 text.py`, '403\n\nAttention Required! | Cloudflare\nPlease enable cookies.'), /site\.mjs get https:\/\/www\.maker\.example\/p ;/);
+  assert.match(line(`wget -qO- ${U}`, '<title>Just a moment...</title>'), /by the ladder/);
+  for (const [cmd, out] of [[`curl -s ${U}`, '{"error":{"code":403}}'], ['curl -s http://localhost:8080/', CF_BLOCK], [`node site.mjs get ${U} # not curl`, CF_BLOCK], ['cat page.html', CF_BLOCK]]) assert.equal(line(cmd, out), null, cmd);
 });
 
 test('a page without text, or without the expected text, goes to the browser and skips curl', async () => {

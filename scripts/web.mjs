@@ -12,7 +12,7 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { bareDomain, domainOfUrl, tempoFile, webStop, webStops } from './site-session.mjs';
-import { readJson, writeJson } from './util.mjs';
+import { escapeRe, readJson, writeJson } from './util.mjs';
 import { withLock } from './lock.mjs';
 
 export const LADDER = ['fetch', 'curl', 'browser'];
@@ -44,7 +44,10 @@ export function entryOf(policy, url) {
 }
 
 // What a page says about the tool (texts measured on sites of manufacturers, 2026-12).
-export const isBlockPage = (html) => html.length < 5000 && /_Incapsula_Resource|Incapsula incident ID/i.test(html);
+const CLOUDFLARE_BLOCK = 'Attention Required! | Cloudflare';
+/** A block that no wait lifts (a challenge settles by itself in a browser). */
+const isFinalBlock = (html) => new RegExp(`<title>\\s*${escapeRe(CLOUDFLARE_BLOCK)}`, 'i').test(html);
+export const isBlockPage = (html) => (html.length < 5000 && /_Incapsula_Resource|Incapsula incident ID/i.test(html)) || isFinalBlock(html);
 export const isChallengePage = (html) => /<title>\s*Just a moment|cf_chl_opt/i.test(html);
 export const isCaptchaPage = (html) => html.length < 5000 && (/<title>[^<]*(captcha|verify you are human|security check)/i.test(html) || /g-recaptcha|recaptcha\/api\.js|hcaptcha\.com|cf-turnstile|verify you are human/i.test(html));
 const isCaptchaUrl = (u) => /captcha|are-you-human|verify-human|bot-?check/i.test(String(u ?? ''));
@@ -116,7 +119,7 @@ export async function browserVisit(browser, url, { wait = null, timeoutMs = TIME
     page.on('response', (r) => { try { if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) last = r; } catch { /* a closed frame */ } });
     const first = await page.goto(url, { waitUntil: 'networkidle2', timeout: timeoutMs });
     let html = await page.content();
-    if (isChallengePage(html) || isBlockPage(html)) {
+    if (!isFinalBlock(html) && (isChallengePage(html) || isBlockPage(html))) {
       await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: CHALLENGE_WAIT_MS }).catch(() => null);
       html = await page.content();
     }
@@ -126,6 +129,18 @@ export async function browserVisit(browser, url, { wait = null, timeoutMs = TIME
     const text = await page.evaluate(() => `${document.title}\n\n${document.body ? document.body.innerText : ''}`);
     return { status, headers: new Headers({ 'content-type': 'text/html; charset=utf-8', 'retry-after': res?.headers()?.['retry-after'] ?? '' }), html, text, url: page.url() };
   } finally { await page.close().catch(() => {}); }
+}
+
+/**
+ * Operator 2026-12-29 ("ako je možné, že keď ťa blokuje, si nepoužil rebrík?"): a curl or wget of the agent brought a page
+ * that refuses the tool. The line gives the command of the ladder, or null. Only these pages: a bare 403 is mostly an API,
+ * a device or the agent's own site (45 of 64 refusals in three weeks). The output may be the page or its text.
+ */
+export function ladderLine(command, output, script) {
+  if (!/\b(?:curl|wget)\b/.test(command) || /\bsite\.mjs\b/.test(command)) return null;
+  const url = /https?:\/\/[^\s"'`;|&)<>]+/.exec(command)?.[0];
+  if (!url || isLocalUrl(url) || !(output.includes(CLOUDFLARE_BLOCK) || /^\s*Just a moment\.\.\./m.test(output) || isChallengePage(output) || isBlockPage(output))) return null;
+  return `the site refused curl, not the page: read it by the ladder (fetch, curl, browser), one command: node ${script} get ${url.includes('$') ? '<url>' : url} ; when it is refused too, take another public source, do not ask the operator for what is public (workflow:browser)`;
 }
 
 /** Why this answer stops the site ({ ms, reason }), or null. */

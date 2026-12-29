@@ -190,7 +190,7 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [shown, browserLine(input), helperLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
+  const lines = [shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
 }
 
@@ -213,11 +213,24 @@ export function browserLine(input, link = pageLink, loads = fileOutsideLoads) {
   return `${address ? `this page opens in the browser: ${address} ;` : `the address that opens this page in the browser: node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${toPosix(abs)} ;`} give it in the reply as a Markdown link "Otvoriť v prehliadači" (P-077)${out.length ? `. But ${outsideLine(toPosix(abs), out)}` : ''}`;
 }
 
+/** The output of a shell call as one text, '' for another tool. */
+function shellOutput(input) {
+  if (input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') return '';
+  const r = input.tool_response || {};
+  return [input.error, r.error, r.stderr, r.stdout, typeof r === 'string' ? r : ''].filter((x) => typeof x === 'string').join('\n');
+}
+
+/** ladderLine of scripts/web.mjs (loaded only for a command with curl or wget), or null. */
+export async function refusedLine(input) {
+  const command = String(input.tool_input?.command || '');
+  if (!/\b(?:curl|wget)\b/.test(command)) return null;
+  const { ladderLine } = await import('../scripts/web.mjs');
+  return ladderLine(command, shellOutput(input), toPosix(path.join(PLUGIN_ROOT, 'bin', 'site.mjs')));
+}
+
 /** The lines of scripts/foreign-edits.mjs for a shell call whose output holds git's refusal over local changes, or []. */
 function blockedOutput(ctx, input) {
-  if (input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') return [];
-  const r = input.tool_response || {};
-  const text = [input.error, r.error, r.stderr, r.stdout, typeof r === 'string' ? r : ''].filter((x) => typeof x === 'string').join('\n');
+  const text = shellOutput(input);
   if (!text.includes('would be overwritten by')) return [];
   const cwd = input.cwd || process.cwd();
   try { return blockedLines(ctx, text, [...shellDirs(String(input.tool_input?.command || ''), cwd), ctx.projectDir]); } catch { return []; }
