@@ -468,7 +468,9 @@ export function operatorProfile(env = process.env) {
     while (kept.length > 1 && kept.join('\n').length > PROFILE_CHARS) if (/^\s*- /.test(kept.pop())) left += 1;
     body = `${kept.join('\n').trimEnd()}\n(${left} more fact(s) of the last sections: ${toPosix(file)})`;
   }
-  if (sectionText(p, 'sukromne')) body += `\n(private notes are not shown: ${toPosix(file)}, section ${SECTIONS.sukromne})`;
+  // The line says what the notes are about: with "not shown" alone the agent did not know the fact was there and asked the
+  // operator whether they pay VAT (operator 2026-12-29, report-b1d20166). Paired test: the file read in 5 of 5 runs, 3 of 5 before.
+  if (sectionText(p, 'sukromne')) body += `\n(private notes are not shown; they are about the circumstances of the operator, such as work, trade licence and invoicing, income, family, health: read the file before you ask the operator about themselves or build on an assumption about them, and quote none of it in a text for others: ${toPosix(file)}, section ${SECTIONS.sukromne})`;
   const head = `operator (${path.basename(repo.profile)} → ${p.path}): ${p.name}${p.aliases.length ? `, aliases ${p.aliases.join(', ')}` : ''}; the writer in this thread is this operator unless they introduce themselves (spec 6.1)`;
   return { lines: [head, ...(body ? [body] : [])], person: p };
 }
