@@ -14,6 +14,8 @@ export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.u
 export const SETTLE_CONFLICT = 'settle it yourself, with no question to the operator: read both versions, keep what is right, else the newer one (P-040)';
 /** Folder of the machine files of the workflow (projects root, pins, mail of the machine, timer and watch indexes). */
 export const machineConfigDir = (env = process.env) => path.join(env.HOME || os.homedir(), '.config', 'agentic-flow');
+/** The configuration file of the installation; WORKFLOW_INSTALL_CONFIG replaces it (tests never read the real one). */
+export const installConfigFile = (env = process.env) => env.WORKFLOW_INSTALL_CONFIG || path.join(machineConfigDir(env), 'config.json');
 /** Folder of machine files the workflow can make again (the browser driver of scripts/browser.mjs); not in git, not config. */
 export function machineCacheDir(env = process.env, platform = process.platform) {
   const home = env.HOME || os.homedir();

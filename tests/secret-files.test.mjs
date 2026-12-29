@@ -54,3 +54,22 @@ test('hooks: the thread may rm the secret file it got; Stop removes what is left
     assert.deepEqual(readThreadState(fx.brain, fx.thread).secret_files, []);
   } finally { fs.rmSync(path.resolve(dir, '..', '..', '..'), { recursive: true, force: true }); fx.cleanup(); }
 });
+
+// report-8b702400 (operator 2026-12-29): the access to a server is asked from the persona that manages it, the operator only after it.
+test('request_secret and an item for a server access go to the server persona first; without the setting, for another secret or after its no they pass', () => {
+  const fx = setup();
+  try {
+    fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    const config = path.join(fx.root, 'install.json');
+    fs.writeFileSync(config, '{"server_persona":"sysop"}');
+    const env = { WORKFLOW_INSTALL_CONFIG: config };
+    const card = (label, reason, e = env) => fx.hook('pre-tool-use.mjs', { tool_name: 'mcp__t3-code__request_secret', tool_input: { label, reason } }, { env: e });
+    const no = card('Cloudflare API token', 'wrangler deploy');
+    assert.equal(decision(no), 'deny');
+    assert.match(no.json.hookSpecificOutput.permissionDecisionReason, /send --to @sysop\/main --level blocker/);
+    for (const r of [card('Cloudflare API token', 'wrangler deploy', {}), card('Kód z prihlásenia Google', 'účet Analytics'), card('FTP prístup k webu', 'Sysop ho nemá.')]) assert.equal(decision(r), null);
+    const end = (item) => JSON.stringify(fx.hook('stop.mjs', { last_assistant_message: `Hotovo.\n\n**Otázky na operátora:**\n1. ${item}\n\n**Stav:** otázka` }, { env }).json);
+    assert.match(end('Odkiaľ mám vziať token Cloudflare pre web?'), /@sysop\/main/);
+    assert.doesNotMatch(end('Mám cez SSH prístup zmazať staré logy?'), /@sysop\/main/);
+  } finally { fx.cleanup(); }
+});

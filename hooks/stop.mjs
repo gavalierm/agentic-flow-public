@@ -33,11 +33,11 @@ import path from 'node:path';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
-import { removeSecretFiles, secretInReply, itemAsksGiven } from '../scripts/secrets.mjs';
+import { removeSecretFiles, secretInReply, itemAsksGiven, serverPersona, itemAsksServer, SERVER_ASK_REASON } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight, pushLater, hasRemote } from '../scripts/brain.mjs';
-import { recordTurn, isMainTopic, readObligationsAsync, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
+import { recordTurn, isMainTopic, readObligationsAsync, commsProjectName, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
@@ -52,7 +52,7 @@ import { transcriptTail, transcriptTurnTools, TRANSCRIPT_TAIL } from '../scripts
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
 import { brainName } from '../scripts/brain-id.mjs';
 import { knownBrains } from '../scripts/update.mjs';
-import { escapeRe } from '../scripts/util.mjs';
+import { escapeRe, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { clearHelpers, backupFolders, pruneBackups, pruneSeries, sizeLine, clearSkillCopies, skillCopiesLine, SIZE_CHECK_MS } from '../scripts/work-classes.mjs';
 import { TMP_WARN_BYTES } from '../scripts/leftovers.mjs';
 import { consolidationOrder } from '../scripts/index.mjs';
@@ -231,8 +231,11 @@ export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unrea
 
 export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
+/** The persona of the server when this project is not its own, or null (report-8b702400). */
+const otherKeeper = (ctx) => { const k = serverPersona(); return k && commsProjectName(ctx) !== k ? k : null; };
+
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null, given = [] }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null, given = [], keeper = null }) {
   const secret = secretInReply(msg);
   if (secret) return SECRET_REPLY_REASON(secret);
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
@@ -246,6 +249,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (offer) return VERIFY_OFFER_REASON(offer);
   const fact = publicFact(reply);
   if (fact) return PUBLIC_FACT_REASON(fact);
+  const server = keeper && itemAsksServer(reply.operator, keeper);
+  if (server) return `the item "${server.slice(0, 120)}" is not for the operator: ${SERVER_ASK_REASON(keeper, toPosix(path.join(PLUGIN_ROOT, 'bin', 'comms.mjs')))}; write the handover block again without that item`;
   const untold = testWithoutSteps(reply, msg);
   if (untold) return TEST_STEPS_REASON(untold);
   const stale = given.length ? itemAsksGiven(reply.operator, given.map((g) => g.label)) : null;
@@ -384,7 +389,7 @@ export async function run(input) {
   // the second attempt passes (10.3) and the next turn gets the line.
   const left = typeof msg === 'string' ? uncommittedShared(before.own_edits) : [];
   if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
-  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg, reply?.state === 'hotovo'), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at) }) : null;
+  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg, reply?.state === 'hotovo'), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at), keeper: otherKeeper(ctx) }) : null;
   const vague = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? vagueBrain(msg, () => machineBrainNames(ctx.brainDir)) : null;
   // The transcript is read only for a reply that admits an error (about 5 turns a day on this machine).
   const admitted = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? ownErrorAdmission(msg) : null;

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from './layout.mjs';
+import { escapeRe, installConfigFile, readJson } from './util.mjs';
 
 /**
  * Folder of secrets inside local/ (operator 2026-11-16): values as KEY=value lines in `<služba>.env`, secret files
@@ -239,3 +240,27 @@ export function removeSecretFiles(files) {
   for (const f of (files || []).filter(isT3SecretFile)) { try { if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); n += 1; } } catch { /* T3 removes it after 24 h */ } }
   return n;
 }
+
+/*
+ * Operator 2026-12-29 (report-8b702400: "ask the persona of the server, do not bother me with it"): the access to a server, a hosting or DNS is
+ * a matter of the persona that manages them (`server_persona` of the installation, a mail name), not of the operator. In
+ * 30 days other threads asked the operator for it about 14 times, 5 cards on the last day. An ask that names the persona
+ * ("@persona has none") passes: only then the operator is the one who has it. No `server_persona`: nothing is checked.
+ */
+const SERVER_RE = /(?<![a-z0-9])(?:s?ftp|ssh|cloudflare|wrangler|hosting[a-z]*|dns)(?![a-z0-9])/;
+const ACCESS_RE = /(?<![a-z])(?:pristup|token|hesl|kluc|prihlas|ucet|access|password|credential|login)/;
+const ASK_RE = /(?<![a-z])(?:da[jt]|dajte|dodaj|dodat|posl[iae]|poslat|posles|odkial|zariad|zriad|dostat|mas tam|potrebujem|treba|prihlas sa|zaloz|vytvor|vypyt|give|send|provide)(?![a-z]{4})/;
+export function serverPersona(env = process.env) {
+  const name = readJson(installConfigFile(env), null)?.server_persona;
+  return typeof name === 'string' && /^[a-z0-9][\w-]*$/i.test(name) ? name.toLowerCase() : null;
+}
+const names = (t, persona) => new RegExp(`(?<![a-z0-9])@?${escapeRe(plain(persona))}[a-z]{0,3}(?![a-z0-9])`).test(t);
+/** The card (request_secret) asks the operator for an access to a server and does not name the persona. */
+export function cardAsksServer(toolInput, persona) {
+  const ti = toolInput || {};
+  const t = plain([ti.label, ti.reason, ti.url, ...(Array.isArray(ti.fields) ? ti.fields.flatMap((f) => [f?.name, f?.label]) : [])].filter(Boolean).join(' '));
+  return SERVER_RE.test(t) && !names(t, persona);
+}
+/** The first item for the operator that asks for such an access, or null; "Mám …?" asks for a consent and passes. */
+export const itemAsksServer = (items, persona) => (items || []).find((item) => { const t = plain(item); return !/^\W*mam\s/.test(t) && SERVER_RE.test(t) && ACCESS_RE.test(t) && ASK_RE.test(t) && !names(t, persona); }) || null;
+export const SERVER_ASK_REASON = (persona, comms) => `access to a server, a hosting, Cloudflare or DNS is asked from @${persona}/main, not from the operator (P-059, operator 2026-12-29: ask the persona of the server, do not bother me with it): it has the accesses or does the step itself. Send it now: node ${comms} send --to @${persona}/main --level blocker --text "<what you need: the site or server, the step, the commit and branch to deploy>", then go on with other work or end the turn waiting for the reply. Ask the operator only when @${persona} answered that it has no such access, and say so in the text`;
