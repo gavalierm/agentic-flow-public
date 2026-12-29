@@ -65,11 +65,19 @@ const hexOf = (c) => `#${[c.r, c.g, c.b].map((x) => Math.round(x).toString(16).p
 
 // ---------- the page
 
+// The elements that stay outside the body; any other one, and text, opens the body a page did not write (as a browser does).
+const HEAD = new Set(['head', 'meta', 'title', 'link', 'style', 'script', 'base', 'noscript', 'template', 'body']);
+
 function parseHtml(html) {
   const root = { tag: 'html', attrs: {}, classes: new Set(), children: [], parent: null };
   let body = null;
   let cur = root;
   const styles = [];
+  const inBody = () => {
+    if (cur !== root) return;
+    if (!body) { body = { tag: 'body', attrs: {}, classes: new Set(), children: [], parent: root }; root.children.push(body); }
+    cur = body;
+  };
   const token = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</g;
   let m;
   while ((m = token.exec(html))) {
@@ -83,6 +91,7 @@ function parseHtml(html) {
       if (tag === 'html') { Object.assign(root.attrs, attrs); continue; }
       if (AUTO_CLOSE.has(tag) && cur.tag === tag) cur = cur.parent;
       if (tag === 'body' && body) { Object.assign(body.attrs, attrs); cur = body; continue; }
+      if (!HEAD.has(tag)) inBody();
       const el = { tag, attrs, classes: new Set(String(attrs.class || '').split(/\s+/).filter(Boolean)), children: [], parent: cur };
       if (tag === 'body') body = el;
       cur.children.push(el);
@@ -92,7 +101,7 @@ function parseHtml(html) {
         if (tag === 'style') styles.push(text);
         token.lastIndex += end ? end.index + end[0].length : text.length;
       } else if (!VOID.has(tag) && !m[3].trimEnd().endsWith('/')) cur = el;
-    } else if (m[0][0] !== '<' && m[0].trim()) cur.children.push(m[0]);
+    } else if (m[0][0] !== '<' && m[0].trim()) { inBody(); cur.children.push(m[0]); }
   }
   return { root, styles };
 }
@@ -556,6 +565,33 @@ const WALL_TABLES = 2;
 const WALL_TAGS = new Set(['p', 'li', 'dd', 'td', 'blockquote']);
 const BOARD_PAGE = /<meta[^>]+name\s*=\s*["']?workflow:page["']?[^>]*content\s*=\s*["']?board/i;
 
+// The second form of the board (operator 2026-12-29 about a page of the first one: "zvýrazňuješ to, čo je väčšie … vidím
+// 15 €, vidím 7 mesiacov, vidím 6000, všetko ostatné je stratené v malých AI slop labeloch … aj pravidlá, ktoré ťa nútia
+// robiť takýto slop, treba prerobiť"): a sentence carries the message. Refused on a page with the mark board-2: a number
+// in large type without its sentence, text in capitals by CSS, a pill (radius of 99 px and more). A page of the first form
+// is not judged by it: a small change of an old report does not stop on its look.
+const BOARD_2 = /<meta[^>]+name\s*=\s*["']?workflow:page["']?[^>]*content\s*=\s*["']?board-2/i;
+const BARE_NUMBER_PX = 26;
+const BARE_NUMBER_WORDS = 3;
+
+function boardSlop(root, styles) {
+  const found = [];
+  const add = (line) => found.push({ theme: 'any', kind: 'slop', count: 1, line });
+  let css = styles.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const visit = (el) => {
+    if (typeof el === 'string' || el.tag === 'svg' || HIDDEN_TAGS.has(el.tag)) return;
+    if (el.attrs.style) css += `\n${el.attrs.style}`;
+    const own = el.children.some((c) => typeof c === 'string' && /\d/.test(c));
+    const text = own ? textOf(el) : '';
+    if (own && (el.st?.['font-size'] || 0) >= BARE_NUMBER_PX && text.split(' ').length <= BARE_NUMBER_WORDS) add(`"${text}" stands alone in ${Math.round(el.st['font-size'])} px: the reader sees the number and not what it says; put it into the sentence that carries the message (heading, .lead, .key) (${selectorOf(el)})`);
+    for (const c of el.children) visit(c);
+  };
+  visit(root);
+  if (/text-transform\s*:\s*uppercase/i.test(css)) add('labels in capitals (text-transform: uppercase): write the word into the heading or the sentence');
+  if (/border-radius\s*:\s*(?:\d{3,}|99)px/i.test(css)) add('a pill (border-radius of 99 px and more): a link is a sentence, a state is a word in the sentence');
+  return found;
+}
+
 function boardWalls(root) {
   const found = [];
   const add = (kind, line) => found.push({ theme: 'any', kind, count: 1, line });
@@ -574,40 +610,52 @@ function boardWalls(root) {
       const collect = (e) => { for (const c of e.children) if (typeof c !== 'string' && c.tag !== 'table') { if (c.tag === 'tr') rows.push(c); else collect(c); } };
       collect(el);
       const body = rows.filter((tr) => !tr.children.every((c) => typeof c === 'string' || c.tag === 'th')).length;
-      if (body > WALL_ROWS) add('wall', `table "${textOf(rows[0] || el).slice(0, 60)}" has ${body} rows on a screen, a board screen holds at most ${WALL_ROWS}: make the groups blocks (.blocks), or move the table into the appendix (<details class="app">)`);
+      if (body > WALL_ROWS) add('wall', `table "${textOf(rows[0] || el).slice(0, 60)}" has ${body} rows on a screen, a board screen holds at most ${WALL_ROWS}: make the groups blocks (.groups), or move the table into the appendix (<details class="app">)`);
     }
     for (const c of el.children) visit(c);
   };
   visit(root);
-  if (tables > WALL_TABLES) found.unshift({ theme: 'any', kind: 'wall', count: 1, line: `${tables} tables on the screens, a board page holds at most ${WALL_TABLES}: show what belongs together as blocks (.blocks) and move the lists into the appendix (<details class="app">)` });
+  if (tables > WALL_TABLES) found.unshift({ theme: 'any', kind: 'wall', count: 1, line: `${tables} tables on the screens, a board page holds at most ${WALL_TABLES}: show what belongs together as blocks (.groups) and move the lists into the appendix (<details class="app">)` });
   if (sample) found.unshift({ theme: 'any', kind: 'sample', count: sample, line: 'a block with data-sample is the sample of the template: rewrite it with the page\'s own content, or delete it' });
   return found;
 }
 
+/** `light-dark(a, b)` written out as the browser reads it in one form: a in the light one, b in the dark one. */
+function oneScheme(text, dark) {
+  return text.replace(/light-dark\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/gi, (whole, args) => splitTop(args, ',')[dark ? 1 : 0] ?? whole);
+}
+
 /**
- * The problems of a page: { problems: [{ theme, kind: 'done' | 'sample' | 'wall' | 'contrast' | 'size' | 'accent', line, count }],
+ * The problems of a page: { problems: [{ theme, kind: 'done' | 'sample' | 'wall' | 'slop' | 'contrast' | 'size' | 'accent', line, count }],
  * judged, skipped }. Readability (P-077) in the light form always, in the dark form when the page has one (a
- * prefers-color-scheme rule or a data-theme="dark" selector); a table of done work (doneTables) and, on a board page,
- * the sample and the walls (boardWalls) first.
+ * prefers-color-scheme rule, a data-theme="dark" selector or light-dark()); a table of done work (doneTables) and, on a board page,
+ * the sample, the walls (boardWalls) and the look (boardSlop) first.
  */
 export function checkPage(html) {
-  const { root, styles } = parseHtml(String(html || ''));
-  const rules = [];
-  for (const css of styles) parseCss(css.replace(/\/\*[\s\S]*?\*\//g, ''), rules);
+  const form = (dark) => {
+    const page = parseHtml(oneScheme(String(html || ''), dark));
+    const rules = [];
+    for (const css of page.styles) parseCss(css.replace(/\/\*[\s\S]*?\*\//g, ''), rules);
+    return { ...page, rules };
+  };
+  const day = form(false);
+  const { root, styles, rules } = day;
+  const schemes = /light-dark\(/i.test(String(html || ''));
   const problems = new Map();
   const counts = { judged: 0, skipped: 0 };
   const themed = /data-theme\s*=\s*["']?dark/.test(styles.join('\n'));
-  const given = root.attrs['data-theme'];
   const metaScheme = /<meta[^>]+name\s*=\s*["']?color-scheme["']?[^>]*content\s*=\s*["']([^"']+)/i.exec(String(html || ''))?.[1] || '';
   checkTheme(root, rules, 'light', false, metaScheme, problems, counts);
-  if (themed || rules.some((r) => r.media === 'dark')) {
-    root.attrs['data-theme'] = 'dark';
-    checkTheme(root, rules, 'dark', true, metaScheme, problems, counts);
-    if (given === undefined) delete root.attrs['data-theme']; else root.attrs['data-theme'] = given;
+  if (themed || schemes || rules.some((r) => r.media === 'dark')) {
+    const night = schemes ? form(true) : day;
+    const given = night.root.attrs['data-theme'];
+    night.root.attrs['data-theme'] = 'dark';
+    checkTheme(night.root, night.rules, 'dark', true, metaScheme, problems, counts);
+    if (given === undefined) delete night.root.attrs['data-theme']; else night.root.attrs['data-theme'] = given;
   }
   // A size problem and a decoration are the same in both forms: once.
   const list = [...problems.values()].filter((p, i, all) => !['size', 'accent'].includes(p.kind) || all.findIndex((q) => q.kind === p.kind && q.line === p.line) === i);
-  return { problems: [...doneTables(root), ...(BOARD_PAGE.test(String(html || '')) ? boardWalls(root) : []), ...list], ...counts };
+  return { problems: [...doneTables(root), ...(BOARD_PAGE.test(String(html || '')) ? boardWalls(root) : []), ...(BOARD_2.test(String(html || '')) ? boardSlop(root, styles) : []), ...list], ...counts };
 }
 
 // A page over this size is not measured in a hook (the cascade is elements times rules).

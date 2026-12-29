@@ -91,17 +91,26 @@ test('a board page keeps its screens light (operator 2026-12-17): the sample, a 
   assert.deepEqual(checkPage(tpl).problems.map((p) => p.kind), ['sample']);
   const page = tpl.replace(/ data-sample/g, '');
   assert.deepEqual(checkPage(page).problems, []);
-  const screen = (html, base = page) => base.replace('<section class="slide" id="dalej">', `<section class="slide">${html}</section>\n<section class="slide" id="dalej">`);
+  const screen = (html, base = page) => base.replace('<section class="part" id="dalej">', `<section class="part">${html}</section>\n<section class="part" id="dalej">`);
   const lines = (html) => checkPage(html).problems.map((p) => p.line).join('\n');
   const long = 'Čo sa stalo, prečo a čo s tým urobiť ďalej. '.repeat(9);
   const rows = (n) => `<table><tr><th>Diel</th><th>Cena</th></tr>${'<tr><td>diel</td><td>10 €</td></tr>'.repeat(n)}</table>`;
   assert.match(lines(screen(`<p>${long}</p>`)), /^text "Čo sa stalo.*" has \d+ characters on a screen, a board screen holds at most 350/);
   assert.match(lines(screen(rows(9))), /^table "Diel Cena" has 9 rows on a screen, a board screen holds at most 8/);
   assert.equal(lines(screen(rows(8))), '');
-  assert.match(lines(screen(rows(2) + rows(2) + rows(2))), /^3 tables on the screens, a board page holds at most 2/);
+  assert.match(lines(screen(rows(2) + rows(2))), /^3 tables on the screens, a board page holds at most 2/);
   // the folded appendix holds the detail; a page without the board mark (a mock-up of a web page or an e-mail) is not judged
   assert.equal(lines(screen(`<details class="app"><summary>Zoznam</summary><p>${long}</p>${rows(40)}</details>`)), '');
-  assert.equal(lines(screen(`<p>${long}</p>${rows(40)}`).replace('<meta name="workflow:page" content="board">', '')), '');
+  assert.equal(lines(screen(`<p>${long}</p>${rows(40)}`).replace('<meta name="workflow:page" content="board-2">', '')), '');
+  // light-dark() is measured in both forms, and the body rule holds on a page with no <body> tag (both passed unmeasured).
+  const both = checkPage('<style>:root{color-scheme:light dark}body{background:light-dark(#fff,rgb(18, 20, 23));color:light-dark(#16191d,#33383f)}</style><p>Text</p>');
+  assert.deepEqual([both.skipped, both.problems.map((p) => p.theme)], [0, ['dark']]);
+  // Operator 2026-12-29: a sentence carries the message; a number alone in large type, capitals and a pill are refused.
+  const slop = (html, base) => checkPage(screen(html, base)).problems.filter((p) => p.kind === 'slop').map((p) => p.line.slice(0, 25));
+  assert.deepEqual(slop('<b style="font-size:40px">7 mesiacov</b><span>správy webu za jeden článok</span>'), ['"7 mesiacov" stands alone']);
+  assert.deepEqual(slop('<span style="text-transform:uppercase">stav</span><a href="#x" style="border-radius:999px">Ďalej</a>').length, 2);
+  assert.deepEqual(slop('<h2>Rok správy stojí 180 €, menej ako dva články.</h2><p>Od 1. 1. platíš 15 €.</p>'), []);
+  assert.deepEqual(slop('<b style="font-size:40px">7 mesiacov</b>', page.replace('board-2', 'board')), [], 'a page of the first form is not judged by its look');
 });
 
 // The operator refused both twice although the lesson was in the context (review 2026-12-24): the page is measured.
