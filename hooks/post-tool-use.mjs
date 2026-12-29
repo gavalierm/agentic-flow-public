@@ -5,7 +5,7 @@
 // a file it changed from a clean state is recorded, so restoring it later does not ask the operator. Otherwise no output.
 import { readHookInput, emitAndExit, isMain, contextOutput } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState, SCRATCH_DIR } from '../scripts/config.mjs';
-import { t3SecretFiles, givenSecrets } from '../scripts/secrets.mjs';
+import { t3SecretFiles, givenSecrets, secretCard, secretsDir, SECRET_CARD_LINE, serverPersona, answerOf } from '../scripts/secrets.mjs';
 import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
@@ -162,10 +162,13 @@ export async function run(input, now = Date.now()) {
   // report-9f64524c: the labels of the values given, so Stop can tell an item that still asks for one (itemAsksGiven).
   const secretFiles = ctx.thread ? t3SecretFiles(input) : [];
   const given = ctx.thread ? givenSecrets(input) : [];
+  const card = secretFiles.length ? secretCard(input) : null;
   if (secretFiles.length || given.length) {
     const at = new Date(now).toISOString();
-    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...st, secret_files: [...new Set([...(st.secret_files || []), ...secretFiles])], secret_given: [...(st.secret_given || []), ...given.map((label) => ({ label, at }))].slice(-5) }));
+    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...st, secret_files: [...new Set([...(st.secret_files || []), ...secretFiles])], secret_cards: [...(st.secret_cards || []), ...(card ? [card] : [])], secret_given: [...(st.secret_given || []), ...given.map((label) => ({ label, at }))].slice(-5) }));
   }
+  // report-23fdf9cd: the persona of the server answered this thread, so its card to the operator passes (serverKeeper).
+  if (ctx.thread && !input.agent_id && /\breceive\b/.test(String(input.tool_input?.command || '')) && answerOf(shellOutput(input), serverPersona())) patchThreadState(ctx.brainDir, ctx.thread, { server_answered_at: new Date(now).toISOString() });
   // report-80357d47: the address of a published artifact outlives the context (scripts/artifacts.mjs).
   let published = null;
   if (!input.agent_id) { try { published = recordPublish(ctx, input, now); } catch { /* the record never fails the hook */ } }
@@ -190,7 +193,7 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
+  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir))) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
 }
 

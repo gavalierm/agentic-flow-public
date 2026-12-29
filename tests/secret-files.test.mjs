@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { t3SecretFiles, ownSecretFile, removeSecretFiles } from '../scripts/secrets.mjs';
+import { t3SecretFiles, ownSecretFile, removeSecretFiles, secretCard, keepSecrets } from '../scripts/secrets.mjs';
 import { readThreadState } from '../scripts/config.mjs';
 
 const decision = (r) => r.json.hookSpecificOutput?.permissionDecision || null;
@@ -44,15 +44,43 @@ test('hooks: the thread may rm the secret file it got; Stop removes what is left
     for (const f of [mine, foreign]) fs.writeFileSync(f, 'value');
     const rm = (f) => fx.hook('pre-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: `rm -f ${f}` } });
     assert.equal(decision(rm(mine)), 'deny', 'before the card the file is outside the domain');
-    fx.hook('post-tool-use.mjs', { tool_name: 'mcp__t3-code__request_secret', tool_input: { label: 'x', reason: 'y', delivery: 'file' }, tool_response: [{ type: 'text', text: JSON.stringify({ status: 'saved', file: mine }) }] });
+    const told = fx.hook('post-tool-use.mjs', { tool_name: 'mcp__t3-code__request_secret', tool_input: { label: 'x', reason: 'y', delivery: 'file' }, tool_response: [{ type: 'text', text: JSON.stringify({ status: 'saved', file: mine }) }] });
+    assert.match(told.json.hookSpecificOutput.additionalContext, /local\/tajomstva\/x\/ \(hodnota\)/);
     assert.deepEqual(readThreadState(fx.brain, fx.thread).secret_files, [mine]);
     { const r = rm(mine); assert.equal(decision(r), null, r.json.hookSpecificOutput?.permissionDecisionReason); }
     assert.equal(decision(rm(foreign)), 'deny');
     fx.hook('stop.mjs', { stop_hook_active: true, last_assistant_message: 'Hotovo.\n\n**Stav:** hotovo' });
     assert.ok(!fs.existsSync(mine), 'Stop removed the secret file of the turn');
+    assert.equal(fs.readFileSync(path.join(fx.brain, 'local', 'tajomstva', 'x', 'hodnota'), 'utf8'), 'value', 'the unsaved value is kept');
     assert.ok(fs.existsSync(foreign));
     assert.deepEqual(readThreadState(fx.brain, fx.thread).secret_files, []);
   } finally { fs.rmSync(path.resolve(dir, '..', '..', '..'), { recursive: true, force: true }); fx.cleanup(); }
+});
+
+// report-23fdf9cd (operator 2026-12-29): Stop deleted a value the agent had not saved, and the operator typed one access four times.
+test('keepSecrets: an unsaved value goes to local/tajomstva of the brain; a saved one, a one-time code and an old copy are handled', () => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'wf-keep-'));
+  try {
+    const [t3, brain, repo] = ['secrets/files', 'brain', 'repo'].map((d) => path.join(root, d));
+    for (const d of [t3, brain, path.join(repo, 'local', 'tajomstva')]) fs.mkdirSync(d, { recursive: true });
+    const card = (label, values) => {
+      const files = Object.fromEntries(Object.entries(values).map(([k, v], i) => { const f = path.join(t3, String(i).repeat(32)); fs.writeFileSync(f, v); return [k, f]; }));
+      return secretCard({ tool_name: 'mcp__t3-code__request_secret', tool_input: { label, fields: Object.keys(values).map((name) => ({ name, label: name, secret: name === 'password' })) }, tool_response: { status: 'saved', files } });
+    };
+    const dir = path.join(brain, 'local', 'tajomstva', 'ftp-pristup-k-webu');
+    const [first, second, third] = ['first', 'second', 'third'].map((n) => `${n}-value`);
+    assert.deepEqual(keepSecrets([card('FTP prístup k webu', { host: 'ftp.example.com', password: first })], brain, [repo]), [dir]);
+    assert.equal(fs.readFileSync(path.join(dir, 'password'), 'utf8'), first);
+    assert.equal(fs.readFileSync(path.join(dir, 'host'), 'utf8'), 'ftp.example.com');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'password')).mode & 0o777, 0o600);
+    keepSecrets([card('FTP prístup k webu', { host: 'ftp.example.com', password: second })], brain, [repo]);
+    assert.equal(fs.readFileSync(path.join(dir, 'password'), 'utf8'), second);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('password.stary-')).length, 1, 'the old value stays beside');
+    fs.writeFileSync(path.join(repo, 'local', 'tajomstva', 'shop.env'), `PASS=${third}\n`);
+    assert.deepEqual(keepSecrets([card('Obchod', { user: 'me', password: third })], brain, [repo]), [], 'the agent saved it itself');
+    for (const label of ['Overovací kód z prihlásenia', 'Kód z prihlásenia', 'PIN telefónu', 'Heslo sudo', 'Adresa po prihlásení (localhost…)']) assert.equal(card(label, { password: 'x' }), null, label);
+    assert.ok(card('Kľúč JSON servisného účtu', { password: 'x' }));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // report-8b702400 (operator 2026-12-29): the access to a server is asked from the persona that manages it, the operator only after it.
@@ -70,6 +98,10 @@ test('request_secret and an item for a server access go to the server persona fi
     for (const r of [card('Cloudflare API token', 'wrangler deploy', {}), card('Kód z prihlásenia Google', 'účet Analytics'), card('FTP prístup k webu', 'Sysop ho nemá.')]) assert.equal(decision(r), null);
     const end = (item) => JSON.stringify(fx.hook('stop.mjs', { last_assistant_message: `Hotovo.\n\n**Otázky na operátora:**\n1. ${item}\n\n**Stav:** otázka` }, { env }).json);
     assert.match(end('Odkiaľ mám vziať token Cloudflare pre web?'), /@sysop\/main/);
+    const read = (from, state) => fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'node comms.mjs receive --id 1' }, tool_response: { stdout: `1 | blocker | from ${from} (@${from}/main) thread a | to thread b | reply_to 2 | state ${state} | done/read | t\n--- body ---\nx` } }, { env });
+    for (const [from, state] of [['other', 'hotovo'], ['sysop', 'čakám']]) { read(from, state); assert.equal(decision(card('Cloudflare API token', 'wrangler deploy')), 'deny'); }
+    read('sysop', 'hotovo');
+    assert.equal(decision(card('Cloudflare API token', 'wrangler deploy')), null, 'the persona answered this thread (report-23fdf9cd)');
     assert.doesNotMatch(end('Mám cez SSH prístup zmazať staré logy?'), /@sysop\/main/);
   } finally { fx.cleanup(); }
 });

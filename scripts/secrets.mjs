@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from './layout.mjs';
+import { normalizeKey } from './keys.mjs';
 import { escapeRe, installConfigFile, readJson } from './util.mjs';
 
 /**
@@ -43,6 +44,11 @@ export function renewSecret(file, value, { key = null, now = new Date() } = {}) 
     lines[at] = `${key}=${/^[\w.:/+=@%-]*$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`}`;
     text = lines.join('\n');
   }
+  return replaceSecret(real, text, now);
+}
+
+/** Writes `text` over a secret file; the old content stays beside it (P-018). Returns the path of the old copy. */
+function replaceSecret(real, text, now = new Date()) {
   const kept = `${real}.stary-${now.toISOString().replace(/[:.]/g, '-')}`;
   fs.copyFileSync(real, kept, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(kept, 0o600);
@@ -188,20 +194,77 @@ export function redactUrl(text) {
 const T3_SECRET_FILE = /(?:[A-Za-z]:)?[\\/][^"'\n]*?[\\/]secrets[\\/]files[\\/][0-9a-f]{32}(?!\w)/g;
 export const isT3SecretFile = (file) => /[\\/]secrets[\\/]files[\\/][0-9a-f]{32}$/.test(String(file));
 
-/** Paths of the secret files in the answer of a request_secret call (PostToolUse input); the answer is JSON or text. */
-export function t3SecretFiles(input) {
-  if (!/(^|__)request_secret$/.test(String(input?.tool_name || ''))) return [];
-  const out = new Set();
-  const walk = (v) => {
-    if (v && typeof v === 'object') return Object.values(v).forEach(walk);
+/** The secret files in the answer of a request_secret call (PostToolUse input), path -> its key; the answer is JSON or text. */
+function answeredFiles(input) {
+  const out = new Map();
+  if (!/(^|__)request_secret$/.test(String(input?.tool_name || ''))) return out;
+  const walk = (v, key) => {
+    if (v && typeof v === 'object') return Object.entries(v).forEach(([k, x]) => walk(x, k));
     if (typeof v !== 'string') return;
     let parsed = null;
     try { parsed = JSON.parse(v); } catch { /* plain text */ }
-    if (parsed && typeof parsed === 'object') walk(parsed);
-    else for (const m of v.match(T3_SECRET_FILE) || []) out.add(path.resolve(m));
+    if (parsed && typeof parsed === 'object') walk(parsed, key);
+    else for (const m of v.match(T3_SECRET_FILE) || []) out.set(path.resolve(m), key);
   };
-  walk(input.tool_response);
-  return [...out];
+  walk(input.tool_response, '');
+  return out;
+}
+export const t3SecretFiles = (input) => [...answeredFiles(input).keys()];
+
+/*
+ * report-23fdf9cd (operator 2026-12-29: "we have a mechanism for it into local, so it is an error of the flow"): Stop removed the values of a
+ * card the agent had not saved, and the operator typed one access four times. What the agent left goes to
+ * `local/tajomstva/<label>/<field>` of the brain instead. A one-time code, a PIN and a sudo password are never kept.
+ */
+const ONE_TIME_RE = /(?<![a-z])(?:kod|code|otp|pin|sudo|jednorazov[a-z]*|one-?time|overovac[a-z]*|parovac[a-z]*|pairing|2fa|totp)(?![a-z])|localhost|po (?:prihlaseni|schvaleni)/;
+const MAX_STORED = 256 * 1024;
+/** The card of this answer for the thread state: { dir, files: [{ file, name, secret }] }; null without a file or for a one-time value. */
+export function secretCard(input) {
+  const files = answeredFiles(input);
+  const ti = input?.tool_input || {};
+  const fields = Array.isArray(ti.fields) ? ti.fields : [];
+  if (!files.size || ONE_TIME_RE.test(plain([ti.label, ...fields.map((f) => f?.label)].filter(Boolean).join(' ')))) return null;
+  const list = [...files].map(([file, key]) => {
+    const field = fields.find((f) => f?.name === key);
+    return { file, name: (field && normalizeKey(key)) || 'hodnota', secret: field?.secret !== false };
+  });
+  return { dir: normalizeKey(ti.label || '').slice(0, 60).replace(/-+$/, '') || 'karta', files: list };
+}
+export const SECRET_CARD_LINE = (card, dir) => (card
+  ? `request_secret: these files are temporary, they go at the end of the turn. Save now what a later turn or another deploy needs, in ${dir}/ (one <service>.env, workflow:secrets), and use it from there; a value you leave unsaved is moved to ${dir}/${card.dir}/ (${card.files.map((f) => f.name).join(', ')}). Never ask the operator for it again: look there first (P-018)`
+  : 'request_secret: a one-time value; its file is removed at the end of the turn, use it now (P-018)');
+
+/** A file under one of the folders holds the value (the agent saved it itself, in a .env or as a file). */
+function storedIn(dirs, value) {
+  if (value.length < 4) return false;
+  return dirs.some((dir) => {
+    let names = [];
+    try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+    return names.some((e) => {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) return e.name !== 'prehliadac' && storedIn([f], value);
+      try { return e.isFile() && fs.statSync(f).size <= MAX_STORED && fs.readFileSync(f, 'utf8').includes(value); } catch { return false; }
+    });
+  });
+}
+
+/** Moves what the agent left unsaved of its cards to local/tajomstva/ of the brain; returns the folders written. `roots`: other places it may have saved it. */
+export function keepSecrets(cards, brainDir, roots = []) {
+  const kept = [];
+  for (const card of cards || []) {
+    const left = (card.files || []).filter((f) => isT3SecretFile(f.file) && fs.existsSync(f.file)).map((f) => ({ ...f, text: fs.readFileSync(f.file, 'utf8') }));
+    const dirs = [brainDir, ...roots].filter(Boolean).map(secretsDir);
+    if (!left.some((f) => f.secret && f.text.trim() && !storedIn(dirs, f.text.trim()))) continue;
+    const dir = path.join(ensureSecretsDir(brainDir), normalizeKey(card.dir) || 'karta');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const f of left) {
+      const target = path.join(dir, normalizeKey(f.name) || 'hodnota');
+      if (!fs.existsSync(target)) fs.writeFileSync(target, f.text, { mode: 0o600, flag: 'wx' });
+      else if (fs.readFileSync(target, 'utf8') !== f.text) replaceSecret(target, f.text);
+    }
+    kept.push(dir);
+  }
+  return kept;
 }
 
 /** Labels of the values the operator gave through a request_secret card (status saved or a file); [] for any other call. */
@@ -254,6 +317,16 @@ export function serverPersona(env = process.env) {
   const name = readJson(installConfigFile(env), null)?.server_persona;
   return typeof name === 'string' && /^[a-z0-9][\w-]*$/i.test(name) ? name.toLowerCase() : null;
 }
+/** The header of a mail the thread read (`comms receive`): a final answer of the persona to its question. */
+export const answerOf = (text, persona) => !!persona && new RegExp(`^\\S+ \\| [^|]+ \\| from ${escapeRe(persona)} [^\\n]*\\| reply_to (?![^\\n]*\\| state (?:otázka|čakám))`, 'mi').test(String(text || ''));
+/**
+ * The persona to ask first in this thread, or null: none set, the project is its own, or it answered the thread in the last
+ * 24 h (`server_answered_at`; report-23fdf9cd: the card was refused an hour after its "I have none").
+ */
+export function serverKeeper(project, state, now = Date.now(), env = process.env) {
+  const name = serverPersona(env);
+  return name && project !== name && !(now - Date.parse(state?.server_answered_at ?? '') < 24 * 3600 * 1000) ? name : null;
+}
 const names = (t, persona) => new RegExp(`(?<![a-z0-9])@?${escapeRe(plain(persona))}[a-z]{0,3}(?![a-z0-9])`).test(t);
 /** The card (request_secret) asks the operator for an access to a server and does not name the persona. */
 export function cardAsksServer(toolInput, persona) {
@@ -263,4 +336,4 @@ export function cardAsksServer(toolInput, persona) {
 }
 /** The first item for the operator that asks for such an access, or null; "Mám …?" asks for a consent and passes. */
 export const itemAsksServer = (items, persona) => (items || []).find((item) => { const t = plain(item); return !/^\W*mam\s/.test(t) && SERVER_RE.test(t) && ACCESS_RE.test(t) && ASK_RE.test(t) && !names(t, persona); }) || null;
-export const SERVER_ASK_REASON = (persona, comms) => `access to a server, a hosting, Cloudflare or DNS is asked from @${persona}/main, not from the operator (P-059, operator 2026-12-29: ask the persona of the server, do not bother me with it): it has the accesses or does the step itself. Send it now: node ${comms} send --to @${persona}/main --level blocker --text "<what you need: the site or server, the step, the commit and branch to deploy>", then go on with other work or end the turn waiting for the reply. Ask the operator only when @${persona} answered that it has no such access, and say so in the text`;
+export const SERVER_ASK_REASON = (persona, comms) => `access to a server, a hosting, Cloudflare or DNS is asked from @${persona}/main, not from the operator (P-059, operator 2026-12-29: ask the persona of the server, do not bother me with it): it has the accesses or does the step itself. Send it now: node ${comms} send --to @${persona}/main --level blocker --text "<what you need: the site or server, the step, the commit and branch to deploy>", then go on with other work or end the turn waiting for the reply. Ask the operator only when @${persona} answered that it has no such access: once you read that answer the card passes for 24 h; did it answer earlier, write "@${persona} has none" in the reason of the card and send no new mail`;

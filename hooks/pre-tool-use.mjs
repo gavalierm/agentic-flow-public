@@ -14,7 +14,7 @@ import { parse, programIndex } from '../scripts/shell-parse.mjs';
 import { findRelatesTo } from '../scripts/find.mjs';
 import { SUBAGENT_ALLOWED, recordWaitingOperator, isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { knowledgeDirOf, knowledgeLabel } from '../scripts/repo-knowledge.mjs';
-import { findSecret, secretsDir, ownSecretFile, isT3SecretFile, serverPersona, cardAsksServer, SERVER_ASK_REASON } from '../scripts/secrets.mjs';
+import { findSecret, secretsDir, ownSecretFile, isT3SecretFile, serverKeeper, cardAsksServer, SERVER_ASK_REASON } from '../scripts/secrets.mjs';
 import { LAYOUT, dataPath, isWorkPath, workLabel, topicHome, topicWorkLabel, isSessionWorkPath, hasScratch } from '../scripts/layout.mjs';
 import { workDir, heldWorkDirs, printedWorkDir } from '../scripts/topic-files.mjs';
 import { webStop } from '../scripts/site-session.mjs';
@@ -2021,8 +2021,8 @@ export function run(input) {
   }
   // report-8b702400: the card for an access to a server goes to the persona of the server first (scripts/secrets.mjs).
   if (ctx.brainDir && String(tool || '').endsWith('__request_secret')) {
-    const keeper = serverPersona();
-    if (keeper && commsProjectName(ctx) !== keeper && cardAsksServer(toolInput, keeper)) return permissionOutput('deny', SERVER_ASK_REASON(keeper, toPosix(path.join(PLUGIN_ROOT, 'bin', 'comms.mjs'))));
+    const keeper = serverKeeper(commsProjectName(ctx), ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null);
+    if (keeper && cardAsksServer(toolInput, keeper)) return permissionOutput('deny', SERVER_ASK_REASON(keeper, toPosix(path.join(PLUGIN_ROOT, 'bin', 'comms.mjs'))));
   }
   // report-80357d47: a recorded artifact path published without url would get a new address (scripts/artifacts.mjs).
   const republish = republishDeny(ctx, input);
