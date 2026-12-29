@@ -203,6 +203,12 @@ const LATER_SPAN = /(?<![\p{L}\d])(?:(?:o|po|in|after|within)\s+(?:(?:\d+|jeden|
 /** A check or a return in the first person, future: "skontrolujem", "overím", "vyhodnotím", "I will check". */
 const LATER_VERB = /(?<![\p{L}])(?:(?:s|pre)?kontrolujem|(?:pre)?over[ií]m|vyhodnot[ií]m|zhodnot[ií]m|porovn[aá]m|pozriem|(?:z|pre)meriam|vrátim sa|ozvem sa|pripomeniem|zopakujem|budem (?:sledovať|kontrolovať|merať|vyhodnocovať)|I(?:['’]ll| will| am going to|['’]m going to)\s+(?:re-?)?(?:check|verify|compare|evaluate|review|measure|report|follow up|come back|look|revisit|assess))(?![\p{L}])/iu;
 
+/** Work in the first person, future, and the words of the next piece or of a rhythm: "ďalší reel pripravím", "2 týždenne". */
+const NEXT_VERB = /(?<![\p{L}])(?:pripravím|naplánujem|spravím|urobím|vygenerujem|vytvorím|vyrobím|zverejním|napíšem|pošlem|doplním|dokončím|dorobím|nahrám|pridám|spracujem|opravím|prejdem|nasadím|vyrenderujem|I(?:['’]ll| will)\s+(?:prepare|schedule|make|create|publish|write|send|finish|fix|process))(?![\p{L}])/iu;
+const NEXT_PIECE = /(?<![\p{L}])(?:ďalš\p{L}+|ostatn\p{L}+|nasledujúc\p{L}+|zvyš\p{L}+|týždenne|denne|mesačne|každ\p{L}+ (?:deň|týždeň|mesiac|pondelok|utorok|stred\p{L}|štvrtok|piatok|ráno)|postupne|priebežne|the (?:next|other|remaining|rest)|weekly|daily)(?![\p{L}])/iu;
+/** A step that waits for a word of somebody, or a manner of work from now on, is no promise of a step. */
+const NEXT_IF = /(?<![\p{L}])(?:ak|keď|až|akonáhle|kým|po tvojom|po vašom|na tvoj|na váš|stačí|chceš|napíš|povedz|odteraz|od teraz|nabudúce|vždy|pri|if|when|once|after you)(?![\p{L}])/iu;
+
 /** The sentences of a reply for the word checks of the Stop hook: code blocks and quoted lines left out. */
 export function replySentences(text) {
   const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]*>.*$/gm, ' ');
@@ -213,9 +219,13 @@ export function replySentences(text) {
  * The sentence of a reply that promises a later step of the agent, a day or more ahead, or null (operator 2026-12-04: a
  * report said "po 2 až 3 týždňoch porovnám" and the turn ended hotovo; nothing would have rung the thread, the operator had
  * to order a schedule). Code blocks and quoted lines do not count. Words, not meaning: the Stop hook asks once per turn.
+ * `finished`: the reply ends hotovo; the next piece of a running work is then a promise with no time in it too (operator
+ * 2026-12-29: "Ďalší reel teda pripravím a naplánujem", hotovo, nothing for six days, though two a week were decided; on
+ * 1 016 finished replies of a month 4 hits, all of them promises).
  */
-export function laterPromise(text) {
-  const hit = replySentences(text).find((s) => LATER_SPAN.test(s) && LATER_VERB.test(s));
+export function laterPromise(text, finished = false) {
+  const hit = replySentences(String(text || '').replace(/<!--[\s\S]*?-->/g, ' ')).find((s) => (LATER_SPAN.test(s) && LATER_VERB.test(s))
+    || (finished && NEXT_VERB.test(s) && NEXT_PIECE.test(s) && !NEXT_IF.test(s)));
   return hit ? hit.replace(/\s+/g, ' ').trim().slice(0, 200) : null;
 }
 

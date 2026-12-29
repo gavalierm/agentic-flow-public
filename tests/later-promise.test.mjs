@@ -27,6 +27,21 @@ test('laterPromise: a first-person check a day or more ahead; past, present and 
   ]) assert.equal(laterPromise(s), null, s);
 });
 
+// Operator 2026-12-29: the next reel was promised with no time in the sentence, the turn ended hotovo, six days of nothing.
+test('laterPromise in a finished reply: the next piece of a running work; a condition or another state is none', () => {
+  for (const s of [
+    'Rytmus 2 reels týždenne počítam od dnešného dňa. Ďalší reel teda pripravím a naplánujem podľa toho.',
+    'Ostatné videá zverejním postupne.',
+    'I will prepare the next post.',
+  ]) { assert.ok(laterPromise(s, true), s); assert.equal(laterPromise(s), null, s); }
+  for (const s of [
+    'Ak text schváliš, ďalší reel pripravím.',
+    'Ďalší reel pripravím po tvojom schválení.',
+    'Ostatné zmeny som nasadil.',
+    'Hotové.\n<!-- handover x\ndone: ďalší reel pripravím\n-->',
+  ]) assert.equal(laterPromise(s, true), null, s);
+});
+
 test('Stop: the promise blocks once without a later waker; a schedule that runs once is a waker until its time', () => {
   const now = Date.parse('2026-12-04T00:00:00Z');
   const base = { reply: { state: 'hotovo', oldForm: [] }, facts: [], alarms: { timers: [], background: [], awaiting: [] }, factsState: 'hotovo', turnSource: 'operator', dialog: false };
