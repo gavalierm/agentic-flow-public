@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createBoardServer, writeBoardConfig, boardFile, boardConfig, tokenOk } from '../scripts/board/server.mjs';
+import { createThreads } from '../scripts/board/threads.mjs';
 import { ruleLinks, boardLink, boardHost, pageLink, pagePath } from '../scripts/board/link.mjs';
 
 const TOKEN = 'a'.repeat(48);
@@ -146,16 +147,16 @@ test('the thread of a topic and its discard: token in a header only, the holder 
     calls.length = 0;
     // T3 refuses a message to an archived holder: a new thread takes the topic over on the operator's click, then cancels it.
     await discard('b/gone');
-    assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): tému gone drží vlákno t-3, ktoré je archivované. Prevezmi ju: topic.mjs claim gone --force --operator-approved. Pokyn operátora (brain board): tému gone skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id gone.']]);
+    assert.deepEqual(calls, [[dom, 'Pokyn operátora (brain board): tému gone drží vlákno t-3, ktoré je archivované. Prevezmi ju: topic.mjs claim gone --force --operator-approved. Pokyn operátora (brain board): tému gone skartuj, nebudem sa jej venovať. Zruš ju bez triáže a zlúčenia: done --topic --cancel --topic-id gone.']]);
     calls.length = 0;
     // T3 opens no archived thread (operator 2026-12-15): the click on the thread of the topic starts one that takes it over.
     const taken = await (await start('b/old')).json();
-    assert.deepEqual(calls, [[web, 'Pokyn operátora (brain board): tému old drží vlákno t-4, ktoré je archivované. Prevezmi ju: topic.mjs claim old --force --operator-approved.']]);
+    assert.deepEqual(calls, [[dom, 'Pokyn operátora (brain board): tému old drží vlákno t-4, ktoré je archivované. Prevezmi ju: topic.mjs claim old --force --operator-approved.']]);
     assert.equal(taken.link, 'https://t3/threads/e/n-1');
     calls.length = 0;
-    // Two clicks at once start one thread, in the folder of the project of the topic, with the fixed message.
+    // Two clicks at once start one thread, in the project of the domain (operator 2026-12-21), with the fixed message.
     const [a, b] = await Promise.all([start('b/free'), start('b/free')].map((p) => p.then((r) => r.json())));
-    assert.deepEqual(calls, [[web, 'Zaber tému free']]);
+    assert.deepEqual(calls, [[dom, 'Zaber tému free']]);
     assert.equal(a.app, 't3code://threads/e/n-1');
     assert.equal(b.id, 'n-1');
   } finally { await server.close(); }
@@ -178,7 +179,7 @@ test('the order to process notes (operator 2026-12-15): token in a header only, 
   spawnSync('git', ['init', '-q', web]);
   // T3 starts a thread only in its project: the brain of a domain is none, its repo is one (2026-12-15).
   const calls = [];
-  const threads = { ...noThreads, start: async (dir, message) => { if (dir === brain) return null; calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: null }; } };
+  const threads = { ...noThreads, start: async (dir, message) => { if (dir === brain || dir === dom) return null; /* no project of T3 there: a domain that is not moved yet */ calls.push([dir, message]); await new Promise((r) => setTimeout(r, 20)); return { id: 'n-1', link: 'https://t3/threads/e/n-1', app: null }; } };
   const server = createBoardServer({ root, env, token: TOKEN, port: 0, threads });
   const port = await server.listen();
   const post = (body, headers = { 'x-board-k': TOKEN }) => fetch(`http://127.0.0.1:${port}/api/notes`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
@@ -254,4 +255,18 @@ test('a page opens by its signed address only, in a sandbox; a page of a closed 
     assert.equal((await get(pagePath(path.join(topic, 'tmp', 'x.html'), TOKEN))).status, 404);
   } finally { await server.close(); }
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a holder thread moved to the project of its domain is not archived (2026-12-29: a click would take its topic over by force)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-'));
+  const cacheFile = path.join(dir, 'board-threads.json');
+  fs.writeFileSync(cacheFile, JSON.stringify({ moved: 'repo', put: 'repo' }));
+  const row = (threadId, projectId, archived = false) => ({ threadId, projectId, archived, title: threadId, link: `https://t3/threads/e/${threadId}` });
+  const run = async (cmd, args) => (args.includes('list') ? [] : { thread: args.includes('moved') ? row('moved', 'domain') : row('put', 'repo', true) });
+  const threads = createThreads({ cacheFile, run, readColors: async () => null, policy: { thread_title: { command: 't3 thread show --json' } } });
+  await threads.refresh(['moved', 'put']);
+  const all = threads.all();
+  assert.deepEqual([all.moved.archived, all.moved.project, all.put.archived], [false, 'domain', true]);
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile, 'utf8')).moved, 'domain');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

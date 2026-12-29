@@ -121,9 +121,9 @@ function buildModel(data, threads, now, colors) {
     while (used.has(i) && used.size < TINTS.length) i = (i + 1) % TINTS.length;
     used.add(i); d.tint = TINTS[i];
   }
-  // The colour of T3 goes before the tint of the name (operator 2026-12-07). In T3 a colour belongs to a project, and a
-  // project of T3 is a repo: a project of the board takes the colour of its repo. A brain takes the colour of the
-  // project of T3 in its own folder, else of the project whose threads hold most of its topics.
+  // The colour of T3 goes before the tint of the name (operator 2026-12-07). In T3 a colour belongs to a project, which is
+  // the whole domain (operator 2026-12-21): its repos take the colour of the brain; a repo with a project of its own keeps
+  // the colour of that one. A brain takes the colour of the project of T3 of its domain, else of the project whose threads hold most of its topics.
   const C = colors || {};
   const held = {};
   for (const t of topics) { const p = t.thread?.project; if (p && T3_TINT[C[p]]) (held[t.domain] ||= {})[p] = (held[t.domain][p] || 0) + 1; }

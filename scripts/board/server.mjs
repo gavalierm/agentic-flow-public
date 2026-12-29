@@ -96,6 +96,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
   // before the page showed "Pre teba", operator 2026-12-10).
   const held = () => board.state().topics.filter((t) => t.holder?.thread && sameMachine(t.holder.machine, env)).map((t) => t.holder.thread);
   /**
+   * The project of T3 a brain works in is the root of its domain (operator 2026-12-21, one project a domain); a domain
+   * that is not moved yet has projects in the folders of the brain and the repos.
    * The colours of T3 for the page: { project id of T3: name } of the threads, and by place { `b:<brain>`: name,
    * `p:<brain>/<repo>`: name } of the project of T3 in the folder of the brain or of the repo. The page gets no path.
    */
@@ -103,7 +105,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     const out = { ...(threads.colors?.() || {}) };
     const roots = threads.roots?.() || {};
     for (const b of board.brains()) {
-      if (roots[path.resolve(b.dir)]) out[`b:${b.name}`] = roots[path.resolve(b.dir)];
+      const own = (b.domainRoot && roots[path.resolve(b.domainRoot)]) || roots[path.resolve(b.dir)];
+      if (own) out[`b:${b.name}`] = own;
       for (const r of brainRepos(b)) if (roots[path.resolve(r.dir)]) out[`p:${b.name}/${r.name}`] = roots[path.resolve(r.dir)];
     }
     return out;
@@ -187,7 +190,8 @@ export function createBoardServer({ root = null, env = process.env, token, port 
   const sent = new Map();
   /**
    * The folders a new thread of a brain may start in, in order: T3 starts a thread only in one of its projects, and the
-   * brain of a domain is none (2026-12-15: the board answered "no project of the brain in T3"). The repo of the topic,
+   * brain of a domain is none (2026-12-15: the board answered "no project of the brain in T3"). The root of the domain (the
+   * one project of a domain, operator 2026-12-21); in a domain that is not moved yet T3 refuses it: the repo of the topic,
    * the default repo of the domain, the brain (an agent brain is a project), then the repos of the domain, the one with
    * the most open topics first.
    */
@@ -198,7 +202,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     const use = new Map();
     for (const t of board.state().topics) if (t.brain === b.name && t.project) use.set(t.project, (use.get(t.project) || 0) + 1);
     const rest = [...repos].sort((x, y) => (use.get(y.name) || 0) - (use.get(x.name) || 0)).map((r) => r.dir);
-    return [...new Set([dirOf(project), dirOf(defaultRepoName(brainPolicy(b.dir).policy)), b.dir, ...rest].filter(Boolean))];
+    return [...new Set([b.domainRoot, dirOf(project), dirOf(defaultRepoName(brainPolicy(b.dir).policy)), b.dir, ...rest].filter(Boolean))];
   };
   /** A new thread in the first folder T3 takes (threadDirs), `message` its first turn; null when T3 took none. */
   const startIn = async (dirs, message) => {

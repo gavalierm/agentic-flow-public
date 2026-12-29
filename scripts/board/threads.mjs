@@ -64,13 +64,14 @@ export async function projectColors(env = process.env) {
   const projects = t3Projects(t3Home(env));
   if (!projects) return null;
   const ids = {}, roots = {};
+  // An archived project is not one the operator sees: a repo moved into the project of its domain has the colour of that one.
   for (const p of projects) {
     let color = null;
     try { color = p.icon ? JSON.parse(p.icon)?.color : null; } catch { /* an icon the board cannot read: the default colour */ }
     // An emoji icon has no colour: the board keeps the default one of the title.
     if (!T3_COLORS.includes(color)) color = t3DefaultColor(p.title);
     ids[p.id] = color;
-    if (p.root) roots[path.resolve(p.root)] = color;
+    if (p.root && !p.archived) roots[path.resolve(p.root)] = color;
   }
   return { ids, roots };
 }
@@ -88,7 +89,8 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
   const list = at === -1 ? null : show.map((a, i) => (i === at ? 'list' : a));
   const start = at === -1 ? null : show.map((a, i) => (i === at ? 'start' : a));
   const send = at === -1 ? null : show.map((a, i) => (i === at ? 'send' : a));
-  // The project of a thread does not change: kept in `cacheFile`, so a restart of the board asks T3 for no thread twice.
+  // The project of a thread, kept in `cacheFile`, so a restart of the board asks T3 for no thread twice. A thread can move
+  // to another project (the domain projects, 2026-12-21): `refresh` asks again for one its project no longer lists.
   const projectOf = new Map();
   if (cacheFile) { try { for (const [id, p] of Object.entries(JSON.parse(fs.readFileSync(cacheFile, 'utf8')))) projectOf.set(id, p); } catch { /* no cache yet */ } }
   const saveProjects = () => { if (!cacheFile) return; try { fs.mkdirSync(path.dirname(cacheFile), { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify(Object.fromEntries(projectOf))); } catch { /* the cache is a convenience */ } };
@@ -133,6 +135,7 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
       await pool(unknown, CONCURRENCY, showOne);
       if (unknown.length) saveProjects();
       const projects = new Set([...want].map((id) => projectOf.get(id)).filter(Boolean));
+      const unlisted = [];
       await pool([...projects], CONCURRENCY, async (project) => {
         const r = await run(list[0], [...list.slice(1), '--project', project], { env });
         const rows = Array.isArray(r) ? r : r?.threads;
@@ -146,14 +149,25 @@ export function createThreads({ env = process.env, run = runJson, policy = null,
           if (want.has(id) || !t.settled) threads.set(id, { ...info(t), id });
           else threads.delete(id);
         }
-        // A thread of this project the list no longer names is archived (the list leaves archived threads out).
-        for (const [id, t] of threads) if (t.project === project && !seen.has(id)) { if (want.has(id)) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status }); else threads.delete(id); }
+        // A thread of this project the list no longer names is archived (the list leaves archived threads out) or it moved
+        // to another project: the board showed 3 live threads as archived after the move to the domain projects, and a
+        // click would have started a new thread that takes the topic over by force (2026-12-29). `show` tells them apart.
+        for (const id of want) if (projectOf.get(id) === project && !seen.has(id) && !(asked.has(id) && (threads.get(id)?.archived ?? true))) unlisted.push(id);
+        for (const [id, t] of threads) if (t.project === project && !seen.has(id) && !want.has(id)) threads.delete(id);
       });
+      await pool(unlisted, CONCURRENCY, async (id) => {
+        const t = threads.get(id);
+        if (!await showOne(id) && t) threads.set(id, { ...t, archived: true, status: t.status === 'running' ? 'completed' : t.status });
+      });
+      if (unlisted.length) saveProjects();
+      // A thread without a topic in a project that holds no topic any more is not read, so it does not stay from the last run.
+      const now = new Set([...want].map((id) => projectOf.get(id)).filter(Boolean));
+      for (const [id, t] of threads) if (!want.has(id) && !now.has(t.project)) threads.delete(id);
       // A holder whose project is known but who is in no list (archived before this run): one `show` a run, else the
       // board offered a new thread for a topic that has one (operator 2026-12-10, topic backlog).
       await pool([...want].filter((id) => !threads.has(id) && !asked.has(id)), CONCURRENCY, showOne);
       allColors = (await readColors(env)) || allColors;
-      colors = Object.fromEntries([...projects].sort().filter((p) => allColors.ids[p]).map((p) => [p, allColors.ids[p]]));
+      colors = Object.fromEntries([...now].sort().filter((p) => allColors.ids[p]).map((p) => [p, allColors.ids[p]]));
       const body = JSON.stringify([[...threads.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => ({ ...t, held: want.has(t.id) })), colors, Object.entries(allColors.roots).sort()]);
       const next = crypto.createHash('sha1').update(body).digest('hex').slice(0, 12);
       if (next === version) return false;
