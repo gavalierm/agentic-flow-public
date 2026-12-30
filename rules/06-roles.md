@@ -8,4 +8,4 @@ Rozsiahly prieskum či prípravu dát, z ktorých treba iba záver, daj pracovn�
 Pracovník beží na lacnom modeli; vyšší zadaj iba pri náročnej syntéze či implementácii s dôvodom v zadaní. Jeho podklad pre operátora namátkovo over. Zmenu oprávnení, prístupov, účtov či hesiel, aj malú, rob iba na modeli triedy `code` (`--rights`).
 
 ### P-028: Chyby pracovníka
-Výsledok pracovníka musí mať „Failures“; spracuj ich cez `workflow:error`. Bez záveru je task zlyhaný: zopakuj ho raz či urob sám; druhé zlyhanie ide do Otázok na operátora.
+Výsledok pracovníka musí mať „Failures“; spracuj ich cez `workflow:error`. Bez záveru je task zlyhaný: zopakuj ho raz či urob sám; druhé zlyhanie ide do Otázok.
