@@ -1,6 +1,6 @@
 // keep: guarded
 // A reply names the brain (operator 2026-12-22: "Tvoje odpovede som uložil do brainu." -> "chcem aby brain bol menovaný
-// konkrétne"): Stop blocks a sentence with a bare "brain"; a named brain, code, a link target and the plural pass.
+// konkrétne"): a sentence with a bare "brain" gives the next turn a line; a named brain, code, a link target and the plural pass.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { vagueBrain } from '../hooks/stop.mjs';

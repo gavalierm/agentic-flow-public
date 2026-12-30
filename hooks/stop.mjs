@@ -38,7 +38,7 @@ import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
 import { unpushedCount, brainSync, oldestUnpushedAgeMs, pendingPush, pushInFlight, pushLater, hasRemote } from '../scripts/brain.mjs';
 import { recordTurn, isMainTopic, readObligationsAsync, commsProjectName, ageText, OWED_PREFIX, OWED_LINE, unansweredOwed, categoryOf } from '../scripts/comms.mjs';
-import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
+import { heldTopics } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { parseReply, barePhones, phoneLink, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE, QUESTIONS_MARK, TASKS_MARK } from '../scripts/protocol.mjs';
@@ -46,7 +46,7 @@ import { handoverQuestions, handoverTasks, handoverNextStep, isWaitStep } from '
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
-import { threadAlarms, topicFacts, questionsKey, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
+import { threadAlarms, topicFacts, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
 import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, transcriptTurnTools, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
@@ -141,13 +141,17 @@ export function ownErrorAdmission(text) {
 }
 /** The turn saved a lesson or reported an error (P-003): skill workflow:error, error.mjs, save.mjs skill or rule. */
 export const savedLesson = (tools) => tools.some((t) => (t.name === 'Skill' && /(?:^|:)error$/.test(String(t.input.skill || ''))) || (t.name === 'Bash' && /(?:^|[\s/'"])(?:error\.mjs|save\.mjs\s+(?:skill|rule))(?![\p{L}\p{N}])/u.test(String(t.input.command || ''))));
-export const OWN_ERROR_REASON = (sentence) => `the reply admits an error of your own: "${sentence}", and this turn saved no lesson. An error becomes a skill (P-003): when a way failed, save the working way now with skill workflow:error (a skill, a rule for behaviour, with the line "nie <zlý spôsob>, lebo <prečo>"); a fix in the handover alone is not enough (report-9ee67dd8). An error of the workflow or the mail is reported, not saved. A slip with no lesson (a typo, a count) needs nothing more, and neither does „máš pravdu“ that only agrees with a new fact or proposal of the operator while nothing of yours was wrong: then write the reply again as it was`;
+export const OWN_ERROR_REASON = (sentence) => `the reply admits an error of your own: "${sentence}", and this turn saved no lesson. An error becomes a skill (P-003): when a way failed, save the working way now with skill workflow:error (a skill, a rule for behaviour, with the line "nie <zlý spôsob>, lebo <prečo>"); a fix in the handover alone is not enough (report-9ee67dd8). An error of the workflow or the mail is reported, not saved. A slip with no lesson (a typo, a count) needs nothing more, and neither does „máš pravdu“ that only agrees with a new fact or proposal of the operator while nothing of yours was wrong: then end the turn with only the state line. After the lesson is saved write one sentence that names it and the state line, nothing else`;
 
 /** Names of the brains of this machine and of their domain folders (only when the check needs them). */
 const machineBrainNames = (brainDir) => [brainDir, ...knownBrains()].flatMap((d) => [brainName(d), fs.existsSync(path.join(path.dirname(d), DOMAIN_MARKER)) ? path.basename(path.dirname(d)) : null]);
-export const VAGUE_BRAIN_REASON = (sentence, name) => `the reply says "brain" and not which one: "${sentence}". Name the brain in that sentence (${name ? `this session's brain is ${name}; ` : ''}another brain by the name of its folder), e.g. "do brainu ${name || '<meno>-brain'}" (operator 2026-12-22: "chcem aby brain bol menovaný konkrétne", P-061)`;
+export const VAGUE_BRAIN_NOTE = (sentence, name) => `the last reply said "brain" and not which one: "${sentence}". Name it in your replies (${name ? `this session's brain is ${name}; ` : ''}another brain by the name of its folder), e.g. "do brainu ${name || '<meno>-brain'}" (operator 2026-12-22: "chcem aby brain bol menovaný konkrétne", P-061)`;
 export const GIVEN_SECRET_REASON = (item, label) => `the operator gave "${label}" through the card in this turn, and the item "${item.slice(0, 120)}" still asks for it (report-9f64524c, operator 2026-12-22: "pýtaš sa ma heslo k AP Cudy, pritom som ti ho práve poslal"). Drop it, or keep only the part still open, and write the handover block again with that change`;
-export const NO_STATE_REASON = `the final reply has no state line: end it with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}. ${STATES_HELP}`;
+// Operator 2026-12-30 ("hook to zastavil a agent odpovedal znova to isté… ako užívateľ nevidím benefit"): a block re-runs the
+// agent only when the second round does something or shows the operator something new. Of 221 blocks in 14 days 119 gave
+// neither: the state line missing (13) or against the facts (59), an item the text had named (8), the dialog with the question
+// the reply had just asked (19), a bare "brain" (20). The flow takes the state from the facts and writes at most a note.
+export const NO_STATE_NOTE = `the last reply had no state line: end each reply with exactly one line "**Stav:** hotovo", "**Stav:** otázka" or "**Stav:** čakám (na <what>)" (P-061), e.g. ${PROTOCOL_EXAMPLE}`;
 // D-0040 (operator 2026-11-13): items are numbered, the state line is bold and last. The form is read either way, so it never
 // blocks: the block re-ran the agent and the operator got a message about a line ("Opravujem jednu vec: … riadok stavu …
 // nebol posledný", operator 2026-12-21; 31 old form blocks in 7 days). The next turn gets the line, like EMPTY_SECTION_NOTE.
@@ -162,7 +166,6 @@ export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor
 // An empty heading loses nothing (no item to save), so it never blocks: the block cost one more round and the operator got
 // the end of the reply twice (31 blocks in 7 days, operator 2026-12-21). The next turn gets the line.
 export const EMPTY_SECTION_NOTE = (heading) => `the last reply had the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
-export const NO_WAIT_TARGET_REASON = 'the reply declares "**Stav:** čakám" but not what it waits for: write the state line as "**Stav:** čakám (na <what>)", e.g. "**Stav:** čakám (na pokračovanie)" (P-061)';
 export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
 const factsText = (facts, alarms) => [
@@ -171,11 +174,15 @@ const factsText = (facts, alarms) => [
 ].join('; ');
 export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts (next: / questions: / tasks: in the handover block of the reply, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
 export const PROMISE_REASON = (sentence) => `the reply promises a later step ("${sentence}") and nothing rings this thread then: the operator is not a reminder (P-061). Schedule it now, bound to this thread: for a day or more the harness schedule (T3 schedule_task with schedule {type: "once", runAt}; the prompt is the step with its sources and where the result goes), up to 24 h timer.mjs --in <2h> --blind --then "<step>". A rhythm the operator decided ("two a week") gets a recurring schedule at once, without asking whether to set it. A step you can do now goes to next: of the handover. Then name the date in the reply and end with "**Stav:** čakám (na <step and date>)". A step you will not do: remove the sentence. If the sentence promises no later step of yours, end the turn again.`;
+/** The text of the reply already names one of these items (most of its words), only not in a block: writing it again repeats it. */
+export function namesItem(msg, items) {
+  const words = (t) => new Set(String(t || '').replace(/<!--[\s\S]*?-->/g, ' ').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []);
+  const said = words(msg);
+  return items.some((item) => { const w = [...words(item)]; return w.length > 0 && w.filter((x) => said.has(x)).length >= w.length * 0.7; });
+}
 // report-445ba694 (2026-12-12): a reply ended "otázka" with only the line that names the items; the operator does not open
 // the link and asked which question it was.
 export const ASKED_ITEM_REASON = `the reply ends "**Stav:** otázka" without the item it waits on: the line with the link only names the items, and the operator answers what the reply shows. Write the open question or task the topic waits on, word for word from the handover, numbered under ${QUESTIONS_MARK} or ${TASKS_MARK} above the state line (P-061)`;
-export const DIALOG_REASON = 'the state is "otázka" and this turn was not started by the operator\'s message (a bell, mail or the continuation started it): the operator is not in the thread, so ask the first item of **Otázky na operátora:** with AskUserQuestion now (your recommended option first, readable without the thread, D-0039); the items stay in the reply. A topic in mode discussion needs no dialog (spec 10.3 item 3, 10.6)';
-
 // The hook never re-runs the agent for its handover block (operator 2026-12-13: "hook je len poistka, nechceme by hook
 // zastavoval a robil re-fire agenta pre jeho zly zapis"): what it could not write is shown at the start of the next turn.
 export const HANDOVER_NOTE = (lines) => `the handover block of the last reply was not written in full: ${lines.join('; ').slice(0, 400)}. Write the part that is missing in the block of this reply (${HANDOVER_BLOCK_EXAMPLE.replace(/\n/g, '\\n')}; keys task, done, done-replace, next, files, questions, tasks; "next:" without text is no step) (P-011)`;
@@ -233,16 +240,14 @@ export const UNREAD_REPLY_REASON = (ids) => `a reply to your message waits unrea
 export { OWED_PREFIX, OWED_LINE, unansweredOwed };
 
 /** The first skeleton or fact violation of the reply (spec 10.3 points 1 to 4), or null. */
-export function violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen = false, autoClose = false, unreadReplies = [], protocolOnly = false, promise = null, given = [], keeper = null }) {
+export function violationOf({ msg, reply, facts, alarms, factsState, unreadReplies = [], protocolOnly = false, promise = null, given = [], keeper = null }) {
   const secret = secretInReply(msg);
   if (secret) return SECRET_REPLY_REASON(secret);
   if (fakeNotification(msg)) return FAKE_NOTIFICATION_REASON;
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
-  if (!reply.state) return NO_STATE_REASON;
   // A turn told to end with only the state line (wake without mail, paused topic) has no answer to hide.
   if (reply.onlyProtocol && !protocolOnly) return STATE_ONLY_REASON;
   if (reply.legacyOperator) return LEGACY_HEADING_REASON;
-  if (reply.state === WAITING && !reply.waitFor) return NO_WAIT_TARGET_REASON;
   const offer = verifyOffer(reply);
   if (offer) return VERIFY_OFFER_REASON(offer);
   const fact = publicFact(reply);
@@ -264,15 +269,10 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   // Only a reply that ends otázka must show one item (ASKED_ITEM_REASON below).
   // Before the state: the schedule the agent sets now changes the facts to čakám.
   if (promise) return PROMISE_REASON(promise);
-  if (reply.state !== factsState) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
-  if (reply.state === QUESTION && !protocolOnly && !(reply.operator || []).length) return ASKED_ITEM_REASON;
-  const asks = facts.some((f) => f.facts.questions > 0 && !isDiscussionMode(f.topic));
-  // A turn that goes on with a next step needs no dialog: it would hold the continuation (the question stays in the reply).
-  const goesOn = facts.some((f) => (f.facts.next || []).length > 0);
-  // Questions the operator already saw (their turn showed them, or a dialog asked them) are not asked again in a turn of a
-  // bell: the dialog came without context and the operator took it for a new task from mail (a project 2026-11-19).
-  // An auto close turn asks nothing: the flow started it, the questions stay in the reply (scripts/auto-close.mjs).
-  if (turnSource !== 'operator' && factsState === 'otázka' && asks && !dialog && !goesOn && !seen && !autoClose) return DIALOG_REASON;
+  // Only a wait nobody ends is worth a round: the thread would never go on. Another state against the facts changes nothing
+  // for the operator (the flow writes the state of the facts), so it passes.
+  if (reply.state === WAITING && factsState === DONE) return STATE_FACTS_REASON(reply.state, factsState, facts, alarms);
+  if (reply.state === QUESTION && !protocolOnly && !(reply.operator || []).length && !namesItem(msg, facts.flatMap((f) => [...(f.facts.questionItems || []), ...(handoverTasks(f.topic.handover) || [])]))) return ASKED_ITEM_REASON;
   return null;
 }
 
@@ -290,9 +290,10 @@ export async function run(input) {
   // The prompt hook ends a turn that is only protocol without a model call and closes it again with the step and time this
   // Stop sent last (`last_close`). `last_end_state`: comms send --reply-to --state hotovo refuses it in a turn the operator
   // did not start when the previous turn ended otázka (P-061).
+  let endState = reply.state || null; // the state of the facts, once they are read
   const close = async ({ next = null, resumeAt = null } = {}) => {
     if (!ctx.thread) return null;
-    if (ctx.brainDir) patchThreadState(ctx.brainDir, ctx.thread, { last_close: { next, resume_at: resumeAt }, last_end_state: reply.state || null, last_end_at: new Date().toISOString() });
+    if (ctx.brainDir) patchThreadState(ctx.brainDir, ctx.thread, { last_close: { next, resume_at: resumeAt }, last_end_state: endState, last_end_at: new Date().toISOString() });
     // Spec 2.2 (plan B7): delivered mail wakes the thread in every state: the end of a turn closes the discussion.
     return recordTurn(ctx, 'closed', held, { openedAt, next, resumeAt, discussion: false });
   };
@@ -359,7 +360,7 @@ export async function run(input) {
   }
   // A timer outlives an operator prompt (audit 2026-11-11) and is spent when that turn ends without "čakám"; only that timer
   // (the earliest), later ones of the thread stay.
-  const spent = !!before.timer && before.turn_source === 'operator' && !(before.turn_started_at && before.timer.set_at >= before.turn_started_at) && reply.state !== WAITING;
+  const spent = !!before.timer && before.turn_source === 'operator' && !(before.turn_started_at && before.timer.set_at >= before.turn_started_at) && !!reply.state && reply.state !== WAITING; // no state line: the timer stays
   const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, before.timer))) } : before;
   const now = Date.now();
   // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
@@ -378,24 +379,23 @@ export async function run(input) {
   const facts = held.map((topic) => ({ topic, facts: topicFacts(topic, alarms, { turnEnd: now, now, itemsOnly: isMainTopic(topic) }) }));
   // No held topic: the items of the reply are the facts (an alarm first, as with a topic).
   const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || alarms.background.length || alarms.awaiting.length ? WAITING : (reply.questions?.length || reply.tasks?.length ? QUESTION : DONE));
+  endState = factsState;
   const turnSource = before.turn_source || 'operator';
-  // Only whether a dialog was asked in this turn (PreToolUse keeps its time), not its content (10.3 item 3).
-  const dialog = !!before.dialog_at && (!before.turn_started_at || before.dialog_at >= before.turn_started_at);
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
-  const qKey = questionsKey(facts);
-  const seen = !!qKey && before.questions_seen === qKey;
   // Operator 2026-12-15: no turn ends while the thread's own edits lie uncommitted in a shared checkout (scripts/own-files.mjs):
   // the thread then waits, and the pull of another thread fails on them. First in the block, beside any other violation;
   // the second attempt passes (10.3) and the next turn gets the line.
   const left = typeof msg === 'string' ? uncommittedShared(before.own_edits) : [];
   if (left.length && input.stop_hook_active) lastSignals.push(UNCOMMITTED_REASON(left));
-  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, turnSource, dialog, seen, autoClose: !!before.turn_auto_close, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg, reply?.state === 'hotovo'), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at), keeper: serverKeeper(commsProjectName(ctx), before, now) }) : null;
+  const other = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? violationOf({ msg, reply, facts, alarms, factsState, unreadReplies, protocolOnly: before.turn_protocol_only === true, promise: laterWaker(alarmState, now) || alarms.awaiting.length ? null : laterPromise(msg, (reply.state || factsState) === DONE), given: (before.secret_given || []).filter((g) => !before.turn_started_at || g.at >= before.turn_started_at), keeper: serverKeeper(commsProjectName(ctx), before, now) }) : null;
   const vague = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? vagueBrain(msg, () => machineBrainNames(ctx.brainDir)) : null;
+  if (vague) signals.unshift(VAGUE_BRAIN_NOTE(vague, brainName(ctx.brainDir)));
+  if (typeof msg === 'string' && !input.stop_hook_active && !reply.state) signals.unshift(NO_STATE_NOTE); // first in the queue: the two lines of the next prompt go to work, not to form
   // The transcript is read only for a reply that admits an error (about 5 turns a day on this machine).
   const admitted = typeof msg === 'string' && !input.stop_hook_active && !writeErrors.length ? ownErrorAdmission(msg) : null;
   const ownError = admitted && !savedLesson(transcriptTurnTools(input.transcript_path, before.turn_started_at || '')) ? admitted : null;
   const forged = typeof msg === 'string' && !input.stop_hook_active ? forgedPageLinks(msg) : [];
-  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, vague ? VAGUE_BRAIN_REASON(vague, brainName(ctx.brainDir)) : null, ownError ? OWN_ERROR_REASON(ownError) : null, forged.length ? `${forged.join('; ')}. Write the reply again with the right address` : null].filter(Boolean).join('. Also: ');
+  const violation = [left.length && !input.stop_hook_active ? UNCOMMITTED_REASON(left) : null, other, ownError ? OWN_ERROR_REASON(ownError) : null, forged.length ? `${forged.join('; ')}. Write the reply again with the right address` : null].filter(Boolean).join('. Also: ');
   if (violation) {
     // A blocked stop keeps the agent working: the turn record stays open and nothing of the state is written.
     flush();
@@ -404,7 +404,7 @@ export async function run(input) {
   }
   // A unit of work ended and an index is over twice its limit: the consolidation is ordered here (scripts/index.mjs).
   // Only in a turn of the operator: a turn a bell or a message started ends without new work.
-  if (typeof msg === 'string' && !input.stop_hook_active && reply.state === DONE && turnSource === 'operator') {
+  if (typeof msg === 'string' && !input.stop_hook_active && factsState === DONE && turnSource === 'operator') {
     const order = consolidationOrder(ctx.brainDir, ctx.policy, now);
     if (order) { flush(); queue(); return { decision: 'block', reason: order }; }
   }
@@ -422,7 +422,6 @@ export async function run(input) {
       patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [], secret_cards: [] });
     } catch (err) { console.error(`secret files not kept: ${err.code || err.message}`); }
   }
-  if (qKey && !seen && (turnSource === 'operator' || dialog)) patchThreadState(ctx.brainDir, ctx.thread, { questions_seen: qKey });
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.
@@ -466,7 +465,7 @@ export async function run(input) {
     } else for (const x of results.filter((r) => !pushed.failed.has(r.id))) { const line = savedLine(x.id, x.res); if (line) signals.push(line); }
   } else flush();
   // A worker or a command in the background still uses its files, also when the reply ends with a question (report-4b089e82).
-  tidyWork(ctx, work, { waiting: reply.state === WAITING || taskRuns(before.wakers, now), now, signals });
+  tidyWork(ctx, work, { waiting: factsState === WAITING || reply.state === WAITING || taskRuns(before.wakers, now), now, signals });
   queue();
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings

@@ -132,8 +132,6 @@ export function replyEndLine(state, held, { now = Date.now(), isMain = () => fal
   return `the reply of this turn ends, by the facts now: ${[...parts.filter(Boolean), stateText].join('; then ')}; a later save, timer or background task of this turn changes it`;
 }
 
-/** The open questions of the held topics as one key: the operator saw them (their turn or a dialog) when it is unchanged. */
-export const questionsKey = (facts) => facts.flatMap((f) => (f.facts.questionItems || []).map((q) => `${f.topic.id}\u0000${String(q).trim()}`)).sort().join('\u0001');
 
 /** The `turn` fields of the facts (state and alarm time): turnFields with a missing section counted as none. */
 export const factsFields = (facts) => turnFields({ next: facts.next, questions: facts.questions || 0, tasks: facts.tasks || 0, alarms: facts.alarms });

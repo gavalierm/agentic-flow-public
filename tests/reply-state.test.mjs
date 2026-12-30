@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setup, startComms, commsClient, holdAlso } from './helpers.mjs';
 import { handoverQuestions } from '../scripts/brain-checks.mjs';
+import { parseReply } from '../scripts/protocol.mjs';
 
 const skip = commsClient() ? false : 'agentic-comms not found next to the plugin (AGENTIC_COMMS_DIR)';
 
@@ -179,7 +180,9 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
   try {
     assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'ops']).status, 0);
     fx.hook('user-prompt-submit.mjs', { prompt: 'pracuj' });
-    assert.match(stopRaw(fx, 'Hotové.').reason, /no state line/);
+    // Operator 2026-12-30: a round only for the form repeats the reply; the next turn gets a note.
+    assert.equal(stopRaw(fx, 'Hotové.').decision, undefined);
+    assert.match(readState(fx.brain, 'a1').pending_signals.at(-1), /no state line/);
     // Operator 2026-11-18: the reply needs no **Handover:** section; an old one still passes
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Stav:** hotovo').decision, undefined);
     // Operator 2026-12-21 (Dashboard): a form the hook reads anyway (old form, the state line above more text, a remark after
@@ -190,7 +193,7 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     assert.match(pending().at(-1), /wrong form of the protocol: the state line is bold/);
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Stav:** hotovo\n\nPlán beží denne o 7:00.\n\n<!-- handover alpha\nnext:\n-->').decision, undefined);
     assert.match(pending().at(-1), /the state line is the last line/);
-    assert.equal(stopRaw(fx, 'Hotové.\n\n```\n**Stav:** hotovo\n```\nKoniec.').reason?.match(/no state line/)?.[0], 'no state line', 'a state line in code is an example');
+    assert.equal(parseReply('Hotové.\n\n```\n**Stav:** hotovo\n```\nKoniec.').state, null, 'a state line in code is an example');
     assert.equal(stopRaw(fx, 'Hotové.\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** hotovo').decision, undefined);
     // a block item the handover does not hold is written into Otvorené otázky by the hook (operator 2026-12-06: no save
     // handover call before the reply), so it passes (the operator started the turn)
@@ -213,7 +216,8 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
       assert.match(fy.hook('user-prompt-submit.mjs', { prompt: 'je na switchi nieco volne?' }).context, /this question needs none: answer it from what you read/);
       const back = 'Voľný je port 8.\n\n**Otázky na operátora:**\n1. Mám ho prestaviť?\n\n**Stav:** ';
       assert.equal(fy.hook('stop.mjs', { last_assistant_message: `${back}otázka`, raw: true }).json.decision, undefined);
-      assert.match(fy.hook('stop.mjs', { last_assistant_message: `${back}hotovo`, raw: true }).json.reason, /otázka/);
+      assert.equal(fy.hook('stop.mjs', { last_assistant_message: `${back}hotovo`, raw: true }).json.decision, undefined);
+      assert.equal(readState(fy.brain, 'z9').last_end_state, 'otázka', 'the state of the facts, not of the line');
     } finally { fy.cleanup(); }
   } finally { fx.cleanup(); }
 });
@@ -225,11 +229,15 @@ test('Stop 10.3 item 2: the state against the facts; an open question is otázka
     assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--next', 'dopísať testy', '--questions', 'Zlúčiť do main?']).status, 0);
     fx.hook('user-prompt-submit.mjs', { prompt: 'pracuj' });
     const end = (state) => `Hotová časť.\n\n**Otázky na operátora:**\n1. Zlúčiť do main?\n\n**Handover:**\n1. alpha → dopísať testy\n\n**Stav:** ${state}`;
-    assert.match(stopRaw(fx, end('hotovo')).reason, /declares "\*\*Stav:\*\* hotovo" but the facts give "otázka" \(topic alpha: 1 next step\(s\), 1 open question\(s\)/);
+    // Operator 2026-12-30: a wrong word in the state line is no round of the agent; the record takes the state of the facts.
+    assert.equal(stopRaw(fx, end('hotovo')).decision, undefined);
+    assert.equal(topicRecord(fx, 'alpha').turn.state, 'otázka');
     // Operator 2026-11-17: the open question is the state; the step still continues (the continuation does not hang on it).
-    assert.match(stopRaw(fx, end('čakám (na pokračovanie)')).reason, /the facts give "otázka"/, 'an open question is not hidden by the step');
+    assert.equal(stopRaw(fx, end('čakám (na pokračovanie)')).decision, undefined);
+    assert.equal(topicRecord(fx, 'alpha').turn.state, 'otázka', 'an open question is not hidden by the step');
     // report-445ba694 (2026-12-12): otázka with only the line that names the items left the operator without the question.
     assert.match(stopRaw(fx, 'Hotová časť.\n\nOtázky: 1, Úlohy: 0\n\n**Handover:**\n1. alpha → dopísať testy\n\n**Stav:** otázka').reason, /without the item it waits on/);
+    assert.equal(stopRaw(fx, 'Hotová časť. Čaká na teba ešte: zlúčiť do main.\n\n**Stav:** otázka').decision, undefined, 'the text names the item: it is not written twice');
     const before = Date.now();
     assert.equal(stopRaw(fx, end('otázka')).decision, undefined);
     const close = readState(fx.brain, 'a1').last_close;
@@ -293,30 +301,14 @@ test('Stop: state written only when it changed (risk 4.7), in the commit of the 
   } finally { fx.cleanup(); }
 });
 
-test('Stop 10.3 item 3: the dialog only in a turn the operator did not start, at otázka, outside mode discussion', () => {
+test('Stop: a question of a bell turn stands in the reply; the hook orders no dialog that repeats it (operator 2026-12-30)', () => {
   const fx = setup();
   try {
     assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'ops']).status, 0);
-    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--questions', 'Variant A alebo B?']).status, 0);
-    const ask = 'Porovnanie hotové.\n\n**Otázky na operátora:**\n1. Variant A alebo B?\n\n**Handover:**\n1. alpha → žiadny\n\n**Stav:** otázka';
     fx.hook('user-prompt-submit.mjs', { prompt: 'porovnaj varianty' });
-    assert.equal(stopRaw(fx, ask).decision, undefined, 'the operator reads the reply: no dialog');
-    // a project 2026-11-19: a bell turn does not ask again what the operator already saw (no context in the dialog).
     turnOf(fx, 'wake');
-    assert.equal(stopRaw(fx, 'Porovnanie hotové.\n\n**Otázky na operátora:**\n1. Variant A alebo B?\n\n**Stav:** otázka').decision, undefined, 'the question the operator saw in their turn: no dialog again');
-    // A new question in a bell turn is asked with a dialog.
-    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--questions', 'Variant A alebo B?; Zverejniť?']).status, 0);
-    const ask2 = 'Porovnanie hotové.\n\n**Otázky na operátora:**\n1. Variant A alebo B?\n2. Zverejniť?\n\n**Stav:** otázka';
-    turnOf(fx, 'wake');
-    assert.match(stopRaw(fx, ask2).reason, /ask the first item of \*\*Otázky na operátora:\*\* with AskUserQuestion now/);
-    const st = readState(fx.brain, 'a1');
-    fs.writeFileSync(stateFile(fx.brain, 'a1'), JSON.stringify({ ...st, dialog_at: new Date(Date.now() + 1000).toISOString() }));
-    assert.equal(stopRaw(fx, ask2).decision, undefined, 'a dialog asked in the turn: only that it was asked counts');
-    // A mail turn that goes on with a next step needs no dialog: it would hold the continuation (operator 2026-11-17).
-    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--next', 'zostaviť register']).status, 0);
-    turnOf(fx, 'wake');
-    const goesOn = 'Pošta spracovaná.\n\n**Otázky na operátora:**\n1. Variant A alebo B?\n2. Zverejniť?\n\n**Stav:** otázka';
-    assert.equal(stopRaw(fx, goesOn).decision, undefined, 'otázka with a next step: no dialog');
+    assert.equal(stopRaw(fx, 'Porovnanie hotové.\n\n**Otázky na operátora:**\n1. Variant A alebo B?\n\n**Stav:** otázka').decision, undefined);
+    assert.equal(topicRecord(fx, 'alpha').turn.state, 'otázka');
   } finally { fx.cleanup(); }
 });
 
