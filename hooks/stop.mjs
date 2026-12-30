@@ -162,6 +162,12 @@ const OLD_FORM_PARTS = {
   remark: 'the state line holds only the state ("**Stav:** hotovo", "**Stav:** otázka"; only čakám names what it waits for); a remark goes into the text above it',
 };
 export const OLD_FORM_NOTE = (parts) => `the last reply ended in a wrong form of the protocol: ${parts.map((p) => OLD_FORM_PARTS[p]).join('; ')}. End your replies in this form, e.g. ${PROTOCOL_EXAMPLE} (P-061, D-0040)`;
+// report-64e33528 (operator 2026-12-30: "zasa vidím N-xx a bloky textu"): an overview led by internal codes, though the rule was
+// in the context. The rule alone held in 9 of 9 replays of that reply, so the miss gets a note, not a second round (above).
+const CODED_ITEM_RE = /^\s*(?:[-*]\s+|\d+\.\s+|#{1,4}\s+)?(?:🔥\s*)?\*{0,2}[A-Z]{1,3}-\d+(?![\p{L}\p{N}])/gmu;
+/** The result (text above the blocks and the state) lists two or more things by their internal code. */
+export const codedOverview = (text) => (String(text || '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```/g, ' ').split(/^\*\*(?:Otázky na operátora|Úlohy pre operátora|Stav):\*\*/m)[0].match(CODED_ITEM_RE) || []).length >= 2;
+export const CODED_OVERVIEW_NOTE = 'the last reply listed things by their internal codes: write an overview as "### <name of the thing in words>" (🔥 before it only for a priority), one bold line with its state, then short bullets; the code says nothing to the operator (P-061)';
 export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor:**: split it into **Otázky na operátora:** (decisions and confirmations only the operator has) and **Úlohy pre operátora:** (steps only the operator does: login, install, a click in a UI); omit the heading that has no item (P-061)';
 // An empty heading loses nothing (no item to save), so it never blocks: the block cost one more round and the operator got
 // the end of the reply twice (31 blocks in 7 days, operator 2026-12-21). The next turn gets the line.
@@ -376,6 +382,7 @@ export async function run(input) {
   // the facts then: they lack what the block did not write, so a check would re-run the agent for the same write.
   if (typeof msg === 'string' && reply.emptySection && !input.stop_hook_active) lastSignals.push(EMPTY_SECTION_NOTE(reply.emptySection));
   if (typeof msg === 'string' && reply.oldForm.length && !input.stop_hook_active) lastSignals.push(OLD_FORM_NOTE(reply.oldForm));
+  if (typeof msg === 'string' && !input.stop_hook_active && codedOverview(msg)) lastSignals.push(CODED_OVERVIEW_NOTE);
   if (writeErrors.length) lastSignals.push(HANDOVER_NOTE(writeErrors));
   if (carried.writes?.size) { toPush = true; held = heldTopics(ctx.brainDir, ctx.thread); work = held.filter((t) => !isMainTopic(t)); }
   const alarms = threadAlarms(alarmState, mail, now);
