@@ -6,8 +6,7 @@
 //    section (operator 2026-11-18), an old one passes and is no part of the answer;
 // 2. the state against the facts (10.2): a next step in a handover or an alarm armed by code -> čakám, else an item in those
 //    sections -> otázka, else hotovo (scripts/topic-state.mjs, scripts/topic-turn.mjs);
-// 3. the dialog: in a turn the operator did not start (bell, mail, continuation) with the state otázka, the first question
-//    of a topic outside mode discussion is asked with AskUserQuestion (10.3 item 3, 10.6);
+// 3. (dropped 2026-12-30: the dialog of a turn the operator did not start is asked by the rule P-061, not demanded here);
 // 4. a forged harness notification (a <task-notification> block in the reply).
 // 5. the thread's own edits left uncommitted in a shared checkout (scripts/own-files.mjs uncommittedShared, operator 2026-12-15).
 // 6. a sentence that says "brain" and not which one (vagueBrain, operator 2026-12-22).

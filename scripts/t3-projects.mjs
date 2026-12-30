@@ -9,8 +9,8 @@ import { t3Home } from './t3-clear.mjs';
 
 const readJsonText = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
-/** Rows of the projects T3 knows: [{ id, title, root, icon, favicon, model, scripts }] (icon and model, the default one of new threads: JSON text or null; scripts: their count; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
-export function t3Projects(home = t3Home()) {
+/** One read of the store of T3 (read-only, in this process): the result of `read(db)`, null when it cannot be read. */
+export function t3Query(read, home = t3Home()) {
   const warn = process.emitWarning;
   try {
     // node:sqlite says once that it is experimental: no news for the reader of a command.
@@ -18,12 +18,15 @@ export function t3Projects(home = t3Home()) {
     let sqlite;
     try { sqlite = createRequire(import.meta.url)('node:sqlite'); } finally { process.emitWarning = warn; }
     const db = new sqlite.DatabaseSync(path.join(home, 'statev2.sqlite'), { readOnly: true });
-    try {
-      // select *: a store of an older T3 has no favicon_path, and a named column would make the whole read null.
-      return db.prepare('select * from projection_projects where deleted_at is null').all()
-        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null, model: r.default_model_selection_json || null, scripts: (readJsonText(r.scripts_json) || []).length, archived: !!r.archived_at }));
-    } finally { db.close(); }
+    try { return read(db); } finally { db.close(); }
   } catch { return null; }
+}
+
+/** Rows of the projects T3 knows: [{ id, title, root, icon, favicon, model, scripts }] (icon and model, the default one of new threads: JSON text or null; scripts: their count; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
+export function t3Projects(home = t3Home()) {
+  // select *: a store of an older T3 has no favicon_path, and a named column would make the whole read null.
+  return t3Query((db) => db.prepare('select * from projection_projects where deleted_at is null').all()
+    .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root || null, icon: r.project_icon_json, favicon: r.favicon_path || null, model: r.default_model_selection_json || null, scripts: (readJsonText(r.scripts_json) || []).length, archived: !!r.archived_at })), home);
 }
 
 /** The colour names of a project icon in T3, in the order of T3: the default colour of a project is an index into it. */

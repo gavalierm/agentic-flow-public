@@ -44,6 +44,7 @@ import { heldTopics, listTopics, finishedHeld, topicCopyPath,expectedImplementat
 import { logDecision } from '../scripts/denials.mjs';
 import { taskCopyPaths } from '../scripts/topic.mjs';
 import { CLOSE_NO_ASK } from '../scripts/auto-close.mjs';
+import { AWAY_NO_ASK, operatorAway } from '../scripts/away.mjs';
 import { republishDeny, cloudDeny, proposalDeny, isPageTool } from '../scripts/artifacts.mjs';
 import { foreignAccount } from '../scripts/t3-projects.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
@@ -2040,6 +2041,8 @@ export function run(input) {
   if (tool === 'AskUserQuestion' && !input.agent_id && ctx.brainDir && ctx.thread) {
     const before = readThreadState(ctx.brainDir, ctx.thread);
     if (before.turn_auto_close) return permissionOutput('deny', CLOSE_NO_ASK);
+    const away = operatorAway();
+    if (away) return permissionOutput('deny', AWAY_NO_ASK(away));
     // Operator 2026-12-15: a dialog holds the thread; its uncommitted edits in a shared checkout would block other threads.
     const left = uncommittedShared(before.own_edits);
     if (left.length) return permissionOutput('deny', UNCOMMITTED_REASON(left));

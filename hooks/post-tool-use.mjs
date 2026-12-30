@@ -21,6 +21,7 @@ import { settleCall, settleShell, recordScratch, inWorkScratch } from '../script
 import { bashTargets, bashEdits, shellDirs } from './pre-tool-use.mjs';
 import { blockedLines } from '../scripts/foreign-edits.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
+import { UNATTENDED_LINE, newSchedule } from '../scripts/away.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { recordPublish, loadsProposal, isArtifactTool, sharedInDialog } from '../scripts/artifacts.mjs';
 import { pageLink, PAGE_FILE_RE, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
@@ -198,7 +199,7 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
+  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted, !input.agent_id && newSchedule(input.tool_name, input.tool_input) ? UNATTENDED_LINE : null].filter(Boolean);
   return lines.length ? contextOutput(input.hook_event_name || 'PostToolUse', lines.join('\n')) : {};
 }
 
