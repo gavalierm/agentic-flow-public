@@ -6,6 +6,7 @@
 // declared state against facts (handover, alarms; spec 10.3); the text of the result is never read (spec 10.4: a sentence
 // is no step, the step is only the handover's Ďalší krok).
 import { isNoItem } from './brain-checks.mjs';
+import { PHONE_INTL, PHONE_HOME } from './secrets.mjs';
 
 export const STATES = ['hotovo', 'otázka', 'čakám'];
 
@@ -223,3 +224,19 @@ export function parseReply(text) {
   }
   return out;
 }
+
+/*
+ * report-186710e7 (operator 2026-12-30: "telefónne čísla si posielal ako klikateľné"): on the phone a number in plain text cannot be
+ * tapped; the T3 mobile app opens a tel: link (the web client shows only the number). In 40 days 30 final replies had one.
+ * A national number counts only in groups (10 digits in a row may be an id). Not in code, a quote (a text for somebody
+ * else), a comment or a link.
+ */
+const PHONE_RE = new RegExp(String.raw`(?<![\w+/=.:-]|\d )(?:${PHONE_INTL}|${PHONE_HOME})(?![\w%€]| ?\d)`, 'g');
+const NOT_PROSE_RE = /```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*`|<!--[\s\S]*?-->|^[ \t]*>.*$|\[[^\]\n]*\]\((?:<[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)|https?:\/\/\S+/gm;
+/** The phone numbers a reply writes outside a link, each once. */
+export function barePhones(text) {
+  const found = String(text ?? '').replace(NOT_PROSE_RE, ' \u0000 ').match(PHONE_RE) || [];
+  return [...new Set(found)].filter((n) => (n.startsWith('+') ? n.replace(/\D/g, '').length >= 10 : /[ -]/.test(n)));
+}
+/** The link of a phone number; a national number needs its country code first. */
+export const phoneLink = (n) => { const d = n.replace(/\D/g, ''); return `[${n}](tel:+${n.startsWith('+') ? d : `<country code>${d.slice(1)}`})`; };

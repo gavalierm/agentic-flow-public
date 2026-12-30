@@ -143,7 +143,10 @@ export function secretInReply(text) {
 export const PERSONAL_MIN = 5;
 const IBAN_RE = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
 const ACCOUNT_RE = /(?<![\d/-])(?:\d{1,6}-)?\d{6,10}\/\d{4}(?![\d/])/g;
-const PHONE_RE = /(?<![\w+])\+\d{2,3}(?:[ -]?\d{2,4}){3,4}(?![\w.,])|(?<![\w.,/-])0[1-9]\d{2}(?:[ -]?\d{3}){2}(?![\w.,])/g;
+/** The shapes of a phone number, also of the reply check (barePhones in scripts/protocol.mjs). */
+export const PHONE_INTL = String.raw`\+\d{2,3}(?:[ -]?\d{2,4}){3,4}`;
+export const PHONE_HOME = String.raw`0[1-9]\d{2}(?:[ -]?\d{3}){2}`;
+const PHONE_RE = new RegExp(String.raw`(?<![\w+])${PHONE_INTL}(?![\w.,])|(?<![\w.,/-])${PHONE_HOME}(?![\w.,])`, 'g');
 const EMAIL_RE = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi;
 const ibanOk = (s) => {
   const v = s.replace(/ /g, '');

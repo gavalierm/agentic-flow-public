@@ -41,7 +41,7 @@ import { recordTurn, isMainTopic, readObligationsAsync, commsProjectName, ageTex
 import { heldTopics, isDiscussionMode } from '../scripts/topic.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
 import { syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
-import { parseReply, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE, QUESTIONS_MARK, TASKS_MARK } from '../scripts/protocol.mjs';
+import { parseReply, barePhones, phoneLink, PROTOCOL_EXAMPLE, HANDOVER_BLOCK_EXAMPLE, QUESTIONS_MARK, TASKS_MARK } from '../scripts/protocol.mjs';
 import { handoverQuestions, handoverTasks, handoverNextStep, isWaitStep } from '../scripts/brain-checks.mjs';
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
@@ -95,6 +95,7 @@ const FACT_ASKED_RE = /^(?:prosím,?\s+)?(?:ak[éáýo]|kto|kde|ktor[éáý]|po�
 const ATTEMPT_RE = /nenaš|nenájd|skúsil|skúšal|hľadal|sa\s+ned[aá]|proti\s+robotom|captcha/iu;
 export const publicFact = (reply) => [...(reply.questions || []), ...(reply.tasks || [])].find((q) => { const t = q.replace(/^[*_\s]+/, ''); return FACT_ASKED_RE.test(t) && PUBLIC_FACT_RE.test(t) && !ATTEMPT_RE.test(t); }) || null;
 export const PUBLIC_FACT_REASON = (item) => `the item "${item.slice(0, 120)}" asks the operator for a fact with a public source: find it yourself now (a firm: the business or trade register; a manufacturer: a web search; the host of a site: DNS and whois), use it and name the source, and write the handover block again without that item (P-019, operator 2026-12-29: "To som musel hľadať za teba?"). Ask only after an attempt that failed, and say in the item what you tried`;
+export const BARE_PHONE_REASON = (list) => `a phone number stands in the reply as plain text and cannot be tapped on the phone (P-061, operator 2026-12-30); write it as ${list.slice(0, 5).map(phoneLink).join(', ')}, also in the handover block; only a text to copy for somebody else keeps the plain number, in a code block`;
 // Operator 2026-12-28 (report-cd164941): "ak mám niečo testovať, tak v tej úlohe musí byť priložený aj dočasný súbor, ktorý
 // popisuje step by step… čo mám stlačiť a na čo sa mám zamerať". Only an item that starts with the test ("Otestovať web
 // na dev…"): "Overiť heslo k AP" is no test of a change. The steps are a link to a file anywhere in the reply; the link to
@@ -248,6 +249,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, turnSource,
   if (fact) return PUBLIC_FACT_REASON(fact);
   const server = keeper && itemAsksServer(reply.operator, keeper);
   if (server) return `the item "${server.slice(0, 120)}" is not for the operator: ${SERVER_ASK_REASON(keeper, toPosix(path.join(PLUGIN_ROOT, 'bin', 'comms.mjs')))}; write the handover block again without that item`;
+  const phones = barePhones(msg);
+  if (phones.length) return BARE_PHONE_REASON(phones);
   const untold = testWithoutSteps(reply, msg);
   if (untold) return TEST_STEPS_REASON(untold);
   const stale = given.length ? itemAsksGiven(reply.operator, given.map((g) => g.label)) : null;
