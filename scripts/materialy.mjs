@@ -9,12 +9,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isInside, localTime, escapeRe } from './util.mjs';
 import { plainName } from './keys.mjs';
-import { LAYOUT, dataPath, dataRel, dataLayoutVersion, layoutFor, layoutOf, workDirFor, workLabel, topicHome, topicWorkLabel, separateProject, hasData, hasScratch } from './layout.mjs';
+import { LAYOUT, dataPath, dataRel, dataLayoutVersion, layoutFor, layoutOf, workDirFor, workLabel, topicHome, topicWorkLabel, separateProject, hasData, hasScratch, materialyDir } from './layout.mjs';
 
 // Layout 1; a message names the folder of the repository it is about (materialyDir(root)).
 export const MATERIALY_DIR = LAYOUT.materialy;
-/** Materials folder of a repository by its layout: materialy (1), zdroje (2). */
-export const materialyDir = (root) => dataRel(root, 'materialy');
+export { materialyDir };
 export const DEFAULT_MAX_MB = 50;
 const MB = 1024 * 1024;
 const TOPIC_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -24,10 +23,13 @@ export const validTopic = (t) => typeof t === 'string' && TOPIC_RE.test(t) && t 
 
 /** Deny reason for a Write of `bytes` into materialy/ of the project over the limit, else null. */
 export function bigWriteDeny(projectDir, policy, absTarget, bytes, brainDir = null) {
-  if (!projectDir || !absTarget || !isInside(dataPath(projectDir, 'materialy'), absTarget)) return null;
   const max = maxBytes(policy);
-  if (bytes <= max) return null;
-  const mat = materialyDir(projectDir);
+  if (!projectDir || !absTarget || bytes <= max) return null;
+  // At a domain root the sources lie in the repos under it: the nearest checkout above the target.
+  let repo = path.dirname(absTarget);
+  while (path.resolve(repo) !== path.resolve(projectDir) && isInside(projectDir, repo) && !fs.existsSync(path.join(repo, '.git'))) repo = path.dirname(repo);
+  if (!hasData(repo, 'materialy') || !isInside(dataPath(repo, 'materialy'), absTarget)) return null;
+  const mat = materialyDir(repo);
   return `súbor ${(bytes / MB).toFixed(0)} MB je nad limitom ${max / MB} MB pre ${mat}/ (nejde do gitu): nechaj ho tam, odkiaľ prišiel, stiahnutý v ${topicWorkLabel(brainDir, projectDir)}, a v ${mat}/ nechaj iba záznam: node <plugin>/bin/save.mjs source --record <súbor> --from <odkiaľ>`;
 }
 

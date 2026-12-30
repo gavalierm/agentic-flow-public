@@ -106,6 +106,14 @@ test('domain root: the session works with the domain brain, the root keeps no da
     assert.match(r.context, /`<projekt>\/\.claude\/skills\/` v skille je \S+\/\.claude\/skills\//);
     assert.doesNotMatch(r.context, /brain: none|work refused/);
     assert.equal(fs.existsSync(path.join(fx.root, '.gitignore')), false, 'no stray .gitignore in the root');
+    // The size limit asked the root for its sources folder and threw: the hook let every Write there through unchecked, and
+    // save gave the crash instead of its advice (N-08, 2026-12-30).
+    const write = (file, content = 'x\n') => fx.hook('pre-tool-use.mjs', { tool_name: 'Write', tool_input: { file_path: file, content } }, { cwd: fx.root });
+    assert.equal(decision(write(path.join(fx.brain, 'memory', 'x.md'))), 'deny');
+    assert.equal(decision(write(path.join(os.tmpdir(), 'outside-the-domain.txt'))), 'deny');
+    assert.equal(decision(write(path.join(fx.project, 'src', 'new.js'))), null);
+    const { checkSources } = await import('../scripts/links.mjs');
+    assert.match(checkSources(ctx, { kind: 'brain', dir: fx.brain }, ['tmp/none.txt']), /no such file.*save it to \S+\/<topic>\/ first with save\.mjs source/);
     assert.equal(t3ProjectDir(fx.project), path.resolve(fx.root));
     assert.equal(t3ProjectDir(fx.brain), path.resolve(fx.brain), 'the brain is no repo of the T3 project of its root');
     // create and connect left the adapter's files untracked (domains created 2026-11-23 and 2026-12-19).

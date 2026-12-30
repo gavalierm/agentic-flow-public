@@ -10,7 +10,7 @@ import path from 'node:path';
 import { git, PLUGIN_ROOT, escapeRe } from './util.mjs';
 import { normalizeKey, tokens } from './keys.mjs';
 import { machineStores, machineRecords, refProblem, storeOptions, memoryArgs } from './stores.mjs';
-import { LAYOUT, dataRel, layoutFor, layoutVersions, topicWorkLabel } from './layout.mjs';
+import { LAYOUT, dataRel, layoutFor, layoutVersions, materialyDir, topicWorkLabel } from './layout.mjs';
 
 const DECISION = /^(?:([A-Za-z0-9][\w.-]*)\/)?(D-\d{4})$/i;
 const PRINCIPLE = /^P-\d{3}$/i;
@@ -96,7 +96,7 @@ export function checkLinks(ctx, store, values) {
 // tracks (material from outside goes to materialy/<topic>/ first), a decision, a principle or a URL. A record key is no
 // source: the fingerprint reads files, and a key would never turn stale.
 const URL_RE = /^https?:\/\/\S+$/i;
-export const sourceForms = (root = null) => `a source is a file tracked in git (material from outside: save it to ${root ? dataRel(root, 'materialy') : LAYOUT.materialy}/<topic>/ first with save.mjs source), a decision (D-NNNN), a principle (P-NNN) or a URL`;
+export const sourceForms = (root = null) => `a source is a file tracked in git (material from outside: save it to ${root ? materialyDir(root) : LAYOUT.materialy}/<topic>/ first with save.mjs source), a decision (D-NNNN), a principle (P-NNN) or a URL`;
 // Layout 1; a message about a repository names its folder (sourceForms(root)).
 export const SOURCE_FORMS = sourceForms();
 /** The folders without history as a message names them, by the layout of the session project: local/ and the work files. */

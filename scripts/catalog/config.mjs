@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readJson, isInside } from '../util.mjs';
 import { mainCheckout, WORKFLOW_CONFIG, LOCAL_CONFIG } from '../config.mjs';
-import { LAYOUT, dataPath } from '../layout.mjs';
+import { LAYOUT, dataPath, hasData } from '../layout.mjs';
 
 export const DEFAULT_IGNORE = ['.git/**', '**/.DS_Store', '**/Thumbs.db', '**/~$*', '**/.~lock.*', '**/.sync*/**', '**/.tmp.drivedownload/**', '**/node_modules/**'];
 export const DEFAULT_PII_COLUMNS = ['email', 'e-mail', 'mail', 'telefon', 'tel', 'phone', 'mobil', 'rodne-cislo', 'rc', 'iban', 'ucet', 'cislo-uctu', 'datum-narodenia', 'birth', 'meno', 'priezvisko', 'adresa', 'address'];
@@ -71,8 +71,8 @@ export function catalogConfig(projectDir) {
       sources.push({ name, path: abs, mode: s.mode === 'rw' ? 'rw' : 'ro', from });
     }
     // materialy/ of the repo is a source of its own (rw: the topics save into it); catalog.materialy:false switches it off
-    const mat = dataPath(repo, 'materialy');
-    if (raw.materialy !== false && !sources.some((s) => s.name === 'materialy') && fs.existsSync(mat)) sources.push({ name: 'materialy', path: mat, mode: 'rw', from: 'materialy' });
+    const mat = hasData(repo, 'materialy') ? dataPath(repo, 'materialy') : null;
+    if (mat && raw.materialy !== false && !sources.some((s) => s.name === 'materialy') && fs.existsSync(mat)) sources.push({ name: 'materialy', path: mat, mode: 'rw', from: 'materialy' });
     if (!sources.length) return off;
     return {
       enabled: true,

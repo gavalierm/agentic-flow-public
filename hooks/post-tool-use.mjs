@@ -199,7 +199,7 @@ export async function run(input, now = Date.now()) {
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
   const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
-  return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
+  return lines.length ? contextOutput(input.hook_event_name || 'PostToolUse', lines.join('\n')) : {};
 }
 
 /** HELPER_NOTE after a shell call that ran `work-dir.mjs --helper`, or null. */
@@ -295,7 +295,7 @@ if (isMain(import.meta.url)) {
     const input = readHookInput();
     out = await run(input);
     const push = pushFailureLine(input, said);
-    if (push) out = { ...out, ...contextOutput('PostToolUse', [out.hookSpecificOutput?.additionalContext, push].filter(Boolean).join('\n')) };
+    if (push) out = { ...out, ...contextOutput(input.hook_event_name || 'PostToolUse', [out.hookSpecificOutput?.additionalContext, push].filter(Boolean).join('\n')) };
   } catch (err) {
     process.stderr.write(`post-tool-use: ${err.message}\n`);
   }

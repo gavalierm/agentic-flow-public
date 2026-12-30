@@ -2412,7 +2412,8 @@ function pathChecks(input, ctx, cwd) {
     const claudeMd = claudeMdWrite(ctx, [abs]);
     if (claudeMd) return permissionOutput('deny', claudeMd);
     if (ctx.brainDir && isInside(ctx.brainDir, abs) && !brainWritable(ctx, abs)) {
-      const [work, local, docs, mat] = hasScratch(ctx.projectDir) ? [`${SCRATCH_DIR}/`, `${LAYOUT.local}/`, `${LAYOUT.docs}/`, `${LAYOUT.materialy}/`] : [workLabel(ctx.projectDir), ...personaWritableDirs(ctx.projectDir).map((d) => `${d}/`)];
+      // Folders of the brain (a persona's project is its brain): a domain root has none and the label threw there.
+      const [work, local, docs, mat] = hasScratch(ctx.brainDir) ? [`${SCRATCH_DIR}/`, `${LAYOUT.local}/`, `${LAYOUT.docs}/`, `${LAYOUT.materialy}/`] : [workLabel(ctx.brainDir), ...personaWritableDirs(ctx.brainDir).map((d) => `${d}/`)];
       // Layout 3: a persona brain keeps no documents and sources (spec 4), they go to the target repo of the topic.
       const persona = !ctx.persona ? '' : docs && mat ? `; in a persona only ${work}, ${local}, ${docs} and ${mat} are written directly (${docs} and ${mat} committed by save.mjs docs), outputs belong to the managed projects (P-024)` : `; in a persona only ${work} and ${local} are written directly, outputs and sources belong to the target repo of the topic (P-024)`;
       return permissionOutput('deny', `direct write into brain is not allowed; use workflow:save, topic or done (P-013, P-040)${persona}`);

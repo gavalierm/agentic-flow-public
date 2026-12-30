@@ -285,6 +285,13 @@ export function dataRel(root, name, ...rest) {
 /** The repository has the logical name (a capability of its map: docs in a brain of layout 3 has none). */
 export const hasData = (root, name) => layoutOf(root)[name] !== null && layoutOf(root)[name] !== undefined;
 
+/**
+ * Sources folder as a message names it: materialy (1), zdroje (2, a repo of 3). A brain of layout 3 and a domain root keep
+ * no sources, so there it is the folder of a target repo. Asking dataRel for it threw in every session at a domain root
+ * (2026-12-30): the Write guards were skipped, save.mjs memory gave the crash instead of its advice.
+ */
+export const materialyDir = (root) => (hasData(root, 'materialy') ? dataRel(root, 'materialy') : relPath('materialy', dataLayoutVersion(root), ROLE_REPO));
+
 /** Work files in one scratch/ of the repository and the work of a topic beside them (layout 1), not per topic in tmp/. */
 export const hasScratch = (root) => layoutOf(root).scratch !== null;
 

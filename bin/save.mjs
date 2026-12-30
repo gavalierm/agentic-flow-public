@@ -440,7 +440,7 @@ function saveMemory(ctx) {
   const op = { path: rel, content: serializeFrontmatter(data, linksOnly ? existing.body : String(args.content)) };
   const notes = [
     oldBad.length ? `links of ${data.key} that resolve to nothing (drop or replace them: --unrelate x [--relates-to <key>]): ${oldBad.join('; ')}` : null,
-    oldBadSources.length ? `sources of ${data.key} that do not last (replace them in --sources: a file in git, ${dataRel(ctx.projectDir, 'materialy')}/<topic>/, D-NNNN, P-NNN or a URL): ${oldBadSources.join('; ')}` : null,
+    oldBadSources.length ? `sources of ${data.key} that do not last (replace them in --sources: a file in git, ${materialyDir(ctx.projectDir)}/<topic>/, D-NNNN, P-NNN or a URL): ${oldBadSources.join('; ')}` : null,
     existing && !linksOnly && args.origin === undefined && origin !== 'operator' ? `origin ${origin} kept${args.sources === undefined && sources.length ? ` with its sources (${sources.join(', ')})` : ''}; if the operator said the new content, save it again with --origin operator` : null,
   ].filter(Boolean);
   const note = notes.length ? `note: ${notes.join('; ')}` : null;
