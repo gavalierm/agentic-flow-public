@@ -1,4 +1,4 @@
-// External tools found in PATH (checked, never assumed): duckdb, pdfinfo, pdftotext. Cached per process.
+// External tools found in PATH (checked, never assumed): duckdb, poppler, tesseract. Cached per process.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -10,11 +10,14 @@ export function hasTool(name, env = process.env) {
   let found = null;
   for (const dir of String(env.PATH || '').split(path.delimiter)) {
     if (!dir) continue;
-    const file = path.join(dir, name);
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-      if (fs.statSync(file).isFile()) { found = file; break; }
-    } catch { /* not here */ }
+    // A program on Windows has the extension: `pdftotext` of Git Bash was never found there.
+    for (const file of process.platform === 'win32' ? [path.join(dir, `${name}.exe`), path.join(dir, name)] : [path.join(dir, name)]) {
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        if (fs.statSync(file).isFile()) { found = file; break; }
+      } catch { /* not here */ }
+    }
+    if (found) break;
   }
   cache.set(key, found);
   return found;
