@@ -47,7 +47,7 @@ import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { threadAlarms, topicFacts, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
-import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
+import { laterPromise, replySentences, laterWaker, validWaker, clearTimer, threadTimers, waitTimers, standingClose, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, transcriptTurnTools, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
 import { brainName } from '../scripts/brain-id.mjs';
@@ -371,9 +371,10 @@ export async function run(input) {
     });
   }
   // A timer outlives an operator prompt (audit 2026-11-11) and is spent when that turn ends without "čakám"; only that timer
-  // (the earliest), later ones of the thread stay.
-  const spent = !!before.timer && before.turn_source === 'operator' && !(before.turn_started_at && before.timer.set_at >= before.turn_started_at) && !!reply.state && reply.state !== WAITING; // no state line: the timer stays
-  const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, before.timer))) } : before;
+  // (the earliest), later ones of the thread stay; a standing timer is no wait and stays.
+  const waited = waitTimers(before)[0] || null;
+  const spent = !!waited && before.turn_source === 'operator' && !(before.turn_started_at && waited.set_at >= before.turn_started_at) && !!reply.state && reply.state !== WAITING; // no state line: the timer stays
+  const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, waited))) } : before;
   const now = Date.now();
   // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
   const carried = typeof msg === 'string' ? replyHandovers(reply, held) : { writes: new Map() };
@@ -435,7 +436,7 @@ export async function run(input) {
   }
   // Operator 2026-12-30: a secret of this machine is also in Bitwarden when it is connected, whoever wrote the file.
   if (bitwarden()) { try { syncLater(ctx.brainDir, [ctx.brainDir, ...await secretRoots(ctx)]); } catch (err) { console.error(`secrets not sent to Bitwarden: ${err.code || err.message}`); } }
-  if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
+  if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, waited));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.
   const updates = facts.filter((f) => !isMainTopic(f.topic)).map((f) => ({ id: f.topic.id, patch: turnUpdate(ctx, f.topic, f.facts, before) })).filter((u) => u.patch);
@@ -483,20 +484,19 @@ export async function run(input) {
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings
   // it at once (pilot nudge-why 2026-11-14).
-  const timer = threadTimers(st)[0] || null;
-  if (timer) return (await close({ next: timer.then, resumeAt: resumeAtFor(timer) }), {});
+  if (waitTimers(st).length) { const timer = threadTimers(st)[0]; return (await close({ next: timer.then, resumeAt: resumeAtFor(timer) }), {}); }
   const running = work.filter((t) => !lost.has(t.id));
   // A wait in Ďalší krok counts for the state, never for the continuation (P-011, isWaitStep).
   const steps = (t) => (handoverNextStep(t.handover) || []).filter((s) => !isWaitStep(s));
   const snooze = !running.some((t) => t.state !== 'paused' && steps(t).length) && running.find((t) => t.state === 'paused' && t.paused_until && Date.parse(t.paused_until) > Date.now());
   if (snooze) return (await close({ next: `pause of topic ${snooze.id} ended: run topic.mjs resume ${snooze.id}, then continue from handover`, resumeAt: snooze.paused_until }), {});
   // A background task or a schedule rings the thread itself; the step runs after it (10.2 point 1).
-  if (validWaker(st)) return (await close(), {});
+  if (validWaker(st)) return (await close(standingClose(st)), {});
   // P-026: the next step travels with the closed turn and wake rings "continue from handover"; resume_at makes it ring also
   // with the same step (plan O2), the cap of continue_max is counted at the wake; a stuck topic has no continuation.
   // A snapshot in this turn (skill snapshot): the operator clears the context next; a continuation would go on in the old one.
   const cont = snapshotThisTurn(st) ? null : running.find((t) => t.state !== 'paused' && steps(t).length && !stuckNow(ctx, t, st));
-  await close(cont ? { next: steps(cont).join('; '), resumeAt: new Date(Date.now() + CONTINUE_RESUME_MS).toISOString() } : {});
+  await close(cont ? { next: steps(cont).join('; '), resumeAt: new Date(Date.now() + CONTINUE_RESUME_MS).toISOString() } : standingClose(st));
   return {};
 }
 

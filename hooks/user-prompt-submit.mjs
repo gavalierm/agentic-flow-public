@@ -452,7 +452,7 @@ export async function run(input) {
     const dl = Date.parse(timer.deadline || '') || 0;
     const met = untilMet(timer.until, ctx.projectDir || process.cwd());
     if (met === false && Date.now() < dl) {
-      rearmed = setTimer(ctx.brainDir, ctx.thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - Date.now()), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms });
+      rearmed = setTimer(ctx.brainDir, ctx.thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - Date.now()), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms, standing: timer.standing });
       const next = threadTimers(readThreadState(ctx.brainDir, ctx.thread))[0] || rearmed;
       if (!(info.mail.count > 0) && !alsoDue.length) return quietEnd(`timer: its condition does not hold yet (${timer.until}); next check ${localTime(rearmed.at)}, without a model turn (P-061)`, { next: next.then, resume_at: next.at });
     }

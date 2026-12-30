@@ -140,3 +140,29 @@ test('a message picked up is progress; wakes of a timer and of the mail are not 
     assert.equal(turnOf(fx).continues, null);
   } finally { fx.cleanup(); }
 });
+
+// Operator 2026-12-31: his message removed the idle check of the incrementator, and in a task thread the same check passed
+// for the alarm of a wait nobody ended (11 h). A standing timer is a watch: it stays, and it is no reason for `čakám`.
+test('a standing timer stays after an operator turn, gives no čakám and holds no continuation back; a wait is spent as before', () => {
+  const fx = topic();
+  const say = (text) => fx.hook('stop.mjs', { stop_hook_active: false, last_assistant_message: text, raw: true }).json;
+  const timers = () => { const s = stateOf(fx); return [s.timer, ...(s.timers || [])].filter(Boolean).map((t) => t.then); };
+  try {
+    const deadline = new Date(Date.now() + 7200_000).toISOString();
+    setTimer(fx.brain, 'a1', { delayMs: 1200_000, then: 'wait' });
+    setTimer(fx.brain, 'a1', { delayMs: 1800_000, then: 'watch', until: 'false', deadline, standing: true });
+    fx.hook('user-prompt-submit.mjs', { prompt: 'nová vec' });
+    assert.notEqual(say('Hotové.\n\n**Stav:** čakám (na pokračovanie)').decision, 'block');
+    fx.hook('user-prompt-submit.mjs', { prompt: 'ďalšia vec' });
+    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--done', 'x', '--next', '-']).status, 0);
+    say('Hotové.\n\n**Stav:** hotovo');
+    assert.deepEqual(timers(), ['watch'], 'the wait is spent, the watch stays');
+    assert.equal(stateOf(fx).last_close.next, 'watch', 'the closed turn carries the watch');
+    fx.hook('user-prompt-submit.mjs', { prompt: 'a čo build' });
+    assert.equal(say('Čakám na build.\n\n**Stav:** čakám (na build)').decision, 'block', 'a watch is no alarm of a wait');
+    assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--next', 'krok B']).status, 0);
+    say('Pracujem.\n\n**Stav:** čakám (na pokračovanie)');
+    assert.equal(stateOf(fx).last_close.next, 'krok B', 'the continuation goes first');
+    assert.deepEqual(timers(), ['watch']);
+  } finally { fx.cleanup(); }
+});

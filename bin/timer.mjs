@@ -10,6 +10,8 @@
 //                                                                       a model turn, and rings the step only when it exits 0
 //                                                                       or the deadline passed (22 of 44 timer turns only saw
 //                                                                       the same state, audit 2026-11-11)
+//                                                                       --standing (with --until): a watch, not a wait: it stays
+//                                                                       after the operator's messages and gives no "čakám"
 //                                                                       over 30m without a condition needs --blind (a step bound
 //                                                                       to the clock itself)
 //   timer.mjs show                                                      every timer of this thread, earliest first, numbered
@@ -27,7 +29,7 @@ const BLIND_MAX_MS = 30 * 60_000;
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0] || (args.in !== undefined ? 'set' : 'show');
 const out = (s) => process.stdout.write(`${s}\n`);
-const line = (t) => `timer: ${localTime(t.at)}; then: ${t.then}${t.until ? `; until: ${t.until} (deadline ${localTime(t.deadline)})` : ''}${t.for ? ` (reply window of ${t.for})` : ''}`;
+const line = (t) => `timer${t.standing ? ' (standing)' : ''}: ${localTime(t.at)}; then: ${t.then}${t.until ? `; until: ${t.until} (deadline ${localTime(t.deadline)})` : ''}${t.for ? ` (reply window of ${t.for})` : ''}`;
 const str = (v) => (v === true || v === undefined ? '' : String(v).trim());
 try {
   const ctx = loadContext({ project: args.project });
@@ -44,6 +46,7 @@ try {
     const until = str(args.until);
     // A blind long timer saw the awaited event come early and the operator had to ask (report-32db110e, 2026-11-13).
     if (!until && ms > BLIND_MAX_MS && !args.blind) fail(`a timer over ${BLIND_MAX_MS / 60_000}m without a condition waits blind: for an event a command can check → --until "<check>" --deadline <2h>; for its result by mail → a message with a deadline; only a step bound to the clock itself → --blind`);
+    if (args.standing && !until) fail('--standing is a watch over a condition: it needs --until "<check>" --deadline <2h>');
     let deadline = null;
     if (until) {
       const dl = parseDelay(args.deadline);
@@ -54,13 +57,13 @@ try {
       if (g?.permissionDecision === 'deny' || g?.permissionDecision === 'ask') fail(`--until refused (the check runs unattended as a Bash call of this thread): ${g.permissionDecisionReason || g.permissionDecision}`);
       deadline = new Date(Date.now() + Math.min(dl, TIMER_MAX_MS)).toISOString();
     }
-    const t = setTimer(ctx.brainDir, ctx.thread, { delayMs: ms, then, until: until || null, deadline });
+    const t = setTimer(ctx.brainDir, ctx.thread, { delayMs: ms, then, until: until || null, deadline, standing: !!args.standing });
     // The wake job timer-check runs the condition before the ring (no prompt to the thread while it does not hold).
     if (until) registerTimerThread(ctx);
     const clamped = ms < TIMER_MIN_MS ? ` (raised to ${TIMER_MIN_MS / 60_000}m)` : '';
     const check = until ? `; code runs the check (exit 0 = met, at most ${UNTIL_TIMEOUT_MS / 1000} s) at each time without a turn and rings the step when it holds or at ${localTime(deadline)}` : '';
     const others = threadTimers(readThreadState(ctx.brainDir, ctx.thread)).filter((x) => x !== t && !(x.at === t.at && x.set_at === t.set_at)).length;
-    out(`timer set: ${localTime(t.at)}${clamped}; then: ${t.then}${check}${others ? `; ${others} other timer(s) of this thread stay (timer.mjs show, timer.mjs cancel <n>)` : ''}. The wake module rings this thread then; end the turn with "**Stav:** čakám (na <what>)" (P-061)`);
+    out(`timer set: ${localTime(t.at)}${clamped}; then: ${t.then}${check}${others ? `; ${others} other timer(s) of this thread stay (timer.mjs show, timer.mjs cancel <n>)` : ''}${args.standing ? '. A standing timer: it stays after the operator\'s messages; the state of the turn comes from its work, not from it (P-061)' : '. The wake module rings this thread then; end the turn with "**Stav:** čakám (na <what>)" (P-061)'}`);
   } else if (cmd === 'show') {
     const all = threadTimers(readThreadState(ctx.brainDir, ctx.thread));
     out(all.length ? all.map((t, i) => `${i + 1}. ${line(t)}`).join('\n') : 'no timer');
@@ -79,7 +82,7 @@ try {
     const gone = clearTimer(ctx.brainDir, ctx.thread, which);
     out(gone.length ? gone.map((t) => `timer cancelled: ${line(t)}`).join('\n') : 'no timer in this thread (timer.mjs show)');
   } else {
-    fail('usage: timer.mjs --in <30m|2h> --then "<step>" [--until "<check>" --deadline <2h>] [--blind] | show | cancel <n>|--all | clear');
+    fail('usage: timer.mjs --in <30m|2h> --then "<step>" [--until "<check>" --deadline <2h> [--standing]] [--blind] | show | cancel <n>|--all | clear');
   }
 } catch (err) {
   fail(err.message);

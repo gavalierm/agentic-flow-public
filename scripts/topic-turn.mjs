@@ -12,7 +12,7 @@ import { fileLink } from './util.mjs';
 import { turnAlarms, turnFields, summaryState, QUESTION } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
-import { threadTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
+import { waitTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
 import { QUESTIONS_MARK, TASKS_MARK } from './protocol.mjs';
 
 /**
@@ -36,7 +36,7 @@ const time = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ?
  * waits for the answers to its blockers (awaitedAnswers). Wakers already spent (their task ended) are left out by the caller.
  */
 export function threadAlarms(state, mail, now = Date.now()) {
-  const timers = threadTimers(state).map((t) => ({ at: t.at }));
+  const timers = waitTimers(state).map((t) => ({ at: t.at }));
   const started = time(state?.turn_started_at) || 0;
   const background = (state?.wakers || [])
     .filter((w) => w.recurring || (w.until && time(w.until) > now) || (time(w.at) || 0) >= started)

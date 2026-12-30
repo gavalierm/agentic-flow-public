@@ -232,7 +232,7 @@ export function laterPromise(text, finished = false) {
 /** Something rings this thread later on its own: a thread timer ahead or a harness schedule (recurring, or once and ahead).
  * A background task is none: it ends within hours. */
 export function laterWaker(state, now = Date.now()) {
-  return threadTimers(state).some((t) => Date.parse(t.at) > now)
+  return waitTimers(state).some((t) => Date.parse(t.at) > now)
     || (state?.wakers || []).some((w) => w.kind === 'scheduler' && (w.recurring || (!!w.id && Date.parse(w.until) > now)));
 }
 
@@ -241,6 +241,17 @@ export function laterWaker(state, now = Date.now()) {
  * timer.mjs step unseen (2026-11-13). */
 export function threadTimers(state) {
   return [state?.timer, ...(Array.isArray(state?.timers) ? state.timers : [])].filter((t) => t && t.at).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/** The timers this thread waits for. A standing timer (timer.mjs --standing) is a watch, not a wait: code looks whether its
+ * condition holds, whatever the thread does. So it gives no `čakám`, holds no continuation back and an operator's turn does
+ * not spend it (2026-12-31: the operator's message removed the idle check of the incrementator within minutes, and in a
+ * task thread the same check passed for the alarm of a wait nobody ended: 11 h). */
+export const waitTimers = (state) => threadTimers(state).filter((t) => !t.standing);
+/** The next standing timer as the close of the turn, {} without one. */
+export function standingClose(state) {
+  const t = threadTimers(state).find((x) => x.standing);
+  return t ? { next: t.then, resumeAt: resumeAtFor(t) } : {};
 }
 
 /** State patch that holds `list` as the timers of the thread (the earliest in `timer`). */
@@ -254,13 +265,13 @@ export const sameTimer = (a, b) => !!a && !!b && a.at === b.at && a.set_at === b
 
 /** Thread timer still ahead, or null. */
 export function activeTimer(state, now = Date.now()) {
-  return threadTimers(state).find((t) => Date.parse(t.at) > now) || null;
+  return waitTimers(state).find((t) => Date.parse(t.at) > now) || null;
 }
 
 /** A waker for this turn: armed since the turn started, still running, or a thread timer (one already due rings as the turn
  * closes: the Stop hook sends the earliest timer as resume_at, pilot nudge-why 2026-11-14). */
 export function validWaker(state, now = Date.now()) {
-  const timer = threadTimers(state)[0] || null;
+  const timer = waitTimers(state)[0] || null;
   if (timer) return { kind: 'timer', at: timer.at };
   const started = Date.parse(state?.turn_started_at || '') || 0;
   return (state?.wakers || []).find((w) => w.recurring || Date.parse(w.at) >= started || (w.until && Date.parse(w.until) > now)) || null;
@@ -302,10 +313,10 @@ export function recordWaker(brainDir, thread, waker) {
 /** Add a thread timer: the wake module rings the thread at `at` with the step `then` (via the closed turn, P-061). Other
  * timers stay, none is lost (2026-11-13); it replaces only its own earlier entry (the same step). No timer is bound to a
  * message: the mail rings for an answer (1e, P-072). */
-export function setTimer(brainDir, thread, { delayMs, then, reason = null, until = null, deadline = null, everyMs = null, minMs = TIMER_MIN_MS, patch = null }, now = Date.now()) {
+export function setTimer(brainDir, thread, { delayMs, then, reason = null, until = null, deadline = null, everyMs = null, standing = false, minMs = TIMER_MIN_MS, patch = null }, now = Date.now()) {
   const ms = Math.min(Math.max(delayMs, minMs), TIMER_MAX_MS);
   // A condition (--until): the prompt hook runs it at `at` and rings the model only when it holds or `deadline` passed.
-  const cond = until ? { until: String(until).slice(0, 300), deadline, every_ms: everyMs || ms } : {};
+  const cond = until ? { until: String(until).slice(0, 300), deadline, every_ms: everyMs || ms, ...(standing ? { standing: true } : {}) } : {};
   const setAt = new Date(now).toISOString();
   const timer = { at: new Date(now + ms).toISOString(), then: String(then || '').slice(0, 300), set_at: setAt, ...(reason ? { reason } : {}), ...cond };
   // `patch`: other fields of the state that must change in the same write as the timer.
@@ -396,12 +407,15 @@ export function preRing(brainDir, thread, { now = Date.now(), cwd = process.cwd(
   const timer = threadTimers(state).find((t) => Date.parse(t.at) <= now + lead && !skip(t));
   if (!timer) return { action: 'none' };
   if (!timer.until) return { action: 'ring', timer };
+  // The closed turn carries another bell that comes first (the continuation): moving a standing timer would replace it.
+  const bell = timer.standing ? Date.parse(state.last_close?.resume_at || '') || 0 : 0;
+  if (bell && state.last_close.next !== timer.then && bell < Date.parse(timer.at) && now - bell < 5 * 60_000) return { action: 'none' };
   const dl = Date.parse(timer.deadline || '') || 0;
   if (now >= dl) return { action: 'ring', timer, reason: 'deadline' };
   const met = run(timer.until, cwd);
   if (met !== false) return { action: 'ring', timer, reason: met ? 'met' : 'cannot-run' };
   // resume_behind: the turn record (resume_at) does not know the new time yet; the wake job clears the mark when it does.
-  const moved = setTimer(brainDir, thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - now), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms, patch: { resume_behind: new Date(now).toISOString() } }, now);
+  const moved = setTimer(brainDir, thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - now), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms, standing: timer.standing, patch: { resume_behind: new Date(now).toISOString() } }, now);
   const first = threadTimers(readThreadState(brainDir, thread))[0] || moved;
   return { action: 'rearm', timer: moved, resume: { next: state.last_close?.next || first.then, at: first.at } };
 }
