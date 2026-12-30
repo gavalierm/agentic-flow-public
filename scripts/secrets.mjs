@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from './layout.mjs';
 import { normalizeKey } from './keys.mjs';
-import { escapeRe, installConfigFile, readJson } from './util.mjs';
+import { escapeRe, installConfigFile, readJson, plainText as plain } from './util.mjs';
 
 /**
  * Folder of secrets inside local/ (operator 2026-11-16): values as KEY=value lines in `<služba>.env`, secret files
@@ -304,7 +304,6 @@ export function givenSecrets(input) {
  * for a secret word within 3 words and names the thing of the card (a word of 4+ letters of its label). "Zistiť SSID …
  * (heslo už mám)" names the password far from the verb and passes.
  */
-const plain = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const ASKS_SECRET_RE = /(?<![a-z])(?:zist|zad|posl|posle|dod|vypyt|zisk|najd|najs|napis|daj|das|ake|aky|aka|what|send|give|provide|enter|share|find)[a-z]*\s+(?:\S+\s+){0,3}?(?:hesl|kluc|token|pin(?![a-z])|password|passphrase|prihlasovac)/;
 const SECRET_WORDS = /^(hesl|kluc|token|pin$|password|passphrase|prihlasovac)/;
 export function itemAsksGiven(items, labels) {

@@ -16,7 +16,8 @@ import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, i
 import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
 import { setTimer, untilMet, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
-import { PLUGIN_ROOT, toPosix, localTime, escapeRe } from '../scripts/util.mjs';
+import { PLUGIN_ROOT, toPosix, localTime, escapeRe, plainText as plain, withoutUrls } from '../scripts/util.mjs';
+import { SHARE_ASK } from '../scripts/artifacts.mjs';
 import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
@@ -173,11 +174,10 @@ export function parsePrompt(prompt, policy) {
   return { kind: null };
 }
 
-const plain = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const wordsRe = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map((w) => escapeRe(plain(w).trim()).replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{N}])`, 'u');
 // A harness notice (a task end, a system reminder) is no operator text: a background release made the reading line of an
 // instruction turn (notify-not-instruction, 2026-11-14).
-const ownPlain = (prompt) => plain(String(prompt || '').replace(/<(system-reminder|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content[^>]*>/gi, ' ').replace(/```[\s\S]*?```/g, ' ').replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')).trim();
+const ownPlain = (prompt) => plain(withoutUrls(String(prompt || '').replace(/<(system-reminder|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content[^>]*>/gi, ' ').replace(/```[\s\S]*?```/g, ' '))).trim();
 const wordList = (policy, k) => (Array.isArray(policy?.prompt?.[k]) ? policy.prompt[k] : []).filter((w) => String(w || '').trim());
 
 /**
@@ -204,12 +204,6 @@ export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, t
  */
 export const PAGE_FORM_LINE = 'a page for the operator (artifact, report, proposal, overview, briefing): load workflow:proposal first; the page is the board form from templates/report.html, not the design of the Artifact tool; it stays on this machine and opens in the browser, claude.ai only on the word of the operator to share it (P-077)';
 const PAGE_ASK = /\b(artefakt|artifact|report|board|prehlad|podklad)/;
-/**
- * The operator says to share a page, i.e. to put it on claude.ai (operator 2026-12-19), in Slovak, Czech or English: an
- * imperative or infinitive („zdieľaj“, „nazdieľať“, „nasdílej“, „publikuj“, „zverejni“), not an adjective („zdieľaný brain“).
- * `turn_share` holds until the next message of the operator; scripts/artifacts.mjs cloudDeny reads it.
- */
-export const SHARE_ASK = /\b(?:(?:na|pre|po|vy|z|s)?[zs]d(?:ie|i)l(?:a[jtm]|ame|ej|et)|share\b|shar(?:ni|uj|euj)|claude\.ai\b|(?:z|o|vy|s)?(?:verejn|publik)(?:i(?!t?el)|uj|ova[tl]))/;
 
 export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
 

@@ -28,6 +28,10 @@ process.stdout.on('error', (err) => { if (err.code === 'EPIPE') process.exit(0);
 
 /** A text as a literal inside a RegExp. The one copy: the same line stood in 18 places of 13 files (2026-11-28); the migrations keep theirs. */
 export const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Lower case without diacritics: the text the word patterns of the hooks are written for. */
+export const plainText = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** A text without its links: an address holds words nobody said. */
+export const withoutUrls = (s) => String(s ?? '').replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ');
 
 export function readJson(file, fallback = undefined) {
   try {

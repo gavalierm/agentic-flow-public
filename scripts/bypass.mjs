@@ -455,7 +455,7 @@ export function bypassOf({ tool, toolInput = {}, cwd = process.cwd(), anchors = 
 }
 
 // flow-public#46: an answer that keeps the target closed (the operator refused in the dialog).
-export const REFUSING_ANSWER = /^\s*(nie\b|no\b|ne\b|neschv|zamiet|nepovo|nechaj|ponechaj|zru[sš]|stop\b|deny|don'?t|reject|cancel)/i;
+export const REFUSING_ANSWER = /^\s*(nie\b|no\b|ne\b|neschv|zamiet|nepovo|(?:po)?necha[jťt]|zru[sš]|stop\b|deny|don'?t|reject|cancel)/i;
 
 /** flow-public#46: the operator's answers in dialogs of this turn (question and answer), kept by PostToolUse. */
 export function turnLifts(state = {}) {

@@ -8,7 +8,7 @@
 // The harness has two sets of tools for the same thing: `Artifact`, and the MCP server claude-artifacts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJson, writeJson, toPosix } from './util.mjs';
+import { readJson, writeJson, toPosix, plainText, withoutUrls } from './util.mjs';
 import { heldTopics } from './topic.mjs';
 import { dataPath } from './layout.mjs';
 
@@ -21,6 +21,40 @@ const isPreview = (tool) => /(^|__)html_preview$/.test(String(tool || ''));
 /** A tool that shows a page to the operator: on claude.ai, or in the thread of T3 (html_preview). */
 export const isPageTool = (tool) => isArtifactTool(tool) || isPreview(tool);
 const URL_RE = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;
+
+/**
+ * The operator says to share a page, i.e. to put it on claude.ai (operator 2026-12-19), in Slovak, Czech or English: an
+ * imperative or infinitive („zdieľaj“, „nazdieľať“, „nasdílej“, „publikuj“, „zverejni“), not an adjective („zdieľaný brain“).
+ * `turn_share` holds until the next message of the operator; cloudDeny reads it.
+ */
+export const SHARE_ASK = /\b(?:(?:na|pre|po|vy|z|s)?[zs]d(?:ie|i)l(?:a[jtm]|ame|ej|et)|share\b|shar(?:ni|uj|euj)|claude\.ai\b|(?:z|o|vy|s)?(?:verejn|publik)(?:i(?!t?el)|uj|ova[tl]))/;
+
+const NAMES_CLOUD = /\bclaude\.ai\b/;
+const SHARES = (t) => SHARE_ASK.test(t.replace(/\bclaude\.ai\b/g, ' ')) || /\bda(?:t|m|j)\b.*\bclaude\.ai\b/.test(t);
+// Lists of what is allowed, not of what is forbidden: every other word of the question or the answer leaves the guard shut.
+const PLAIN_QUESTION = /^(?:(?:mam|mozem|smiem|chces|teraz|hned|aj|ju|ho|to|tuto|stranku|report|prehlad|navrh|artefakt|na|cez|claude\.ai|dat|[a-z]*(?:[zs]dielat|publikovat|verejnit))(?:\s+|(?=\?)))+\?$/;
+const PLAIN_YES = /^(?:(?:ano|yes|ok|suhlasim|hned|teraz|prosim|ju|to|stranku|na|cez|claude\.ai|(?:na)?zdiela[jt]|(?:o|z)?publik(?:uj|ovat)|zverejni(?:t)?)(?:\s+|$))+$/;
+const YES_WORD = /\b(?:ano|yes|ok|suhlasim)\b/;
+const NOT_NOW = /\b(?:nie|no|ne|not|don'?t|nechat?|nechaj|nechcem|netreba|nebud\w*|ne[zs]d\w+|nepublik\w+|nezverej\w+|neskor|zatial|zajtra|later|lokaln\w*)\b/;
+const SHARE_ORDER = /\b(?:(?:na)?zdielaj|(?:o|z)?publikuj|zverejni|nov[aeuy]\w*)\b|^(?:zdielat|publikovat|zverejnit)\b|^no (?:jasne|ano|dobre|ok)\b/;
+/**
+ * The same word given in a dialog (operator 2026-12-29: „Mám ju zdieľať?“ „Áno, hneď“, the publish was refused and the
+ * same dialog came again): true for a plain yes to a plain question to share the page on claude.ai, false for a refusal or
+ * "later", null for everything else: the guard then works as without it (a condition, a choice, another question; "no,
+ * publish it as a new page" keeps its own way through cloudDeny). The question is the last sentence with a question mark;
+ * it names claude.ai, or the sentence before it asks for the same with the name and no negation; links do not count. Of 719 dialogs of
+ * this machine 2 are such a yes, both of the finding.
+ */
+export function sharedInDialog(question, answer) {
+  const sentences = plainText(withoutUrls(question)).trim().split(/(?<=[.?!:])\s+/);
+  const at = Math.max(sentences.findLastIndex((t) => t.endsWith('?')), 0);
+  const [ask, before = ''] = [sentences[at], sentences[at - 1]];
+  const a = plainText(withoutUrls(answer)).replace(/\((?:recommended|odporucane)\)/g, ' ').replace(/[^\p{L}\p{N}.']+|\.(?!\w)/gu, ' ').trim();
+  if (!a || !SHARES(ask) || !(NAMES_CLOUD.test(ask) || (NAMES_CLOUD.test(before) && SHARES(before) && !/\b(?:nie|ne\w+)\b/.test(before)))) return null;
+  if (!PLAIN_QUESTION.test(ask)) return null;
+  if (NOT_NOW.test(a)) return SHARE_ORDER.test(a) ? null : false;
+  return PLAIN_YES.test(a) && (YES_WORD.test(a) || SHARES(a)) ? true : null;
+}
 
 export const artifactsDir = (brainDir) => dataPath(brainDir, 'local', 'artifacts');
 
@@ -114,8 +148,8 @@ export const ACCOUNT_REASON = (account, link) => `this thread runs on the Claude
 
 /**
  * PreToolUse: the refusal of a new page on claude.ai, { key, reason } or null. Refused: a page the operator did not say to
- * share (`turn_share` of the thread state, set by their own words); a shared one on an account that is not theirs
- * (`account()`); a shared one in a topic that already has published pages. A repeat of the same page passes only after a
+ * share (`turn_share` of the thread state, set by their own words or their yes in a dialog, sharedInDialog); a shared
+ * one on an account that is not theirs (`account()`); a shared one in a topic that already has published pages. A repeat of the same page passes only after a
  * dialog with the operator that came after the refusal: "repeat when you are sure" let the agent call each report other
  * work (report-fc253fe0: 7 pages in one topic, the operator: "už sa to stalo milión krát"). One refusal names every reason,
  * so one dialog decides. `st`: the thread state; `link(file)`: the browser address of the page or null.

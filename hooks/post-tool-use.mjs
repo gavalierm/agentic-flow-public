@@ -22,7 +22,7 @@ import { bashTargets, bashEdits, shellDirs } from './pre-tool-use.mjs';
 import { blockedLines } from '../scripts/foreign-edits.mjs';
 import { wakerFromTool, recordWaker } from '../scripts/waker.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
-import { recordPublish, loadsProposal, isArtifactTool } from '../scripts/artifacts.mjs';
+import { recordPublish, loadsProposal, isArtifactTool, sharedInDialog } from '../scripts/artifacts.mjs';
 import { pageLink, PAGE_FILE_RE, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
 import { shownFile, tmpOwner, syncResults, savedLine, hasWrites, startRepoResults } from '../scripts/results.mjs';
 import { brainWrite } from '../scripts/brain.mjs';
@@ -156,7 +156,11 @@ export async function run(input, now = Date.now()) {
       const answeredNow = items.length ? { dialog_answered_at: new Date(now).toISOString(), turn_intent: null } : {};
       // flow-public#46: an answer that allows a target the question names opens it for the rest of the turn (P-054).
       const lifted = items.reduce((s, q) => withLift(s, q, answerOf(q), new Date(now).toISOString()), st);
-      return { ...lifted, dialog_questions: [], ...answeredNow };
+      // P-077: the answer to a dialog that asked to share on claude.ai is the operator's word: a yes shares, a no
+      // takes an earlier word back and lets no refused page through (cloudDeny).
+      const words = items.map((q) => sharedInDialog(q, answerOf(q))).filter((v) => v !== null);
+      const share = !words.length ? {} : words.every(Boolean) ? { turn_share: true } : { turn_share: false, new_artifact_asked: [] };
+      return { ...lifted, dialog_questions: [], ...answeredNow, ...share };
     });
   }
   // report-23589fde: the files of request_secret hold the value in clear text; Stop removes them at the end of the turn.
