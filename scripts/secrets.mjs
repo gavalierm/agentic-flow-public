@@ -24,28 +24,47 @@ export function ensureSecretsDir(root) {
 }
 
 /**
- * Writes a renewed value over a stored one (P-059: an approved procedure renews the expired access it already uses). Only
- * a file that exists in a local/tajomstva/; the old content stays beside it, so nothing is lost (P-018). With `key` only the
- * line `key=` of a .env file changes. Returns the path of the old copy; the value is never in a message.
+ * The new content of a secret file: { real, text, old }. Without `create` it replaces a stored value (P-059: an approved
+ * procedure renews the expired access it already uses), so the file and the line `key=` must exist; with it a value the
+ * operator gave is saved, also into a new file or a new line. With `key` only that line of a .env file changes. The value
+ * is never in a message.
  */
-export function renewSecret(file, value, { key = null, now = new Date() } = {}) {
+export function secretText(file, value, { key = null, create = false } = {}) {
   const v = String(value ?? '').replace(/\r?\n$/, '');
   if (!v.trim()) throw new Error('no value on stdin (did the command of the service fail?); nothing written');
-  if (!fs.existsSync(file)) throw new Error(`${file} does not exist: renew replaces a stored value, a new access is approved by the operator (P-059)`);
-  const real = fs.realpathSync(file);
-  if (!real.split(path.sep).join('/').includes(`/local/${SECRETS_DIR}/`) || !fs.statSync(real).isFile()) throw new Error(`${file} is no file in local/${SECRETS_DIR}/`);
-  const old = fs.readFileSync(real, 'utf8');
+  const isNew = !fs.existsSync(file);
+  if (isNew && !create) throw new Error(`${file} does not exist: renew replaces a stored value, a new access is approved by the operator (P-059)`);
+  let real = path.resolve(file);
+  if (isNew) {
+    // The folder of a new file may not exist yet: the real path of the part that does.
+    let dir = path.dirname(real);
+    while (!fs.existsSync(dir)) dir = path.dirname(dir);
+    real = path.join(fs.realpathSync(dir), path.relative(dir, real));
+  } else real = fs.realpathSync(file);
+  if (!real.split(path.sep).join('/').includes(`/local/${SECRETS_DIR}/`) || (!isNew && !fs.statSync(real).isFile())) throw new Error(`${file} is no file in local/${SECRETS_DIR}/`);
+  const old = isNew ? '' : fs.readFileSync(real, 'utf8');
   let text = `${v}\n`;
   if (key) {
     if (/[\r\n]/.test(v)) throw new Error('a value of a .env line has one line; nothing written');
-    const lines = old.split('\n');
-    const at = lines.findLastIndex((l) => l.startsWith(`${key}=`));
+    if (!/^[A-Za-z_]\w*$/.test(key)) throw new Error(`${key} is no name of a variable; nothing written`);
+    const lines = old ? old.replace(/\n*$/, '\n').split('\n') : [''];
+    let at = lines.findLastIndex((l) => l.startsWith(`${key}=`));
+    if (at < 0 && create) { at = lines.length - 1; lines.push(''); }
     if (at < 0) throw new Error(`${file} has no line ${key}=; nothing written`);
     lines[at] = `${key}=${/^[\w.:/+=@%-]*$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`}`;
     text = lines.join('\n');
   }
-  return replaceSecret(real, text, now);
+  return { real, text, old: isNew ? null : old };
 }
+/** Writes what secretText made; the old content stays beside the file. Returns the path of the old copy, null for a new file. */
+export function writeSecret({ real, text, old }, now = new Date()) {
+  if (old === text) return null;
+  if (old !== null) return replaceSecret(real, text, now);
+  fs.mkdirSync(path.dirname(real), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(real, text, { mode: 0o600, flag: 'wx' });
+  return null;
+}
+export const renewSecret = (file, value, { key = null, now = new Date() } = {}) => writeSecret(secretText(file, value, { key }), now);
 
 /** Writes `text` over a secret file; the old content stays beside it (P-018). Returns the path of the old copy. */
 function replaceSecret(real, text, now = new Date()) {
@@ -233,8 +252,8 @@ export function secretCard(input) {
   });
   return { dir: normalizeKey(ti.label || '').slice(0, 60).replace(/-+$/, '') || 'karta', files: list };
 }
-export const SECRET_CARD_LINE = (card, dir) => (card
-  ? `request_secret: these files are temporary, they go at the end of the turn. Save now what a later turn or another deploy needs, in ${dir}/ (one <service>.env, workflow:secrets), and use it from there; a value you leave unsaved is moved to ${dir}/${card.dir}/ (${card.files.map((f) => f.name).join(', ')}). Never ask the operator for it again: look there first (P-018)`
+export const SECRET_CARD_LINE = (card, dir, store = null) => (card
+  ? `request_secret: these files are temporary, they go at the end of the turn. Save now what a later turn or another deploy needs, in ${dir}/ (one <service>.env, workflow:secrets), and use it from there;${store ? ` Bitwarden is connected and comes first: \`node ${store} save ${dir}/<service>.env --key <NAME> < <file>\` stores it there and then in the file;` : ''} a value you leave unsaved is moved to ${dir}/${card.dir}/ (${card.files.map((f) => f.name).join(', ')}). Never ask the operator for it again: look there first (P-018)`
   : 'request_secret: a one-time value; its file is removed at the end of the turn, use it now (P-018)');
 
 /** A file under one of the folders holds the value (the agent saved it itself, in a .env or as a file). */

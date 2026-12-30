@@ -5,6 +5,7 @@
 // a file it changed from a clean state is recorded, so restoring it later does not ask the operator. Otherwise no output.
 import { readHookInput, emitAndExit, isMain, contextOutput } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState, SCRATCH_DIR } from '../scripts/config.mjs';
+import { bitwarden } from '../scripts/bitwarden.mjs';
 import { t3SecretFiles, givenSecrets, secretCard, secretsDir, SECRET_CARD_LINE, serverPersona, answerOf } from '../scripts/secrets.mjs';
 import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
@@ -193,7 +194,7 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir))) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
+  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted].filter(Boolean);
   return lines.length ? contextOutput('PostToolUse', lines.join('\n')) : {};
 }
 

@@ -33,6 +33,7 @@ import path from 'node:path';
 import { readHookInput, emitAndExit, isMain } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState } from '../scripts/config.mjs';
 import { textImages, recordShown, shownTargets, SHOWN_FIELD } from '../scripts/shown-images.mjs';
+import { bitwarden, syncLater } from '../scripts/bitwarden.mjs';
 import { removeSecretFiles, keepSecrets, secretInReply, itemAsksGiven, serverKeeper, itemAsksServer, SERVER_ASK_REASON } from '../scripts/secrets.mjs';
 import { logDecision } from '../scripts/denials.mjs';
 import { flushBuffer } from '../scripts/logs.mjs';
@@ -276,6 +277,12 @@ export function violationOf({ msg, reply, facts, alarms, factsState, unreadRepli
   return null;
 }
 
+/** Folders beside the brain whose local/tajomstva/ belongs to this session: the project, the domain and its repos. */
+async function secretRoots(ctx) {
+  const root = path.dirname(ctx.brainDir);
+  return [ctx.projectDir, ...(fs.existsSync(path.join(root, DOMAIN_MARKER)) ? [root, ...(await import('../scripts/repo-knowledge.mjs')).domainRepos({ root }, ctx.brainDir).map((r) => r.dir)] : [])];
+}
+
 export async function run(input) {
   const ctx = loadContext({ requireBrain: false });
   const reply = parseReply(input.last_assistant_message);
@@ -414,14 +421,14 @@ export async function run(input) {
   if (before.secret_files?.length && !taskRuns(before.wakers, now)) {
     try {
       if (before.secret_cards?.length) {
-        const root = path.dirname(ctx.brainDir);
-        const domain = fs.existsSync(path.join(root, DOMAIN_MARKER)) ? [root, ...(await import('../scripts/repo-knowledge.mjs')).domainRepos({ root }, ctx.brainDir).map((r) => r.dir)] : [];
-        keepSecrets(before.secret_cards, ctx.brainDir, [ctx.projectDir, ...domain]);
+        keepSecrets(before.secret_cards, ctx.brainDir, await secretRoots(ctx));
       }
       removeSecretFiles(before.secret_files);
       patchThreadState(ctx.brainDir, ctx.thread, { secret_files: [], secret_cards: [] });
     } catch (err) { console.error(`secret files not kept: ${err.code || err.message}`); }
   }
+  // Operator 2026-12-30: a secret of this machine is also in Bitwarden when it is connected, whoever wrote the file.
+  if (bitwarden()) { try { syncLater(ctx.brainDir, [ctx.brainDir, ...await secretRoots(ctx)]); } catch (err) { console.error(`secrets not sent to Bitwarden: ${err.code || err.message}`); } }
   if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, before.timer));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.
