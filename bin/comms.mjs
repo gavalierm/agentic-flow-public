@@ -33,10 +33,11 @@ import path from 'node:path';
 import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine } from '../scripts/util.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameMachine, sameName } from '../scripts/config.mjs';
-import { sessionTranscript, dialogApproval, withLift } from '../scripts/bypass.mjs';
+import { sessionTranscript, dialogApproval, keepLift } from '../scripts/bypass.mjs';
 import { withoutHidden } from '../scripts/secrets.mjs';
+import { ASK_MARK } from '../scripts/consent.mjs';
 import { keepStamped } from '../scripts/skill-approval.mjs';
-import { STANDING_WORDS, standingStamps, findStanding, addStanding, revokeStanding } from '../scripts/standing-stamp.mjs';
+import { standingStamps, findStanding, addStanding, revokeStanding } from '../scripts/standing-stamp.mjs';
 import { commsSettings, runClient, onceArgs, mailQueries, queryArgs, mailCount, formatMail, registerTopic, parseAddress, formatAddress, addressArgs, resolvedNote, ambiguousLine, topicProject, isMainTopic, categoryLabel, LEVELS, FORWARD_HEAD, dropNoticesCache, readObligations, ageText, supervisorOf, fromSupervisor, trustedStamp, threadMailBrain, machineMailFile } from '../scripts/comms.mjs';
 import { readTopic, mailboxTopics, heldTopics, heldBy, topicMailProject } from '../scripts/topic.mjs';
 import { brainName, brainIdOrNull } from '../scripts/brain-id.mjs';
@@ -220,7 +221,7 @@ function cmdReceive(ctx) {
   // the sender's machine said yes (scripts/skill-approval.mjs).
   if (stamped.length && ctx.brainDir && ctx.thread && !inSubagent()) {
     const at = new Date().toISOString();
-    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...stamped.reduce((s, m) => keepStamped(withLift(s, String(m.text || ''), m.stamp.answer, at), m, at), st), stamp_at: at }));
+    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...stamped.reduce((s, m) => keepStamped(keepLift(s, `${m.text || ''}\n${m.stamp.answer}`, at), m, at), st), stamp_at: at }));
   }
   if (failed) {
     out(`the pickup stopped here: the ${messages.length} message(s) above are picked (their bodies are above), the other mailboxes were not read: run comms receive again`);
@@ -355,7 +356,7 @@ function operatorStamp(ctx, text) {
   if (args.stamp !== true) fail('--stamp takes no value: the workflow reads the dialog of this session itself; nothing sent');
   const sid = process.env.CLAUDE_CODE_SESSION_ID || null;
   const ok = dialogApproval(sessionTranscript(sid), text) || (typeof args.to === 'string' ? findStanding(args.to, text) : null);
-  if (!ok) fail('--stamp refused: no answered dialog of this session shows this whole text and no standing approval (comms.mjs standing) holds it for this --to; ask the operator with AskUserQuestion, put the whole text of the message in the preview of the option that approves it, and after the answer send the same text with --stamp; nothing sent');
+  if (!ok) fail(`--stamp refused: no answered dialog of this session shows this whole text and no standing approval (comms.mjs standing) holds it for this --to; ask the operator with AskUserQuestion, put the whole text of the message in the preview of the option that approves it (${ASK_MARK}), and after the answer send the same text with --stamp; nothing sent`);
   return { by: machineName(), at: ok.at || new Date().toISOString(), question: ok.question, answer: ok.answer };
 }
 
@@ -372,7 +373,7 @@ function cmdStanding() {
   if (!text || !String(text).trim()) fail(usage);
   if (inSubagent()) fail('standing: only the main agent keeps an approval of its operator; nothing kept');
   const ok = dialogApproval(sessionTranscript(process.env.CLAUDE_CODE_SESSION_ID || null), String(text));
-  if (!ok || !STANDING_WORDS.test(`${ok.question} ${ok.answer}`)) fail('standing refused: no answered dialog of this session approves this whole text for every later send; ask the operator with AskUserQuestion whose question says the approval stands (e.g. "trvalo, pri každom vydaní"), with the whole text in the preview of the approving option; nothing kept');
+  if (!ok?.standing) fail(`standing refused: no answered dialog of this session approves this whole text for every later send; ask the operator with AskUserQuestion whose question says the approval stands, with the whole text in the preview of the approving option, label starting "✔✔" (${ASK_MARK}); nothing kept`);
   const rec = addStanding({ to, text: String(text), dialog: ok, by: machineName() });
   out(`standing approval kept: every later send --stamp of this exact text --to ${to} carries the approval of ${rec.at} without a dialog; another text or recipient asks again; revoke: comms.mjs standing --revoke --to ${to}`);
 }

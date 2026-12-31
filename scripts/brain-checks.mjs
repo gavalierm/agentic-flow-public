@@ -34,6 +34,17 @@ export function freeHandover() {
   ].join('\n') + '\n';
 }
 
+/**
+ * The handover after a unit of work (done without --topic): the topic goes on, so its Zadanie (the mandate), Hotové and the
+ * items for the operator stay; only the step and the files of the unit end. A reset to the free template lost the mandate of
+ * a long-lived topic and open questions of the operator (report-07882e8e, 2026-12-31: 9 of 15 open topics after a done lost
+ * text, 4 of them items of the operator). An empty Hotové gets `result`, what the unit verified.
+ */
+export function unitHandover(current, result = '') {
+  const empty = !(sectionItems(current, '## Hotové') || []).some((s) => s && s !== '-');
+  return mergeHandover(String(current || '').trim() ? current : freeHandover(), { next: '', files: '', ...(empty && result ? { done: [result] } : {}) }).text;
+}
+
 /** The items of a list field of the handover ("a; b", lines or an array). */
 /**
  * "No item" written as a word is not an item (pilot 2026-11-02: `--next "žiadny"` blocked the Stop, P-026), also in brackets
@@ -234,10 +245,6 @@ export const handoverTasks = (text) => sectionItems(text, TASKS_SECTION);
 export function handoverCounts(text) {
   const n = (items) => (items === null ? null : items.length);
   return { next: n(handoverNextStep(text)), questions: n(handoverQuestions(text)), tasks: n(handoverTasks(text)) };
-}
-
-export function isFreeHandover(text) {
-  return String(text || '').includes(HANDOVER_FREE_TEXT);
 }
 
 export function checkFrontmatterKeys(text, file) {

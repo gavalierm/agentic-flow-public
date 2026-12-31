@@ -4,11 +4,13 @@
 // state; a line it cannot place is left out with nothing guessed, and the reply's items must not wipe items the operator saw.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setup } from './helpers.mjs';
 import { topicRel } from '../scripts/topic.mjs';
 import { handoverQuestions, handoverNextStep, renderHandover } from '../scripts/brain-checks.mjs';
 import { parseReply } from '../scripts/protocol.mjs';
-import { replyHandovers } from '../hooks/stop.mjs';
+import { replyHandovers, addTurnHandover } from '../hooks/stop.mjs';
 import { readThreadState } from '../scripts/config.mjs';
 
 test('the Stop hook writes the hidden handover block and the reply items, leaves out a line it cannot place', () => {
@@ -108,4 +110,34 @@ test('a block written wrong never stops the turn: section names are keys, a step
     assert.equal(stop('Ďalej.\n\n<!-- handover alpha\nnext: nasadiť po builde\n-->\n**Stav:** čakám (na pokračovanie)').decision, undefined);
     assert.equal(lastNext(), 'nasadiť po builde');
   } finally { fx.cleanup(); }
+});
+
+// report-1a714533 (2026-12-31): the result of a topic was lost without a word in a thread with one turn: the block stood in
+// the message before the last tool call, one wrong decision reference refused the whole write, or there was no block.
+test('the result of a turn reaches the handover: a block before the last message, a wrong reference, no block at all', () => {
+  const fx = setup();
+  try {
+    assert.equal(fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'code']).status, 0);
+    const handover = () => fx.read(topicRel(fx.brain, 'alpha', 'handover'));
+    const transcript = path.join(fx.root, 'turn.jsonl');
+    const stop = (...texts) => {
+      fs.writeFileSync(transcript, texts.map((text) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })).join('\n'));
+      return fx.hook('stop.mjs', { stop_hook_active: false, last_assistant_message: texts.at(-1), transcript_path: transcript, raw: true }).json;
+    };
+    assert.equal(stop('Zlúčené.\n\n<!-- handover alpha\ndone: zmena X\n-->\n**Stav:** hotovo', 'Vlákno sa uzavrie.').decision, undefined);
+    assert.match(handover(), /## Hotové\n- zmena X\n/);
+    stop('Ďalej.\n\n<!-- handover alpha\ndone: zmena Y podľa D-9999\n-->\n**Stav:** hotovo');
+    assert.match(handover(), /- zmena X\n- zmena Y podľa D-9999\n/);
+    assert.match(prompt(fx, 'pokračuj'), /D-9999/);
+  } finally { fx.cleanup(); }
+
+  const added = (holder, handover, texts, alarm = false) => { const c = { writes: new Map() }; addTurnHandover(c, [{ id: 'alpha', holder, handover }], texts, { alarm }); return c.writes.get('alpha'); };
+  const empty = renderHandover({});
+  const report = 'web / alpha\n\nKalendár je po slovensky a nasadený.\n\n- detail\n\n**Stav:** hotovo';
+  assert.deepEqual(added({ assigned_by: 'x' }, empty, [report, 'Koniec.']), { done: ['Kalendár je po slovensky a nasadený.'] });
+  // Never over a handover that has something, a topic nobody assigned, a wait or a question.
+  assert.equal(added({ assigned_by: 'x' }, renderHandover({ done: 'a' }), [report]), undefined);
+  assert.equal(added({}, empty, [report]), undefined);
+  assert.equal(added({ assigned_by: 'x' }, empty, [report], true), undefined);
+  assert.equal(added({ assigned_by: 'x' }, empty, ['Čo ďalej?\n\n**Stav:** otázka']), undefined);
 });

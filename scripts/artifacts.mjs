@@ -11,6 +11,7 @@ import path from 'node:path';
 import { readJson, writeJson, toPosix, plainText, withoutUrls } from './util.mjs';
 import { heldTopics } from './topic.mjs';
 import { dataPath } from './layout.mjs';
+import { approvedOptions, ASK_MARK } from './consent.mjs';
 
 export const ARTIFACT_TOOL = 'Artifact';
 const MCP_PUBLISH = /^mcp__.*artifacts?__(publish_files|publish_version|create_from_type)$/i;
@@ -22,38 +23,19 @@ const isPreview = (tool) => /(^|__)html_preview$/.test(String(tool || ''));
 export const isPageTool = (tool) => isArtifactTool(tool) || isPreview(tool);
 const URL_RE = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;
 
+const NAMES_CLOUD = /\bclaude\.ai\b/i;
+const namesCloud = (texts) => texts.some((t) => NAMES_CLOUD.test(withoutUrls(String(t ?? ''))));
+const optionTexts = (options) => (Array.isArray(options) ? options : []).flatMap((o) => [o?.label, o?.description, o?.preview]);
 /**
- * The operator says to share a page, i.e. to put it on claude.ai (operator 2026-12-19), in Slovak, Czech or English: an
- * imperative or infinitive („zdieľaj“, „nazdieľať“, „nasdílej“, „publikuj“, „zverejni“), not an adjective („zdieľaný brain“).
- * `turn_share` holds until the next message of the operator; cloudDeny reads it.
- */
-export const SHARE_ASK = /\b(?:(?:na|pre|po|vy|z|s)?[zs]d(?:ie|i)l(?:a[jtm]|ame|ej|et)|share\b|shar(?:ni|uj|euj)|claude\.ai\b|(?:z|o|vy|s)?(?:verejn|publik)(?:i(?!t?el)|uj|ova[tl]))/;
-
-const NAMES_CLOUD = /\bclaude\.ai\b/;
-const SHARES = (t) => SHARE_ASK.test(t.replace(/\bclaude\.ai\b/g, ' ')) || /\bda(?:t|m|j)\b.*\bclaude\.ai\b/.test(t);
-// Lists of what is allowed, not of what is forbidden: every other word of the question or the answer leaves the guard shut.
-const PLAIN_QUESTION = /^(?:(?:mam|mozem|smiem|chces|teraz|hned|aj|ju|ho|to|tuto|stranku|report|prehlad|navrh|artefakt|na|cez|claude\.ai|dat|[a-z]*(?:[zs]dielat|publikovat|verejnit))(?:\s+|(?=\?)))+\?$/;
-const PLAIN_YES = /^(?:(?:ano|yes|ok|suhlasim|hned|teraz|prosim|ju|to|stranku|na|cez|claude\.ai|(?:na)?zdiela[jt]|(?:o|z)?publik(?:uj|ovat)|zverejni(?:t)?)(?:\s+|$))+$/;
-const YES_WORD = /\b(?:ano|yes|ok|suhlasim)\b/;
-const NOT_NOW = /\b(?:nie|no|ne|not|don'?t|nechat?|nechaj|nechcem|netreba|nebud\w*|ne[zs]d\w+|nepublik\w+|nezverej\w+|neskor|zatial|zajtra|later|lokaln\w*)\b/;
-const SHARE_ORDER = /\b(?:(?:na)?zdielaj|(?:o|z)?publikuj|zverejni|nov[aeuy]\w*)\b|^(?:zdielat|publikovat|zverejnit)\b|^no (?:jasne|ano|dobre|ok)\b/;
-/**
- * The same word given in a dialog (operator 2026-12-29: „Mám ju zdieľať?“ „Áno, hneď“, the publish was refused and the
- * same dialog came again): true for a plain yes to a plain question to share the page on claude.ai, false for a refusal or
- * "later", null for everything else: the guard then works as without it (a condition, a choice, another question; "no,
- * publish it as a new page" keeps its own way through cloudDeny). The question is the last sentence with a question mark;
- * it names claude.ai, or the sentence before it asks for the same with the name and no negation; links do not count. Of 719 dialogs of
- * this machine 2 are such a yes, both of the finding.
+ * The answer to a dialog about sharing on claude.ai (P-077), whatever its language: null when the dialog does not name
+ * claude.ai (links do not count) or has no answer; false for an answer that approves nothing (scripts/consent.mjs); true
+ * when the question or the chosen approving option names claude.ai; null when only another option names it.
  */
 export function sharedInDialog(question, answer) {
-  const sentences = plainText(withoutUrls(question)).trim().split(/(?<=[.?!:])\s+/);
-  const at = Math.max(sentences.findLastIndex((t) => t.endsWith('?')), 0);
-  const [ask, before = ''] = [sentences[at], sentences[at - 1]];
-  const a = plainText(withoutUrls(answer)).replace(/\((?:recommended|odporucane)\)/g, ' ').replace(/[^\p{L}\p{N}.']+|\.(?!\w)/gu, ' ').trim();
-  if (!a || !SHARES(ask) || !(NAMES_CLOUD.test(ask) || (NAMES_CLOUD.test(before) && SHARES(before) && !/\b(?:nie|ne\w+)\b/.test(before)))) return null;
-  if (!PLAIN_QUESTION.test(ask)) return null;
-  if (NOT_NOW.test(a)) return SHARE_ORDER.test(a) ? null : false;
-  return PLAIN_YES.test(a) && (YES_WORD.test(a) || SHARES(a)) ? true : null;
+  if (!String(answer ?? '').trim() || !namesCloud([question?.question, ...optionTexts(question?.options)])) return null;
+  const chosen = approvedOptions(question, answer);
+  if (!chosen.length) return false;
+  return namesCloud([question.question, ...optionTexts(chosen)]) ? true : null;
 }
 
 export const artifactsDir = (brainDir) => dataPath(brainDir, 'local', 'artifacts');
@@ -131,7 +113,7 @@ export function republishDeny(ctx, input) {
   return url ? REPUBLISH_REASON(p.file, url) : null;
 }
 
-export const NEW_ARTIFACT_REASON = (own) => `a new artifact, and this topic already has ${own.length} published page(s): ${own.slice(-5).map((a) => `${toPosix(a.file)} -> ${a.url}`).join('; ')}. A topic has one report (operator 2026-12-04: "dávaj to všetko do jedného"): add the new content as a section of a page of this topic (the one of the same subject, else the newest report): read it with action read, add the section, publish with its url. A separate page only by the operator's choice: if you think this work needs its own page, ask in the dialog (AskUserQuestion: a section in <which page>, or a new page) and repeat this publish after the answer "new page"; without a dialog after this refusal the repeat is refused again. An artifact cannot be deleted from a T3 thread, so a needless one stays (report-fc253fe0)`;
+export const NEW_ARTIFACT_REASON = (own) => `a new artifact, and this topic already has ${own.length} published page(s): ${own.slice(-5).map((a) => `${toPosix(a.file)} -> ${a.url}`).join('; ')}. A topic has one report (operator 2026-12-04: "dávaj to všetko do jedného"): add the new content as a section of a page of this topic (the one of the same subject, else the newest report): read it with action read, add the section, publish with its url. A separate page only by the operator's choice: if you think this work needs its own page, ask in the dialog (AskUserQuestion that names claude.ai: a section in <which page>, or a new page; ${ASK_MARK}, here the new page) and repeat this publish after the yes; without a dialog after this refusal the repeat is refused again. An artifact cannot be deleted from a T3 thread, so a needless one stays (report-fc253fe0)`;
 
 /** The call makes a new address on claude.ai (an artifact, a page from a type, a doc): { file|null }; null for an update or another call. */
 export function newCloudPage(input) {
@@ -143,12 +125,12 @@ export function newCloudPage(input) {
 }
 
 const openAt = (link) => (link ? `the operator opens it in the browser at ${link}` : 'board.mjs page <file> prints the address that opens it in the browser');
-export const LOCAL_REASON = (link) => `a page stays on this machine and ${openAt(link)}: show it with html_preview and html_render and give that address in the reply. A new page on claude.ai needs the operator's own word to share it ("zdieľaj", "publikuj", "daj na claude.ai"); do not offer it. Only a page that cannot work outside claude.ai (it stores data of its readers), or an order to share from an earlier turn: ask in the dialog (AskUserQuestion) and repeat this publish after a yes (operator 2026-12-19, P-077)`;
-export const ACCOUNT_REASON = (account, link) => `this thread runs on the Claude account "${account}", not on the operator's own: an artifact made here opens for them only after they share it by hand on claude.ai. Ask in the dialog (AskUserQuestion), the options in this order: "Nechať v prehliadači" (recommended, no claude.ai: ${openAt(link)}), "Publikovať na účte ${account}" (they share it from there); repeat this publish only after the second answer (operator 2026-12-19, P-077)`;
+export const LOCAL_REASON = (link) => `a page stays on this machine and ${openAt(link)}: show it with html_preview and html_render and give that address in the reply. A new page on claude.ai needs the operator's yes in a dialog: only when they asked you to share it, or the page cannot work outside claude.ai (it stores data of its readers), ask with AskUserQuestion that names claude.ai (${ASK_MARK}) and repeat this publish after the yes; else do not offer it (operator 2026-12-19, P-077)`;
+export const ACCOUNT_REASON = (account, link) => `this thread runs on the Claude account "${account}", not on the operator's own: an artifact made here opens for them only after they share it by hand on claude.ai. Ask in the dialog (AskUserQuestion that names claude.ai): "Nechať v prehliadači (Recommended)" (no claude.ai: ${openAt(link)}) or "✔ Publikovať na účte ${account}" (they share it from there; ${ASK_MARK}); repeat this publish only after that yes (operator 2026-12-19, P-077)`;
 
 /**
  * PreToolUse: the refusal of a new page on claude.ai, { key, reason } or null. Refused: a page the operator did not say to
- * share (`turn_share` of the thread state, set by their own words or their yes in a dialog, sharedInDialog); a shared
+ * share (`turn_share` of the thread state, set by their yes in a dialog, sharedInDialog); a shared
  * one on an account that is not theirs (`account()`); a shared one in a topic that already has published pages. A repeat of the same page passes only after a
  * dialog with the operator that came after the refusal: "repeat when you are sure" let the agent call each report other
  * work (report-fc253fe0: 7 pages in one topic, the operator: "už sa to stalo milión krát"). One refusal names every reason,
@@ -159,13 +141,13 @@ export function cloudDeny(ctx, input, st = {}, { account = () => null, link = ()
   const call = newCloudPage(input);
   if (!call) return null;
   const key = call.file || String(input.tool_name);
-  if ((st.new_artifact_asked || []).includes(key) && st.new_artifact_at && String(st.dialog_answered_at || '') > String(st.new_artifact_at)) return null;
+  // A repeat passes after an approval of sharing given after the refusal, never after another answer.
+  if (st.turn_share && (st.new_artifact_asked || []).includes(key) && st.new_artifact_at && String(st.share_approved_at || '') > String(st.new_artifact_at)) return null;
   const at = call.file ? link(call.file) : null;
-  if (!st.turn_share) return { key, reason: LOCAL_REASON(at) };
   const other = account();
   const topic = recordKey(ctx.brainDir, ctx.thread);
   const own = readArtifacts(ctx.brainDir).filter((a) => a.key === topic && a.url && a.file !== call.file);
-  const reasons = [other && ACCOUNT_REASON(other, at), own.length && NEW_ARTIFACT_REASON(own)].filter(Boolean);
+  const reasons = [!st.turn_share && LOCAL_REASON(at), other && ACCOUNT_REASON(other, at), own.length && NEW_ARTIFACT_REASON(own)].filter(Boolean);
   return reasons.length ? { key, reason: reasons.join('\n') } : null;
 }
 

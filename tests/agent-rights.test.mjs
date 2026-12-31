@@ -47,10 +47,11 @@ test('rights: brain.mjs write changes domain.allow_outside only after the operat
     const now = { ...head() };
     const next = { ...now, domain: { allow_outside: ['~/', 'sudo'] } };
     const q = 'Zmeniť práva agenta v policy: domain.allow_outside pridať „sudo“?';
-    const answer = (a) => fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: q, header: 'Práva', options: [{ label: 'Zmeniť' }, { label: 'Nie, nemeniť' }] }] }, tool_response: { answers: { [q]: a } } });
+    const answer = (a) => fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: q, header: 'Práva', options: [{ label: '✔ Zmeniť' }, { label: 'Nie, nemeniť' }] }] }, tool_response: { answers: { [q]: a } } });
     answer('Nie, nemeniť');
     assert.notEqual(write(next).status, 0);
-    answer('Zmeniť');
+    for (const no of ['Zmeniť', 'Nein, nicht ändern', 'Prečo?']) { answer(no); assert.notEqual(write(next).status, 0, no); }
+    answer('✔ Zmeniť');
     const yes = write(next);
     assert.equal(yes.status, 0, yes.stdout + yes.stderr);
     assert.deepEqual(head().domain, { allow_outside: ['~/', 'sudo'] });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Single entry point for writing knowledge (P-013, P-007, P-031, P-009, P-008, P-035, P-032, P-011).
 // The agent classifies; this script only writes in a fixed format, deduplicates via find, commits via brain.mjs, regenerates indexes.
-//   save.mjs memory <type> <name> --content "..." [--origin operator|derived|observed] [--aliases a,b] [--relates-to x,y] [--unrelate x,y] [--sources f1,f2] [--summary "..."] [--new]
+//   save.mjs memory <type> <name> --content "..." [--origin operator|derived|observed] [--aliases a,b] [--relates-to x,y] [--unrelate x,y] [--sources f1,f2] [--summary "..."] [--new] [--moved-to <key of the record that holds the subject now>]
 //   save.mjs memory <type> <name> (--relates-to x,y | --unrelate x,y)   existing record: changes only its links, the body stays
 //   save.mjs decision "<title>" --what "..." --alternatives "..." --reason "..." --relates-to x,y [--origin operator|agent] [--sources f1,f2] [--supersedes D-0001[,D-0002]] [--lasting "<words>"]
 //     --lasting: the operator's words that say it holds for later work too, for a decision refused as an order for one work
@@ -46,20 +46,21 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { replyEndLine } from '../scripts/topic-turn.mjs';
-import { loadContext, readThreadState, isWakeTurn, dialogAnsweredInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf, sameName } from '../scripts/config.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogApprovedInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf, sameName } from '../scripts/config.mjs';
+import { ASK_MARK } from '../scripts/consent.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
 import { brainWrite, formatWriteResult, checkHolder, withBrainLock, hasRemote, brainSync, verifyHeldLocks, lockLostText, conflictText } from '../scripts/brain.mjs';
 import { parseFrontmatter, serializeFrontmatter, asList } from '../scripts/frontmatter.mjs';
 import { makeKey, normalizeKey, hasDiacritics, isValidId, KEY_TYPES } from '../scripts/keys.mjs';
 import { find, findSimilar } from '../scripts/find.mjs';
-import { checkLinks, linkProblems, checkSources, sourceProblems } from '../scripts/links.mjs';
+import { checkLinks, linkProblems, checkSources, sourceProblems, linkProblem } from '../scripts/links.mjs';
 import { readDecisions, readSkills, nextDecisionId } from '../scripts/records.mjs';
 import { DECISION_REMOVED_ENV } from './brain-precommit.mjs';
 import { recordAuthors, foreignAuthor, localIdentity } from '../scripts/authors.mjs';
 import { skillApprover, stampedYes, askApprover, notOnlyFix, isOpenFile } from '../scripts/skill-approval.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
-import { ruleCorpus, judgeRule, unanswered, onlyCondenses } from '../scripts/rule-gate.mjs';
+import { ruleCorpus, judgeRule, unanswered } from '../scripts/rule-gate.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
 import { splitNote } from '../scripts/brain-checks.mjs';
 import { writeHandover, HANDOVER_FIELDS } from '../scripts/handover-write.mjs';
@@ -420,6 +421,13 @@ function saveMemory(ctx) {
   const oldBadSources = linksOnly ? [] : sourceProblems(ctx, target, sources.filter((s) => hadSources.includes(s)));
   const kept = linked.filter((v) => !unrelate.includes(v));
   const oldBad = linkProblems(ctx, target, kept);
+  // --moved-to: this record only points to the record that holds its subject now (isTombstone); the target must resolve.
+  const movedTo = args['moved-to'] === undefined ? (linksOnly ? existing.data.moved_to : undefined) : String(args['moved-to']).trim();
+  if (args['moved-to'] !== undefined) {
+    if (args['moved-to'] === true || !movedTo || movedTo === (existing?.data.key || key)) fail('--moved-to needs the key of another record, the one that holds the subject now; nothing saved');
+    const unresolved = movedToProblem(ctx, target, movedTo, linksOnly ? existing.body : String(args.content));
+    if (unresolved) fail(`--moved-to: ${unresolved}; nothing saved`);
+  }
   const data = {
     key: existing?.data.key || key,
     type,
@@ -428,6 +436,7 @@ function saveMemory(ctx) {
     aliases: [...new Set([...(asList(existing?.data.aliases)), ...asList(args.aliases)])],
     relates_to: [...new Set([...linked, ...asList(args['relates-to'])])].filter((v) => !unrelate.includes(v)),
     summary: args.summary || existing?.data.summary || undefined,
+    moved_to: movedTo || undefined,
     created: existing?.data.created || today(),
     updated: today(),
   };
@@ -464,7 +473,7 @@ function removeDecision(ctx) {
   const id = String(args.remove === true ? rest[0] || '' : args.remove).trim();
   if (!/^([a-z0-9-]+\/)?D-\d{4}$/i.test(id)) fail('usage: save.mjs decision --remove D-XXXX [--repo [<repo>]] --reason "operator <YYYY-MM-DD>: <why>"');
   // The operator's answer in a dialog of this turn is the order (D-0011), as in done --topic (report-f52368f8).
-  if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail('decisions cannot be removed in a turn started by a message, and the operator answered no dialog in it: ask the operator with AskUserQuestion (P-047, D-0011)');
+  if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread)) fail(`decisions cannot be removed in a turn started by a message, and the operator approved nothing in a dialog of it: ask the operator with AskUserQuestion (P-047, D-0011; ${ASK_MARK})`);
   if (!args.reason || !OPERATOR_REASON_RE.test(String(args.reason))) fail('--remove needs --reason "operator <YYYY-MM-DD>: <why>": a decision is removed only on an explicit operator order; otherwise replace it with --supersedes (P-008)');
   const repo = decisionStore(ctx, [id]);
   if (repo) {
@@ -487,12 +496,21 @@ function removeDecision(ctx) {
   out(`decision ${key} removed; references to it elsewhere (relates_to, supersedes, commit messages) stay as they are, and consolidate reports them as history (removed in <commit>), not as references that do not resolve`);
 }
 
+// An operator record with moved_to leaves without the operator, so the field needs facts: the target holds content (a
+// memory record, a decision or a file git tracks; a principle or a URL is none) and the record itself only points there.
+const TOMBSTONE_MAX = 200;
+function movedToProblem(ctx, store, movedTo, body) {
+  if (/^(P-\d{3}|https?:\/\/.*)$/i.test(movedTo)) return `${movedTo} holds no content of this record: name a memory record, a decision or a tracked file`;
+  if (String(body).trim().length > TOMBSTONE_MAX) return `a record that moved only points (at most ${TOMBSTONE_MAX} characters of content): move the content to ${movedTo} first`;
+  return linkProblem(ctx, store, movedTo);
+}
+
 // A memory record leaves through save only (P-013): a duplicate folded into its home record, a tombstone, a stale derived
 // record. save had no way, and consolidate kept reporting them while the brain hook denies the shell (D-0028).
 // A record of origin operator goes only on an explicit operator order (P-009); a tombstone holds no subject of its own.
 function removeMemory(ctx, type, name) {
   const key = makeKey(type, name);
-  if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail('memory records cannot be removed in a turn started by a message, and the operator answered no dialog in it: ask the operator with AskUserQuestion (P-047)');
+  if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread)) fail(`memory records cannot be removed in a turn started by a message, and the operator approved nothing in a dialog of it: ask the operator with AskUserQuestion (P-047; ${ASK_MARK})`);
   if (!args.reason || args.reason === true) fail(`--remove needs --reason "<why>": nothing removed (${key})`);
   const repo = repoTarget(ctx);
   const held = repo ? heldRepoTopic(ctx, repo)?.topic || null : null;
@@ -504,7 +522,9 @@ function removeMemory(ctx, type, name) {
   }
   const abs = path.resolve(ctx.brainDir, hit.path);
   const { data, body } = parseFrontmatter(readText(abs, ''));
-  if (data.origin === 'operator' && !isTombstone(body) && !OPERATOR_REASON_RE.test(String(args.reason))) fail(`${key} is an operator record (origin: operator): it is removed only on an explicit operator order, --reason "operator <YYYY-MM-DD>: <why>"; otherwise rewrite it with save.mjs memory ${type} ${name} --content "..." (P-009)`);
+  // Checked again here: the target may be gone, and the body may have grown since the field was written.
+  const tombstone = isTombstone(data) && !movedToProblem(ctx, targetStore(ctx, repo), String(data.moved_to).trim(), body);
+  if (data.origin === 'operator' && !tombstone && !OPERATOR_REASON_RE.test(String(args.reason))) fail(`${key} is an operator record (origin: operator): it is removed only on an explicit operator order, --reason "operator <YYYY-MM-DD>: <why>"; otherwise rewrite it with save.mjs memory ${type} ${name} --content "..." (P-009)`);
   // Records that still name the key (relates_to, text) are listed for the agent to change; the record of the same key in
   // another store is that store's own record, not a reference.
   const word = new RegExp(`(^|[^a-z0-9-])${key}([^a-z0-9-]|$)`, 'i');
@@ -864,9 +884,8 @@ function saveRepoDecisionLocked(ctx, repo, title, relates, old, meta, lasting) {
   return id;
 }
 
-const PRECEDENCE_RE = /prednos[tť]|\boverrid|takes? precedence/i;
 // P-007: a rule is a gate (required or forbidden, or a pointer to a skill); steps and commands belong in a skill (Bob 2026-11-02).
-const STEP_LINE_RE = /^\s*(\d+[.)]|[-*]\s*(najprv|potom|nakoniec|first|then|finally)\b)/i;
+const STEP_LINE_RE = /^\s*\d+[.)]/;
 const COMMAND_RE = /`[^`\n]*\b(node|npm|npx|git|sudo|systemctl|docker|curl|ssh|scp|sed|awk|apt|pip|python3?)\s[^`\n]*`/;
 
 /** Why the content reads as a procedure (numbered steps or shell commands), or null. */
@@ -919,8 +938,6 @@ function ruleGate(ctx, name, content, oldBody, isNew, enforcedBy, target = null)
   const rules = assembleRules({ brainDir: where.brainDir, policy: where.policy, layers: where.layers });
   const grow = content.trim().length - oldBody.trim().length + (isNew ? name.length + 6 : 0);
   if (grow > 0 && rules.projectChars + grow > rules.projectLimit) fail(`project rules would have ${rules.projectChars + grow} chars > ${rules.projectLimit}: a rule must not grow the project rules over the limit; put the gate into the code (hook, script) or into an existing rule by rewording it shorter, and condense first (skill workflow:consolidate, P-022)`);
-  // Condensing a rule (fewer words, none new) is what the limit asks for; judging it again only re-reports the old wording.
-  if (!isNew && onlyCondenses(content, oldBody)) return;
   const corpus = ruleCorpus({ brainDir: where.brainDir, coreDir: path.join(ctx.pluginRoot, 'rules'), skip: where.id, layers: where.layers });
   const verdict = judgeRule({ id: where.id, text: content, enforcedBy, oldText: isNew ? '' : oldBody }, corpus, { spawn: spawnSync });
   const list = (a) => a.map((x) => `${x.id} (${x.how})`).join('; ');
@@ -987,8 +1004,6 @@ function saveRule(ctx) {
     return finish(ctx, res, [rel]);
   }
   if (args.content === undefined) fail('--content required');
-  // Overlapping rules are resolved by moving the boundary into one rule, never by a rule that overrides another (operator 2026-11-02).
-  if (PRECEDENCE_RE.test(String(args.content))) fail('a rule must not take precedence over another rule: move the boundary into one rule and narrow or remove the other (skill workflow:consolidate, P-007)');
   const proc = procedureSignal(args.content);
   if (proc) fail(`rule content reads as a procedure (${proc}): save the steps as a skill (save.mjs skill <name> --description "Použi, keď ..." --origin routine) and keep in the rule only the gate (what is required or forbidden, "skill <name>"), P-007`);
   const refs = checkDecisionRefs(ctx, targetStore(ctx, repo), [String(args.content), typeof args.title === 'string' ? args.title : '']);
@@ -1128,7 +1143,7 @@ function approvedSave(ctx, what) {
   const approved = typeof args.approved === 'string' && args.approved.trim().length >= 2;
   // In a turn started by a message the approval holds only from the operator: a dialog answered in the turn or a message
   // with the stamp of an operator read in it (stamp_at; 2026-12-15 a stamped approval of skills was refused here, D-0011).
-  if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047); the approver answers in a dialog of this turn or in a message with the stamp of an operator (comms send --stamp)`);
+  if (approved && ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread)) fail(`--approved: ${what} in a turn started by a message (P-047); the approver approves in a dialog of this turn (${ASK_MARK}) or in a message with the stamp of an operator (comms send --stamp)`);
   return approved;
 }
 /**

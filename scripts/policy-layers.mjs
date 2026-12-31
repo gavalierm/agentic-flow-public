@@ -2,6 +2,7 @@
 // (the project's own brain when it is not the domain brain, and <repo>/agentic/policy.json). The project layer may only
 // tighten: what it cannot change is ignored and reported, never applied.
 
+import { ASK_MARK } from './consent.mjs';
 /**
  * Class of every policy key a project layer may change (the one table of D-0025). A key not listed (models, commands,
  * topic classes, prompts, thresholds of signals, ...) is ignored. `limits.*` covers every limit the table does not name.
@@ -169,12 +170,12 @@ export function rightsChangeText(changes) {
 
 /**
  * A change of the agent's rights passes only after the operator's yes in a dialog of this turn that names every changed
- * key and every entry it adds or removes (`lifts`: the answered dialogs, bypass.mjs turnLifts; a refusing answer is never
+ * key and every entry it adds or removes (`lifts`: the answered dialogs, bypass.mjs turnLifts; only an approval is
  * kept there). Returns the refusal, or null. The operator's own way is the same command in a terminal (the brain writer).
  */
 export function rightsRefusal(changes, lifts = []) {
   if (!changes.length) return null;
   const named = (text, c) => text.includes(c.key) && [...c.added, ...c.removed].every((e) => text.includes(e));
   if (lifts.some((l) => changes.every((c) => named(String(l?.text || ''), c)))) return null;
-  return `policy ${changes.map((c) => c.key).join(', ')} sets what the agent may do: an agent does not change its own rights, in either direction (P-052, operator 2026-11-22). Nothing written. Only the operator decides: ask in one AskUserQuestion that names each key and each entry, e.g. "Zmeniť práva agenta v policy: ${rightsChangeText(changes)}?", options "Zmeniť" and "Nie, nemeniť", and run the step again in the same turn after a yes; without the operator in this turn (a turn started by a message) give it as an item under **Úlohy pre operátora:**. The operator's own way is the same command in a terminal`;
+  return `policy ${changes.map((c) => c.key).join(', ')} sets what the agent may do: an agent does not change its own rights, in either direction (P-052, operator 2026-11-22). Nothing written. Only the operator decides: ask in one AskUserQuestion that names each key and each entry, e.g. "Zmeniť práva agenta v policy: ${rightsChangeText(changes)}?", options "✔ Zmeniť" and "Nie, nemeniť" (${ASK_MARK}), and run the step again in the same turn after a yes; without the operator in this turn (a turn started by a message) give it as an item under **Úlohy pre operátora:**. The operator's own way is the same command in a terminal`;
 }

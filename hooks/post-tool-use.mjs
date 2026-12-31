@@ -6,16 +6,17 @@
 import { readHookInput, emitAndExit, isMain, contextOutput } from '../scripts/hooks-io.mjs';
 import { loadContext, readThreadState, updateThreadState, patchThreadState, SCRATCH_DIR } from '../scripts/config.mjs';
 import { bitwarden } from '../scripts/bitwarden.mjs';
-import { t3SecretFiles, givenSecrets, secretCard, secretsDir, SECRET_CARD_LINE, serverPersona, answerOf } from '../scripts/secrets.mjs';
+import { t3SecretFiles, secretCard, secretsDir, SECRET_CARD_LINE, serverPersona, answerOf } from '../scripts/secrets.mjs';
 import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
+import { approvedOptions } from '../scripts/consent.mjs';
 import { bufferAppend } from '../scripts/logs.mjs';
 import { mailCountAsync, recordWaitingOperator, categoryOf } from '../scripts/comms.mjs';
 import { mailboxTopics } from '../scripts/topic.mjs';
 import path from 'node:path';
-import { heldTopics, topicCopyPath, taskCopyPaths } from '../scripts/topic.mjs';
+import { heldTopics, topicCopyPaths, taskCopyPaths } from '../scripts/topic.mjs';
 import { pushFailureLines, clearPushFailures } from '../scripts/push-hook.mjs';
 import { settleCall, settleShell, recordScratch, inWorkScratch } from '../scripts/own-files.mjs';
 import { bashTargets, bashEdits, shellDirs } from './pre-tool-use.mjs';
@@ -145,33 +146,33 @@ export async function run(input, now = Date.now()) {
   if ((input.tool_name === 'AskUserQuestion') && !input.agent_id && ctx.thread) recordWaitingOperator(ctx, false, readThreadState(ctx.brainDir, ctx.thread).turn_opened_at ?? null);
   // The answered dialog: its questions and answers (flow-public#46 lifts, D-0011 done --topic, P-063 turn intent).
   if (input.tool_name === 'AskUserQuestion' && !input.agent_id && ctx.thread) {
-    const given = (Array.isArray(input.tool_input?.questions) ? input.tool_input.questions : []).map((x) => (typeof x === 'string' ? x : x?.question)).filter(Boolean);
+    const given = (Array.isArray(input.tool_input?.questions) ? input.tool_input.questions : []).map((x) => (typeof x === 'string' ? { question: x } : x)).filter((x) => x?.question);
     const answers = input.tool_response && typeof input.tool_response === 'object' ? input.tool_response.answers : null;
     const answerOf = (q) => (answers && typeof answers === 'object' ? String(answers[q] ?? '') : '');
     updateThreadState(ctx.brainDir, ctx.thread, (st) => {
       // A dialog closed without an answer answers nothing; a harness that reports no answers counts every question.
-      const asked = given.length ? given : st.dialog_questions || [];
-      const items = answers && typeof answers === 'object' ? asked.filter((q) => String(answers[q] ?? '').trim()) : asked;
+      const asked = given.length ? given : (st.dialog_questions || []).map((question) => ({ question }));
+      const items = answers && typeof answers === 'object' ? asked.filter((q) => String(answers[q.question] ?? '').trim()) : asked;
+      const at = new Date(now).toISOString();
       // D-0011: an answer in this turn lets done --topic close the topic also in a turn started by a message.
       // P-063: the operator's answer in the dialog decides the next step, so the turn is no longer only his question.
-      const answeredNow = items.length ? { dialog_answered_at: new Date(now).toISOString(), turn_intent: null } : {};
+      // Consent is more than an answer: dialog_approved_at only for a chosen approving option (scripts/consent.mjs).
+      const approved = items.some((q) => approvedOptions(q, answerOf(q.question)).length);
+      const answeredNow = items.length ? { dialog_answered_at: at, ...(approved ? { dialog_approved_at: at } : {}) } : {};
       // flow-public#46: an answer that allows a target the question names opens it for the rest of the turn (P-054).
-      const lifted = items.reduce((s, q) => withLift(s, q, answerOf(q), new Date(now).toISOString()), st);
+      const lifted = items.reduce((s, q) => withLift(s, q, answerOf(q.question), at), st);
       // P-077: the answer to a dialog that asked to share on claude.ai is the operator's word: a yes shares, a no
       // takes an earlier word back and lets no refused page through (cloudDeny).
-      const words = items.map((q) => sharedInDialog(q, answerOf(q))).filter((v) => v !== null);
-      const share = !words.length ? {} : words.every(Boolean) ? { turn_share: true } : { turn_share: false, new_artifact_asked: [] };
+      const words = items.map((q) => sharedInDialog(q, answerOf(q.question))).filter((v) => v !== null);
+      const share = !words.length ? {} : words.every(Boolean) ? { turn_share: true, share_approved_at: at } : { turn_share: false, new_artifact_asked: [] };
       return { ...lifted, dialog_questions: [], ...answeredNow, ...share };
     });
   }
   // report-23589fde: the files of request_secret hold the value in clear text; Stop removes them at the end of the turn.
-  // report-9f64524c: the labels of the values given, so Stop can tell an item that still asks for one (itemAsksGiven).
   const secretFiles = ctx.thread ? t3SecretFiles(input) : [];
-  const given = ctx.thread ? givenSecrets(input) : [];
   const card = secretFiles.length ? secretCard(input) : null;
-  if (secretFiles.length || given.length) {
-    const at = new Date(now).toISOString();
-    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...st, secret_files: [...new Set([...(st.secret_files || []), ...secretFiles])], secret_cards: [...(st.secret_cards || []), ...(card ? [card] : [])], secret_given: [...(st.secret_given || []), ...given.map((label) => ({ label, at }))].slice(-5) }));
+  if (secretFiles.length) {
+    updateThreadState(ctx.brainDir, ctx.thread, (st) => ({ ...st, secret_files: [...new Set([...(st.secret_files || []), ...secretFiles])], secret_cards: [...(st.secret_cards || []), ...(card ? [card] : [])] }));
   }
   // report-23fdf9cd: the persona of the server answered this thread, so its card to the operator passes (serverKeeper).
   if (ctx.thread && !input.agent_id && /\breceive\b/.test(String(input.tool_input?.command || '')) && answerOf(shellOutput(input), serverPersona())) patchThreadState(ctx.brainDir, ctx.thread, { server_answered_at: new Date(now).toISOString() });
@@ -284,7 +285,7 @@ export function pushFailureLine(input, said = null) {
   if (!['Bash', 'PowerShell'].includes(input.tool_name) || !/\b(commit|merge|cherry-pick|revert|rebase|am)\b/.test(String(input.tool_input?.command || ''))) return null;
   const ctx = loadContext({ requireBrain: false });
   if (!ctx.brainDir || !ctx.thread) return null;
-  const dirs = heldTopics(ctx.brainDir, ctx.thread).flatMap((t) => [topicCopyPath(ctx, t), ...taskCopyPaths(ctx, t)]).filter(Boolean);
+  const dirs = heldTopics(ctx.brainDir, ctx.thread).flatMap((t) => [...topicCopyPaths(ctx, t), ...taskCopyPaths(ctx, t)]);
   const lines = pushFailureLines(dirs, said);
   return lines.length ? lines.join('\n') : null;
 }

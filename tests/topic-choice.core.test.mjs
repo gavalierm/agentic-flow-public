@@ -2,7 +2,7 @@
 // P-012 (operator 2026-11-17: "ak sa téma nezhoduje alebo sa zmenila, nech flow spraví výzvu, či zmeniť tému alebo pokračovať
 // v už existujúcej"): a task off the held topic is refused until the operator answered (no plain repeat). Work needs a topic
 // (operator 2026-11-17: "ak téma neexistuje, má sa vynútiť"): the first step of work of a thread without one (a write, also
-// into the work files, a skill script, an Artifact, a worker) is refused until the thread holds a topic; the workflow's own
+// into the work files, an Artifact, a worker) is refused until the thread holds a topic; the workflow's own
 // scripts pass. The thread takes a free topic or makes one itself, without a dialog and without a takeover (operator
 // 2026-11-30: „prečo vo flow nemôžem robiť jednoduché tasky").
 import { test } from 'node:test';
@@ -29,14 +29,15 @@ test('a thread without a topic: the first step of work needs a topic the thread 
     let u = fx.hook('user-prompt-submit.mjs', { prompt: 'priprav stroj na skill nahodenie-produktu a over prístup' }, OFF);
     assert.ok(state(fx).topic_gate, 'the operator task of a thread without a topic is gated');
     // The topic comes from the message, before the first reply (a first message "Téma: Xy" got "bez témy").
-    assert.match(u.context, /topic: this thread holds no topic: before your reply create a new topic named from the task .*without asking the operator; a topic another thread holds stays there \(uprava-skillu .*no takeover and no question about it/);
+    assert.match(u.context, /topic: this thread holds no topic: a message that asks for no change needs none .*before the first change create a new topic named from the task .*without asking the operator; a topic another thread holds stays there \(uprava-skillu .*no takeover and no question about it/);
     u = fx.hook('user-prompt-submit.mjs', { prompt: '**Téma:** Úprava skillu nahodenie produktu\npriprav stroj' }, OFF);
     assert.match(u.context, /topic: the operator names topic uprava-skillu .*held by another thread.*"Prevziať tému uprava-skillu"/);
     u = fx.hook('user-prompt-submit.mjs', { prompt: 'Tema: Zálohy servera\nnastav zálohy' }, OFF);
     assert.match(u.context, /topic: the operator names the topic "Zálohy servera": create it before anything else \(topic\.mjs create zalohy-servera/);
-    let d = pre(fx, 'Bash', { command: 'node .claude/skills/nahodenie-produktu/check-access.mjs --init' });
-    assert.equal(d.permissionDecision, 'deny', 'a skill script is work');
-    assert.match(d.permissionDecisionReason, /holds no topic and this step runs a skill script/);
+    assert.notEqual(pre(fx, 'Bash', { command: 'node .claude/skills/nahodenie-produktu/check-access.mjs' }).permissionDecision, 'deny', 'a script run of unknown effect needs no topic');
+    let d = pre(fx, 'Bash', { command: 'node .claude/skills/nahodenie-produktu/check-access.mjs > access.txt' });
+    assert.equal(d.permissionDecision, 'deny', 'a write is work');
+    assert.match(d.permissionDecisionReason, /holds no topic and this step writes /);
     assert.doesNotMatch(d.permissionDecisionReason, /AskUserQuestion|Prevziať tému/, 'no dialog and no takeover');
     assert.match(d.permissionDecisionReason, /create a new topic named from the task .*do not ask the operator which topic and do not take over a topic another thread holds \(uprava-skillu \("Úprava skillu/);
     // A plain repeat does not pass; the workflow's own scripts do (claim or create the chosen topic).

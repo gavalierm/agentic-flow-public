@@ -24,13 +24,14 @@
 // unless the message was the supervisor's instruction (plan O7: done within the mandate, spec 5.2).
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, nowIso, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
-import { loadContext, isWakeTurn, supervisorTurn, dialogAnsweredInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
+import { parseArgs, fail, nowIso, readText, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
+import { loadContext, isWakeTurn, supervisorTurn, dialogApprovedInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
+import { ASK_MARK } from '../scripts/consent.mjs';
 import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
-import { freeHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
+import { unitHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
 import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.mjs';
 import { closedTopicsPlan, archiveClosed, formatClosedPlan } from '../scripts/archive-closed.mjs';
-import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW } from '../scripts/topic.mjs';
+import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW, isStanding } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, topicHome, topicWorkLabel, hasData } from '../scripts/layout.mjs';
 import { closeTopicInMail } from '../scripts/comms.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
@@ -118,7 +119,6 @@ function doneUnit(ctx, id) {
     for (const n of notes) out(n);
     return;
   }
-  ops.push({ path: topicRel(ctx.brainDir, id, 'handover'), content: freeHandover() });
   // The topic stays held by this thread (D-0011: 22 of 27 web topics were micro-topics, their topic cycle was 44 % of the
   // calls); topic main is never free anyway (P-045). No state change, no free point; done --topic closes the topic.
   const topic = readTopic(ctx.brainDir, id);
@@ -128,12 +128,16 @@ function doneUnit(ctx, id) {
   // (D-0011: 5 questions "may I merge?", each answered with the recommended option, 5 887 s of waiting).
   // Layout 3 (spec 4.1): into the target branch of every target repo through the own clone; the copies stay.
   const merge = !hasCodeCopy(topic) ? null : hasTypeTriage(ctx.brainDir) ? unitMerge3(ctx, id, topic) : mergeCode(ctx, id, topic, { keepCopy: true, label: `done ${id}` });
+  // Read after the merge, which can take long: the current handover, not the one from its start.
+  const handoverRel = topicRel(ctx.brainDir, id, 'handover');
+  ops.push({ path: handoverRel, content: unitHandover(readText(path.join(ctx.brainDir, handoverRel), ''), String(args.verified).replace(/\s+/g, ' ').trim()) });
   if (topic) ops.push(topicOp(ctx.brainDir, id, { ...topic, last_done: nowIso() }));
   const res = brainWrite(ctx, { ops, message: `done ${id}: unit of work done${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [topicRel(ctx.brainDir, id, 'handover'), topicRel(ctx.brainDir, id, 'topicFile')]));
   if (merge) out(merge.note);
-  if (main) out(`topic main stays held by ${ctx.thread} (persona main thread, never free, P-045); handover reset.`);
-  else out(`topic ${id} stays held by ${ctx.thread}; handover reset. A follow-up on the same work (a remark, a fix) is the next unit in this topic, not a new topic; done --topic closes it (D-0011).`);
+  const kept = 'the handover keeps Zadanie, Hotové and the items for the operator, Ďalší krok and Súbory are empty: an item that is answered or done leaves by the handover block of the reply (P-011).';
+  if (main) out(`topic main stays held by ${ctx.thread} (persona main thread, never free, P-045); ${kept}`);
+  else out(`topic ${id} stays held by ${ctx.thread}; ${kept} A follow-up on the same work (a remark, a fix) is the next unit in this topic, not a new topic; done --topic closes it (D-0011).`);
   const mail = freePointMail(ctx, id, { record: false });
   if (mail) out(mail);
   for (const n of notes.filter(Boolean)) out(n);
@@ -403,8 +407,8 @@ function knowledgeOf() {
  * the operator started, or an answer of the operator in a dialog of this turn. A message (also the supervisor's) is none.
  */
 function operatorOnly(ctx, what) {
-  if (!isWakeTurn(ctx.brainDir, ctx.thread) || dialogAnsweredInTurn(ctx.brainDir, ctx.thread)) return null;
-  return `${what} refused: only on the operator's instruction (spec 5.2, 5.4, 10.6 item 4), and this turn was started by a message; ask the operator, nothing written${bellContinuation(ctx.brainDir, ctx.thread)}`;
+  if (!isWakeTurn(ctx.brainDir, ctx.thread) || dialogApprovedInTurn(ctx.brainDir, ctx.thread)) return null;
+  return `${what} refused: only on the operator's instruction (spec 5.2, 5.4, 10.6 item 4), and this turn was started by a message; ask the operator (${ASK_MARK}), nothing written${bellContinuation(ctx.brainDir, ctx.thread)}`;
 }
 
 function doneTopic(ctx, id) {
@@ -420,6 +424,7 @@ function doneTopic(ctx, id) {
   const topic = readTopic(ctx.brainDir, id);
   if (!topic) fail(`topic ${id} does not exist`);
   if (topic.kind === 'main') fail('topic main is the persona main thread: it is never closed or archived (P-045)');
+  if (isStanding(topic)) fail(`topic ${id} is standing (P-036): it has no end, a finished piece of work goes to its Hotové (done.mjs without --topic). Only when the operator ends the whole topic: topic.mjs standing ${id} off --operator-approved, then this command again`);
   if (cancel || isDiscussionMode(topic)) {
     const refusal = operatorOnly(ctx, cancel ? `done --topic --cancel ${id}` : `done --topic ${id} (mode discussion)`);
     if (refusal) fail(refusal);
@@ -428,7 +433,7 @@ function doneTopic(ctx, id) {
   // the topic stayed open after 2 questions and 1 599 s). The close the held topic's own handover or task orders runs too
   // (agent-alice/D-0094: the refusal armed a timer and a new turn for the same step). The supervisor's instruction is no
   // message of another agent: its turn may close the topic within the mandate (plan O7, spec 5.2).
-  else if (isWakeTurn(ctx.brainDir, ctx.thread) && !supervisorTurn(ctx.brainDir, ctx.thread) && !dialogAnsweredInTurn(ctx.brainDir, ctx.thread) && !ownStepRequested(ctx.brainDir, ctx.thread, id, 'done')) fail(`done --topic refused: this turn was started by a message, not the operator, and the operator answered no dialog in it (P-047, D-0011)${bellContinuation(ctx.brainDir, ctx.thread)}`);
+  else if (isWakeTurn(ctx.brainDir, ctx.thread) && !supervisorTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread) && !ownStepRequested(ctx.brainDir, ctx.thread, id, 'done')) fail(`done --topic refused: this turn was started by a message, not the operator, and the operator approved nothing in a dialog of it (P-047, D-0011; ${ASK_MARK})${bellContinuation(ctx.brainDir, ctx.thread)}`);
   // P-078: before the work files of the topic end, what is worth keeping from them is saved (or the close is refused).
   saveBeforeClose(ctx, id, { own: !cancel });
   if (hasTypeTriage(ctx.brainDir)) return cancel ? cancelTopic3(ctx, id, topic) : doneTopic3(ctx, id, topic, knowledge);

@@ -34,7 +34,7 @@ Section "sukromne": a private opinion of the operator about a person, and money,
 A person without a record matters most: name them also when only the first name is known, with section "kto" and who they are (firm, role, relation). Give the name in the nominative.
 Do not repeat what a record already says in other words. Write each fact as one short Slovak sentence that is clear alone. Few and certain facts are better than many.
 
-Answer with one JSON object: {"items":[{"person":"<id of the record, or empty for a new person>","name":"<name and surname as known>","domain":"<domain of the part or empty>","section":"kto|komunikacia|preferencie|roly|fakty|sukromne","text":"<the fact>","field":"<only for a contact or account: phone, email, web, discord, ...>","value":"<its value>","quote":"<verbatim words of the conversation that state it, 5 to 40 words, in the original spelling>"}]}. No facts: {"items":[]}.`;
+Answer with one JSON object: {"items":[{"person":"<id of the record, or empty for a new person>","name":"<name and surname as known>","domain":"<domain of the part or empty>","section":"kto|komunikacia|preferencie|roly|fakty|sukromne","text":"<the fact>","field":"<only for a contact or account: phone, email, web, discord, ...>","value":"<its value>","secret":<true when the fact or value states a password, PIN, token or another credential in any language, else false>,"quote":"<verbatim words of the conversation that state it, 5 to 40 words, in the original spelling>"}]}. No facts: {"items":[]}.`;
 
 // The small model reads much and takes too much (14 days: 85 items, about 25 of them facts about a person); a better one
 // judges the short list.
@@ -44,8 +44,9 @@ const REVIEW = `You guard the records of the people around one operator (Slovak)
 - it is no rule, decision or wish for a project, shop, web, text, video or tool, and no instruction for agents: these have their own place, drop, also when the operator said it;
 - the records do not say it already, also in other words; of two candidates that say the same keep the better one;
 - the quote really states it about this very person. When a first name in the quote may be somebody else, drop;
-- the person is somebody the operator or the agents deal with again. A customer of a shop, a public figure, an AI agent: drop.
-Answer with one JSON object: {"keep":[<numbers>],"private":[<numbers of the kept ones that are private: money, health, family, an opinion about a person>]}.`;
+- the person is somebody the operator or the agents deal with again. A customer of a shop, a public figure, an AI agent: drop;
+- it states no password, PIN, token or other credential in any language: list such a candidate in "secret".
+Answer with one JSON object: {"keep":[<numbers>],"secret":[<numbers of every candidate that states a credential, [] when none>],"private":[<numbers of the kept ones that are private: money, health, family, an opinion about a person>]}.`;
 
 /** Transcripts of the Claude accounts of this machine changed since `from`. */
 function transcripts(from, env) {
@@ -102,8 +103,6 @@ function pack(texts) {
   return parts.filter((p) => p.trim());
 }
 
-// findSecret knows tokens and assignments of code; a sentence of a conversation says it in words.
-const SAID_SECRET = /(?:^|[^\p{L}])(?:hesl\p{L}*|password|pin|token|passphrase)\s*(?:je|:|=)/iu;
 const PERSON_NAME = /^\p{Lu}[\p{L}'-]+(?: \p{Lu}[\p{L}.'-]*){0,3}$/u;
 const plain = (t) => lc(String(t).replace(/[\s*_`>#|„“"'‚‘’”]+/g, ' '));
 
@@ -116,7 +115,7 @@ export function checkedItems(items, text, people, agents = []) {
   return (Array.isArray(items) ? items : []).flatMap((i) => {
     const fact = String(i?.text || '').replace(/\s+/g, ' ').trim();
     const quote = plain(i?.quote || '');
-    if (quote.length < 8 || !has.includes(quote) || findSecret(`${fact} ${i.value || ''}`) || SAID_SECRET.test(fact)) return [];
+    if (quote.length < 8 || !has.includes(quote) || i.secret !== false || findSecret(`${fact} ${i.value || ''}`)) return [];
     const byId = people.find((p) => p.id === i.person);
     const name = String(i.name || '').replace(/\s+/g, ' ').trim();
     // One word is looked for like a word of a prompt (another spelling, a case); a full name only as it stands.
@@ -162,9 +161,10 @@ export async function review(items, people, { model = JUDGE, command = process.e
   if (!items.length) return { items, usd: 0 };
   const list = items.map((i, n) => `${n}. ${i.name}${i.person ? '' : ' (no record yet)'} [${i.section}, domain ${i.domain || 'none'}]: ${[i.text, i.field ? `${i.field} = ${i.value}` : ''].filter(Boolean).join(' | ')}\n   quote: ${i.quote}`).join('\n');
   const r = await callModel({ model, system: REVIEW, input: `# RECORDS\n${recordsText(people)}\n\n# CANDIDATES\n${list}\n\nAnswer only with the JSON object.`, timeout: CALL_MS, command });
-  if (!Array.isArray(r.data?.keep)) throw new Error('the review named no list to keep');
+  if (!Array.isArray(r.data?.keep) || !Array.isArray(r.data.secret)) throw new Error('the review named no list to keep and no list of secrets');
+  const secret = new Set(r.data.secret.map(Number));
   const hidden = new Set((r.data.private || []).map(Number));
-  return { items: [...new Set(r.data.keep.map(Number))].filter((n) => items[n]).map((n) => (hidden.has(n) ? { ...items[n], section: 'sukromne' } : items[n])), usd: r.usd };
+  return { items: [...new Set(r.data.keep.map(Number))].filter((n) => items[n] && !secret.has(n)).map((n) => (hidden.has(n) ? { ...items[n], section: 'sukromne' } : items[n])), usd: r.usd };
 }
 
 export async function harvest(repo, { from, until = Date.now(), env = process.env, ...opts }) {

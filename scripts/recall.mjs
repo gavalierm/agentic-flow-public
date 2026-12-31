@@ -47,7 +47,7 @@ export function docOf(r, { own, file = null, text = null }) {
 export function recallDocs(ctx, records = machineRecords(ctx), people = null) {
   const docs = [];
   for (const r of records) {
-    if ((r.kind === 'decision' && !validDecision(r.data)) || isTombstone(r.body)) continue;
+    if ((r.kind === 'decision' && !validDecision(r.data)) || isTombstone(r.data)) continue;
     const own = !r.storeOf || !!(r.storeOf.session || r.storeOf.sessionDomain);
     docs.push(docOf(r, { own }));
     if (r.kind !== 'skill') continue;

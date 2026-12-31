@@ -1,12 +1,14 @@
 // keep: core
 // Secrets stay in local/tajomstva/ (P-018, P-052; operator 2026-11-16): a token, a credential or a private key written
 // anywhere else, also elsewhere in local/, is denied with the local/tajomstva/ route; a placeholder, a format check naming the PEM header and a command that writes no file pass.
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
-import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, renewSecret, givenSecrets, itemAsksGiven } from '../scripts/secrets.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, heldSecrets, renewSecret } from '../scripts/secrets.mjs';
 import { violationOf } from '../hooks/stop.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
@@ -94,21 +96,6 @@ test('a reply that writes out a secret value is blocked once at Stop, a path or 
   assert.doesNotMatch(reason, /8172635409/, 'the reason does not repeat the value');
 });
 
-test('an item that still asks for a secret the card gave in this turn is blocked once (report-9f64524c, operator 2026-12-22)', () => {
-  const call = { tool_name: 'mcp__t3-code__request_secret', tool_input: { label: 'Heslo správcu AP Office (Peter)', delivery: 'file' }, tool_response: { structuredContent: { status: 'saved', file: '/x/secrets/files/' + 'a'.repeat(32) } } };
-  const labels = givenSecrets(call);
-  assert.deepEqual(labels, ['Heslo správcu AP Office (Peter)']);
-  assert.deepEqual(givenSecrets({ ...call, tool_response: { structuredContent: { status: 'cancelled' } } }), [], 'a cancelled card gave nothing');
-  const stale = 'Pri návšteve u Petra zistiť heslo k AP Office a SSID, zabezpečenie a režim mesh.';
-  assert.equal(itemAsksGiven([stale], labels), stale);
-  for (const item of ['Pri návšteve zistiť SSID, zabezpečenie a režim mesh AP Office (heslo správcu už mám).', 'Zistiť heslo k routru Mikrotik.', 'Kedy prejde účtovníčka na WG?']) assert.equal(itemAsksGiven([item], labels), null, item);
-  const msg = `Heslo je uložené.\n\n**Úlohy pre operátora:**\n1. ${stale}\n\n**Stav:** otázka`;
-  const reply = { state: 'otázka', operator: [stale], questions: null, tasks: [stale], oldForm: [] };
-  const base = { msg, reply, facts: [], alarms: { timers: [], background: [], awaiting: [] }, factsState: 'otázka', turnSource: 'operator' };
-  assert.match(violationOf({ ...base, given: [{ label: labels[0] }] }), /gave "Heslo správcu AP Office \(Peter\)" through the card.*still asks for it/);
-  assert.equal(violationOf({ ...base, given: [] }), null, 'without a card in this turn the item stays');
-});
-
 // Review of ECC 2026-12-24: text a person cannot see goes into the context of every later session with a skill.
 test('hidden characters: a skill with them is refused, emoji and the BOM of a script pass, the clean text keeps its words', async () => {
   const { withoutHidden } = await import('../scripts/secrets.mjs');
@@ -144,4 +131,22 @@ test('renewSecret: the old value stays beside the new one; a new file, another f
     assert.throws(() => renewSecret(path.join(dir, 'link'), 'new'), /is no file in local/);
     assert.equal(fs.readFileSync(out, 'utf8'), 'x\n');
   } finally { fx.cleanup(); }
+});
+
+// Operator 2026-12-31: a secret the flow holds is found in a reply of any language.
+test('a value of local/tajomstva/ or of a secret card written into a reply is found; a name in it is none', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-held-'));
+  try {
+    const dir = ensureSecretsDir(root);
+    fs.writeFileSync(path.join(dir, 'shop.env'), 'SHOP_URL=https://shop.example.com/a1\nSHOP_USER=clerk2026x\nSHOP_PASSWORT="Zx9kqLm2vv"\n');
+    const held = heldSecrets([root]);
+    assert.equal(secretInReply('Das Kennwort lautet Zx9kqLm2vv, bitte.', held)?.length, 10);
+    assert.equal(secretInReply('Der Benutzer ist clerk2026x, siehe local/tajomstva/shop.env.', held), null);
+    // A value the repo already publishes in a tracked file is no secret, whatever its .env name.
+    fs.appendFileSync(path.join(dir, 'shop.env'), 'SHOP_SERVER=mail01.example.com\n');
+    fs.writeFileSync(path.join(root, 'README.md'), 'mail: mail01.example.com\n');
+    spawnSync('git', ['-C', root, 'init', '-q']); spawnSync('git', ['-C', root, 'add', 'README.md']);
+    const reply = 'Server je mail01.example.com, heslo Zx9kqLm2vv.';
+    assert.deepEqual(heldSecrets([root], {}, reply).filter((v) => reply.includes(v)), ['Zx9kqLm2vv']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

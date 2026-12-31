@@ -5,7 +5,7 @@ Správa supervisora (`supervisor: instruction`) je pokyn nadriadeného: vykonaj 
 Inému agentovi píš iba poštou (`workflow:comms`), odpoveď `--reply-to --state`; nie `t3_thread_send` do cudzieho vlákna.
 
 ### P-044: Doručenie správ
-Čakajúce správy vidíš ako `<id> <kategória>` bez textu; telo čítaš iba cez `comms receive --id <id>`. Odosielateľov nemiešaj v jednom kontexte.
+Čakajúce správy sú `<id> <kategória>` bez textu; telo číta iba `comms receive --id <id>`. Odosielateľov v kontexte nemiešaj.
 
 ### P-042: Úroveň správy
 Správu pošli, iba keď má adresát niečo urobiť či odpovedať: `blocker` (odpoveď hneď), `steer` (hneď upraví prácu, bez odpovede), `assist` (bez náhlenia; odpovie, iba ak to správa žiada, inak `ack`). Žiadna úroveň prácu nezastaví: pokračuj tým, čo odpoveď nepotrebuje, či odporúčaným predpokladom. Lehota platí na prevzatie, nie na odpoveď. Po zvončeku `no reply`/`undelivered` urob krok z riadku hooku.

@@ -278,13 +278,13 @@ export function refProblem(stores, target, ref, base, { history = true } = {}) {
 
 /**
  * Refusal text for decision references a save would write (D-0028): a bare D-NNNN the target store lacks, a
- * `<store>/D-NNNN` the named store lacks or of a store that does not exist. null when all resolve.
+ * `<store>/D-NNNN` the named store lacks or of a store that does not exist. null when all resolve. `outcome`: what the caller did.
  */
-export function checkDecisionRefs(ctx, target, texts) {
+export function checkDecisionRefs(ctx, target, texts, outcome = 'nothing saved') {
   const stores = machineStores(ctx);
   const base = ctx.brainDir || target.dir;
   const problems = [...new Set(texts.flatMap((t) => decisionRefs(t)).map((ref) => refProblem(stores, target, ref, base)).filter(Boolean))];
-  return problems.length ? `decision references: ${problems.join('; ')}; nothing saved` : null;
+  return problems.length ? `decision references: ${problems.join('; ')}; ${outcome}` : null;
 }
 
 /** Names of a subject record: name and aliases, compared case-insensitively. */
@@ -331,7 +331,7 @@ export function saveHint(ctx, r) {
 
 export const displayPath = (r) => show(r.abs);
 
-// A tombstone is a short body that only says where the record went (consolidate reports it, save memory --remove takes
-// it without an operator order: it holds no subject of its own).
-const TOMBSTONE = /presun|moved|nahraden|superseded/i;
-export const isTombstone = (body) => String(body || '').trim().length < 300 && TOMBSTONE.test(String(body || ''));
+// A tombstone is a record that says where it went: the frontmatter field `moved_to`, written by save memory --moved-to
+// (consolidate reports it, save memory --remove takes it without an operator order: it holds no subject of its own). No
+// word of the body decides it: a short note with the word "moved" was removed as one, and "přesunuto" never was.
+export const isTombstone = (data) => Boolean(String(data?.moved_to ?? '').trim());

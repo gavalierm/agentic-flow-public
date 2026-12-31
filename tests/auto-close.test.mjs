@@ -45,6 +45,12 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     assert.deepEqual(ids(settled), ['asks', 'finished', 'talk'], 'a settled thread closes also a topic that waits for an answer and a discussion, never one with a next step');
     assert.deepEqual(ids(() => ({ known: false, gone: false })), [], 'T3 does not answer: nothing closes');
     assert.deepEqual(ids(() => ({ known: true, gone: true })), [], 'an archived holder thread is the work of the overview');
+    { const r = fx.run('topic.mjs', ['standing', 'finished', 'on'], th); assert.equal(r.status, 0, r.stderr + r.stdout); }
+    age('finished', 5);
+    assert.deepEqual(ids(settled), ['asks', 'talk'], 'a standing topic has no end (operator 2026-12-31)');
+    assert.notEqual(fx.run('done.mjs', ['--topic', '--topic-id', 'finished'], { env: { WORKFLOW_THREAD_ID: 'th-finished' } }).status, 0);
+    assert.notEqual(fx.run('topic.mjs', ['standing', 'finished', 'off'], th).status, 0, 'off needs the order of the operator');
+    assert.equal(fx.run('topic.mjs', ['standing', 'finished', 'off', '--operator-approved'], th).status, 0);
     age('finished', 1);
     assert.deepEqual(ids(active), [], 'a topic changed a day ago waits');
     age('finished', 5);
@@ -101,7 +107,7 @@ test('topic create in a thread with one finished topic replaces it; a topic with
     const st = readThreadState(ctx.brainDir, fx.thread);
     assert.equal(st.title_replace, 'Nový názov');
     const call = { action: 'rename', title: 'Nový názov' };
-    assert.equal(renameGate('mcp__t3-code__t3_thread_update', call, [], [], st.title_replace), null, 'the rename to the title of the new topic needs no dialog');
-    assert.match(renameGate('mcp__t3-code__t3_thread_update', { ...call, title: 'Iný' }, [], [], st.title_replace), /never silent/);
+    assert.equal(renameGate('mcp__t3-code__t3_thread_update', call, [], st.title_replace), null, 'the rename to the title of the new topic needs no dialog');
+    assert.match(renameGate('mcp__t3-code__t3_thread_update', { ...call, title: 'Iný' }, [], st.title_replace), /never silent/);
   } finally { fx.cleanup(); }
 });

@@ -548,16 +548,22 @@ export function supervisorTurn(brainDir, id) {
   return st.turn_source === 'wake' && st.turn_supervisor === true;
 }
 
+/** One of these fields of the thread state holds a time in the running turn. */
+function inTurn(brainDir, id, fields) {
+  const st = readThreadState(brainDir, id);
+  const at = fields.map((f) => st[f]).filter(Boolean).sort().pop();
+  return !!at && !!st.turn_started_at && at >= st.turn_started_at;
+}
+
 /**
  * The operator answered a dialog (AskUserQuestion) in the running turn (PostToolUse sets dialog_answered_at, D-0011), or
  * the thread read in it a message whose whole text an operator approved in a dialog (stamp_at, comms receive; operator
- * 2026-12-09). Only the locks that a dialog answer opens; a chained dialog still counts dialog_answered_at alone.
+ * 2026-12-09). Any answer, also a "no": only where it matters that they spoke. A chained dialog counts
+ * dialog_answered_at alone.
  */
-export function dialogAnsweredInTurn(brainDir, id) {
-  const st = readThreadState(brainDir, id);
-  const at = [st.dialog_answered_at, st.stamp_at].filter(Boolean).sort().pop();
-  return !!at && !!st.turn_started_at && at >= st.turn_started_at;
-}
+export const dialogAnsweredInTurn = (brainDir, id) => inTurn(brainDir, id, ['dialog_answered_at', 'stamp_at']);
+/** As above, for a step that needs their consent: an approving option was chosen (dialog_approved_at, scripts/consent.mjs). */
+export const dialogApprovedInTurn = (brainDir, id) => inTurn(brainDir, id, ['dialog_approved_at', 'stamp_at']);
 
 /**
  * Domain (v3, D-0002): the folder that bounds where agents write, ~/agentic/<domain>/. Its root holds DOMAIN_MARKER

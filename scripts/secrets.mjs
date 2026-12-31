@@ -1,5 +1,6 @@
 // Secret detection (P-018, P-052): a secret belongs to local/tajomstva/ (gitignored, never shared), not to scratch/,
 // tracked files or the rest of local/ (workflow state, logs and the outbox live there).
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from './layout.mjs';
@@ -137,9 +138,49 @@ function secretLike(v, afterSeparator) {
   return /\d/.test(v) || (afterSeparator && v.length >= 10 && kinds >= 3);
 }
 
+// Names in a .env that hold an address or an identifier, not a secret; every other name counts as a secret.
+const PLAIN_KEY_RE = /(^|_)(id|url|uri|host|user|username|login|email|name|port|dir|path|db|region|zone|site|domain)$/i;
+const heldLike = (v) => v.length >= 8 && !/\s/.test(v) && !PLACEHOLDER_RE.test(v) && !NOT_SECRET_RE.test(v) && !/^([a-z+]+:\/\/|~|\.{0,2}\/)|^[^@]+@[^@]+\.\w+$/i.test(v)
+  && (/\p{L}/u.test(v) && /\d/.test(v) || v.length >= 10 && [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter((r) => r.test(v)).length >= 3);
+
+/**
+ * The exact secret values the flow holds, so a reply that writes one out is found in any language: the files under
+ * `local/tajomstva/` of `roots` (of a .env the values of its secret names) and the files of the thread's request_secret
+ * cards (`state`). Never log or print them. With `reply`, a value the reply holds that stands in a tracked file of a root
+ * is left out: what the repo already publishes is no secret (a server, a model, a login in a .env).
+ */
+export function heldSecrets(roots, state = {}, reply = null) {
+  const out = new Set();
+  const read = (f) => { try { return fs.statSync(f).size <= MAX_STORED ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } };
+  const walk = (dir) => {
+    let names = [];
+    try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of names) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== 'prehliadac') walk(f); continue; }
+      if (!e.isFile()) continue;
+      const text = read(f).trim();
+      const pairs = [...text.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=(.*)$/gm)];
+      const values = pairs.length ? pairs.filter((m) => !PLAIN_KEY_RE.test(m[1])).map((m) => m[2].trim().replace(/^(["'])(.*)\1$/, '$2')) : [text];
+      for (const v of values) if (heldLike(v)) out.add(v);
+    }
+  };
+  for (const root of roots.filter(Boolean)) walk(secretsDir(root));
+  const plainFields = new Set((state.secret_cards || []).flatMap((c) => c.files || []).filter((f) => f.secret === false).map((f) => f.file));
+  for (const f of (state.secret_files || []).filter((x) => isT3SecretFile(x) && !plainFields.has(x))) {
+    const v = read(f).trim();
+    if (v.length >= 6) out.add(v);
+  }
+  // git runs only for a value the reply holds (the rare hit); the value goes by stdin, never on the command line.
+  const tracked = (v) => roots.filter(Boolean).some((root) => spawnSync('git', ['-C', root, 'grep', '-qF', '-f', '-'], { input: `${v}\n` }).status === 0);
+  return [...out].filter((v) => !(reply && reply.includes(v) && tracked(v)));
+}
+
 /** The first secret value written out in a reply: { word, length }, or null. The value itself is not returned. */
-export function secretInReply(text) {
+export function secretInReply(text, held = []) {
   const s = String(text || '');
+  const known = held.find((v) => s.includes(v));
+  if (known) return { word: 'a value of local/tajomstva/ or of a request_secret card', length: known.length };
   for (const m of s.matchAll(SECRET_WORD_RE)) {
     const clause = s.slice(m.index + m[0].length).split(/\n|[.!?](?=\s)/)[0].slice(0, 160);
     const parts = (clause.match(REPLY_PART_RE) || []).filter((p) => p !== '**');
@@ -236,24 +277,23 @@ export const t3SecretFiles = (input) => [...answeredFiles(input).keys()];
 /*
  * report-23fdf9cd (operator 2026-12-29: "we have a mechanism for it into local, so it is an error of the flow"): Stop removed the values of a
  * card the agent had not saved, and the operator typed one access four times. What the agent left goes to
- * `local/tajomstva/<label>/<field>` of the brain instead. A one-time code, a PIN and a sudo password are never kept.
+ * `local/tajomstva/<label>/<field>` of the brain instead. Every value is kept; only a field the agent names `…_once` (a
+ * one-time code, a PIN, a sudo password) is not. No word of a label decides it.
  */
-const ONE_TIME_RE = /(?<![a-z])(?:kod|code|otp|pin|sudo|jednorazov[a-z]*|one-?time|overovac[a-z]*|parovac[a-z]*|pairing|2fa|totp)(?![a-z])|localhost|po (?:prihlaseni|schvaleni)/;
 const MAX_STORED = 256 * 1024;
-/** The card of this answer for the thread state: { dir, files: [{ file, name, secret }] }; null without a file or for a one-time value. */
+const ONCE_FIELD = /[_-]once$/i;
+/** The card of this answer for the thread state: { dir, files: [{ file, name, secret }] }; null without a file or for one-time values alone. */
 export function secretCard(input) {
-  const files = answeredFiles(input);
   const ti = input?.tool_input || {};
   const fields = Array.isArray(ti.fields) ? ti.fields : [];
-  if (!files.size || ONE_TIME_RE.test(plain([ti.label, ...fields.map((f) => f?.label)].filter(Boolean).join(' ')))) return null;
-  const list = [...files].map(([file, key]) => {
+  const list = [...answeredFiles(input)].filter(([, key]) => !ONCE_FIELD.test(key)).map(([file, key]) => {
     const field = fields.find((f) => f?.name === key);
     return { file, name: (field && normalizeKey(key)) || 'hodnota', secret: field?.secret !== false };
   });
-  return { dir: normalizeKey(ti.label || '').slice(0, 60).replace(/-+$/, '') || 'karta', files: list };
+  return list.length ? { dir: normalizeKey(ti.label || '').slice(0, 60).replace(/-+$/, '') || 'karta', files: list } : null;
 }
 export const SECRET_CARD_LINE = (card, dir, store = null) => (card
-  ? `request_secret: these files are temporary, they go at the end of the turn. Save now what a later turn or another deploy needs, in ${dir}/ (one <service>.env, workflow:secrets), and use it from there;${store ? ` Bitwarden is connected and comes first: \`node ${store} save ${dir}/<service>.env --key <NAME> < <file>\` stores it there and then in the file;` : ''} a value you leave unsaved is moved to ${dir}/${card.dir}/ (${card.files.map((f) => f.name).join(', ')}). Never ask the operator for it again: look there first (P-018)`
+  ? `request_secret: these files are temporary, they go at the end of the turn. Save now what a later turn or another deploy needs, in ${dir}/ (one <service>.env, workflow:secrets), and use it from there;${store ? ` Bitwarden is connected and comes first: \`node ${store} save ${dir}/<service>.env --key <NAME> < <file>\` stores it there and then in the file;` : ''} a value you leave unsaved is moved to ${dir}/${card.dir}/ (${card.files.map((f) => f.name).join(', ')}). Never ask the operator for it again: look there first. A value used once (code, PIN, sudo password) is not kept when its field name ends "_once" (P-018)`
   : 'request_secret: a one-time value; its file is removed at the end of the turn, use it now (P-018)');
 
 /** A file under one of the folders holds the value (the agent saved it itself, in a .env or as a file). */
@@ -287,32 +327,6 @@ export function keepSecrets(cards, brainDir, roots = []) {
     kept.push(dir);
   }
   return kept;
-}
-
-/** Labels of the values the operator gave through a request_secret card (status saved or a file); [] for any other call. */
-export function givenSecrets(input) {
-  if (!/(^|__)request_secret$/.test(String(input?.tool_name || ''))) return [];
-  const answer = JSON.stringify(input.tool_response ?? '');
-  if (!/saved|secretRef|secrets[\\/]+files/.test(answer)) return [];
-  const ti = input.tool_input || {};
-  return [ti.label, ...(ti.fields || []).map((f) => f?.label)].filter((l) => typeof l === 'string' && l.trim());
-}
-
-/*
- * report-9f64524c (operator 2026-12-22: "pýtaš sa ma heslo k AP Cudy, pritom som ti ho práve poslal"): an item for the
- * operator that still asks for a secret given through the card in this turn. The item asks (zistiť, zadať, poslať, aké…)
- * for a secret word within 3 words and names the thing of the card (a word of 4+ letters of its label). "Zistiť SSID …
- * (heslo už mám)" names the password far from the verb and passes.
- */
-const ASKS_SECRET_RE = /(?<![a-z])(?:zist|zad|posl|posle|dod|vypyt|zisk|najd|najs|napis|daj|das|ake|aky|aka|what|send|give|provide|enter|share|find)[a-z]*\s+(?:\S+\s+){0,3}?(?:hesl|kluc|token|pin(?![a-z])|password|passphrase|prihlasovac)/;
-const SECRET_WORDS = /^(hesl|kluc|token|pin$|password|passphrase|prihlasovac)/;
-export function itemAsksGiven(items, labels) {
-  const names = labels.flatMap((l) => plain(l).split(/[^a-z0-9]+/)).filter((w) => w.length >= 4 && !SECRET_WORDS.test(w));
-  if (!names.length) return null;
-  return (items || []).find((item) => {
-    const t = plain(item);
-    return ASKS_SECRET_RE.test(t) && t.split(/[^a-z0-9]+/).some((w) => w.length >= 4 && names.some((n) => w.startsWith(n.slice(0, Math.max(4, n.length - 2)))));
-  }) || null;
 }
 
 /** The target is a secret file this thread got from request_secret (thread state `secret_files`). */
@@ -356,5 +370,4 @@ export function cardAsksServer(toolInput, persona) {
   return SERVER_RE.test(t) && !names(t, persona);
 }
 /** The first item for the operator that asks for such an access, or null; "Mám …?" asks for a consent and passes. */
-export const itemAsksServer = (items, persona) => (items || []).find((item) => { const t = plain(item); return !/^\W*mam\s/.test(t) && SERVER_RE.test(t) && ACCESS_RE.test(t) && ASK_RE.test(t) && !names(t, persona); }) || null;
 export const SERVER_ASK_REASON = (persona, comms) => `access to a server, a hosting, Cloudflare or DNS is asked from @${persona}/main, not from the operator (P-059, operator 2026-12-29: ask the persona of the server, do not bother me with it): it has the accesses or does the step itself. Send it now: node ${comms} send --to @${persona}/main --level blocker --text "<what you need: the site or server, the step, the commit and branch to deploy>", then go on with other work or end the turn waiting for the reply. Ask the operator only when @${persona} answered that it has no such access: once you read that answer the card passes for 24 h; did it answer earlier, write "@${persona} has none" in the reason of the card and send no new mail`;

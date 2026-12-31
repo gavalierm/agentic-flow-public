@@ -6,9 +6,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { machineConfigDir, readJson, writeJson } from './util.mjs';
 
-/** The question or the chosen answer of the dialog says that the approval stands for every later send. */
-export const STANDING_WORDS = /trval|standing|zakaždým|pri každom|každé vydanie|vždy/i;
-
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const digest = (text) => crypto.createHash('sha256').update(flat(text)).digest('hex');
 const file = (env) => path.join(machineConfigDir(env), 'standing-stamps.json');

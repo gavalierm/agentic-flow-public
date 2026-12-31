@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readThreadState } from './config.mjs';
-import { heldTopics, topicFinished, topicCopyPath } from './topic.mjs';
+import { heldTopics, topicFinished, topicCopyPaths } from './topic.mjs';
 import { isMainTopic } from './comms.mjs';
 import { sectionItems, HANDOVER_SECTIONS } from './brain-checks.mjs';
 import { dataRel, hasData } from './layout.mjs';
@@ -64,10 +64,9 @@ export function flowSince(since, root = PLUGIN_ROOT) {
   return { now, releases, skills };
 }
 
-/** The code copy of a topic: { path, dirty, ahead } (ahead: commits not on origin's default branch, local refs). */
-function codeCopy(ctx, topic) {
-  const dir = topicCopyPath(ctx, topic);
-  if (!dir || !fs.existsSync(dir)) return dir ? { path: dir, missing: true } : null;
+/** One code copy of a topic (one per target repo): { path, dirty, ahead } (ahead: commits not on origin's default branch, local refs). */
+function codeCopy(dir) {
+  if (!fs.existsSync(dir)) return { path: dir, missing: true };
   const st = git(['status', '--porcelain'], { cwd: dir });
   const base = git(['rev-parse', '--abbrev-ref', 'origin/HEAD'], { cwd: dir });
   const ahead = base.ok ? git(['rev-list', '--count', `${base.stdout.trim()}..HEAD`], { cwd: dir }) : null;
@@ -84,7 +83,7 @@ export function catchUp(ctx, { now = Date.now(), flowRoot = PLUGIN_ROOT } = {}) 
     return {
       id: t.id, subject: t.subject || '', title: t.title || '', cls: t.class || '', mode: t.mode || 'off', holderMode: t.holder?.mode || null, state: t.state || '',
       lastState: t.turn?.state || null, at, idleMs: at ? now - at : null, finished: topicFinished(t, state, now),
-      sections: sec, records: recordsSince(ctx.brainDir, at), flow: flowSince(at, flowRoot), code: codeCopy(ctx, t),
+      sections: sec, records: recordsSince(ctx.brainDir, at), flow: flowSince(at, flowRoot), code: topicCopyPaths(ctx, t).map(codeCopy),
     };
   });
   return { thread: ctx.thread || null, project: ctx.projectName || null, topics, main: held.some(isMainTopic), timer: activeTimer(state, now) };
@@ -117,7 +116,7 @@ export function catchUpLines(res) {
     const rec = Object.entries(t.records).filter(([, names]) => names.length);
     out.push(`brain since last work: ${rec.length ? rec.map(([k, names]) => `${k} ${names.length} (${list(names, NAMES_SHOWN)})`).join('; ') : 'no record changed'}`);
     out.push(`flow since last work: ${t.flow.releases.length ? `${t.flow.releases.length} release(s) to v${t.flow.now}${t.flow.skills.length ? `, skills changed: ${t.flow.skills.join(', ')}` : ''}` : `none (v${t.flow.now})`}`);
-    if (t.code) out.push(t.code.missing ? `code copy: ${t.code.path} missing` : `code copy: ${t.code.path} | uncommitted ${t.code.dirty ?? '?'} | ${t.code.ahead ?? '?'} commit(s) not on ${t.code.base || 'origin'} (local refs)`);
+    for (const c of t.code) out.push(c.missing ? `code copy: ${c.path} missing` : `code copy: ${c.path} | uncommitted ${c.dirty ?? '?'} | ${c.ahead ?? '?'} commit(s) not on ${c.base || 'origin'} (local refs)`);
   }
   if (res.timer) out.push(`timer: ${localTime(res.timer.at)}: ${res.timer.then || ''}`.trim());
   return out;

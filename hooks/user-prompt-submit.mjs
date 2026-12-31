@@ -17,13 +17,12 @@ import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
 import { setTimer, untilMet, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
 import { PLUGIN_ROOT, toPosix, localTime, escapeRe, plainText as plain, withoutUrls } from '../scripts/util.mjs';
-import { SHARE_ASK } from '../scripts/artifacts.mjs';
 import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { startScout } from '../scripts/scout.mjs';
-import { listTopics, heldTopics, mailboxTopics, NEW_TOPIC_ASK, topicPromptPatch } from '../scripts/topic.mjs';
+import { listTopics, heldTopics, mailboxTopics, topicPromptPatch } from '../scripts/topic.mjs';
 import { closeTrigger, closeTurnLine, startSweep } from '../scripts/auto-close.mjs';
 import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
@@ -32,11 +31,6 @@ import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
 
 export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 lines', principles: ['P-012', 'P-019', 'P-023', 'P-036', 'P-038', 'P-043', 'P-044', 'P-047', 'P-003', 'P-013', 'P-008'] };
-
-// report-06d22fbc: "propose a change, do not make it" with no exception made an agent ask "shall I send the report to that
-// thread too?" after the operator had already told it to report: a step the operator approved, or the change the question
-// plainly asks for, is done and announced, not turned into a question (P-059).
-export const QUESTION_TURN_LINE = 'the operator asks (question, explanation, check) and gives no instruction to change: answer it and propose a new change, do not make it (P-063); a step the operator already approved in this topic, or the one the question plainly asks for (a criticism of the channel when reporting is approved: send the mail there), is no new change, nor is a missing part of a goal the operator approved here („počkať, žiadny DHCP neurčuje NTP?“ after „Dante gets the agreed services“), even where a domain rule asks consent for a change: do it and say so, do not ask about it (P-059); a question why you did not propose something („prečo si nenavrhol X?“) asks for the reason and the proposal: give both, do not make X; a proposal of the operator asked as a question („nemalo by…?“, „čo keby…?“) is approved once you verified it and agree: do it and say so, do not ask „súhlasíš s návrhom?“ (P-059)';
 
 // Pilot nudge-why 2026-11-14: a task quoting „to je chyba“ or saying „ak je to chyba hooku“ got „error reported“ although
 // the operator reported nothing. An error report is a phrase starting at a word boundary, outside quotes and code, not after
@@ -105,19 +99,13 @@ export function topicFromMessageLine(projectName, named, topics = []) {
   }
   if (named) return `topic: the operator names the topic "${named.name}": create it before anything else (topic.mjs create ${named.id} --subject "${named.name.replace(/"/g, "'")}" --class web|code|ops|discussion); your reply starts with the line "${projectName} / ${named.id}" (P-012)`;
   // Operator 2026-11-30 („prečo vo flow nemôžem robiť jednoduché tasky"): no dialog and no takeover for a task in a new thread;
-  // the thread takes a free topic the task continues or makes a small one of its own (the auto close ends it, P-012).
+  // a question needs no topic; before the first change the thread takes a free topic the task continues or makes a small one
+  // of its own (the auto close ends it, P-012). The agent tells a question from an order, not a word list (audit 2026-12-31).
   const label = (t) => `${t.id} ("${String(t.subject || '').slice(0, 60)}")`;
   const free = topics.filter((t) => !t.holder?.thread).slice(0, 6).map(label).join(', ');
   const held = topics.filter((t) => t.holder?.thread).slice(0, 6).map(label).join(', ');
-  return `topic: this thread holds no topic: before your reply ${free ? `claim the free open topic the task continues (${free}; topic.mjs claim <id>), else ` : ''}create a new topic named from the task (topic.mjs create <id> --subject "..." --class ...), without asking the operator${held ? `; a topic another thread holds stays there (${held}): no takeover and no question about it, name it in one sentence of the reply when the task touches the same thing` : ''}; your reply starts with the line "${projectName} / <topic>"; only a reply without any work needs no topic (P-012)`;
+  return `topic: this thread holds no topic: a message that asks for no change needs none (answer it, do not claim, create or take over a topic for it; the reply starts with the line "${projectName} / bez témy"); before the first change ${free ? `claim the free open topic the task continues (${free}; topic.mjs claim <id>), else ` : ''}create a new topic named from the task (topic.mjs create <id> --subject "..." --class ...), without asking the operator${held ? `; a topic another thread holds stays there (${held}): no takeover and no question about it, name it in one sentence of the reply when the task touches the same thing` : ''}; the reply then starts with the line "${projectName} / <topic>" (P-012)`;
 }
-
-/**
- * A question in a thread without a topic is answered there (operator 2026-11-30: „prečo vo flow nemôžem robiť jednoduché
- * tasky"; a question „je niečo voľné?" opened the handover of a topic another thread held, asked about its takeover and got
- * a topic of its own). The topic comes with the first instruction to change something (`topic_gate`).
- */
-export const NO_TOPIC_QUESTION_LINE = (projectName) => `topic: this thread holds no topic and this question needs none: answer it from what you read, do not claim, create or take over a topic for it and do not offer a takeover (a topic another thread holds stays there); the reply starts with the line "${projectName} / bez témy" and may end with **Otázky na operátora:** without a handover; the topic comes with the first instruction to change something (P-012)`;
 
 /**
  * T3 Code marks a message its tools sent (a bell of the mail, a timer bell), before the text and with a space or an empty
@@ -160,9 +148,6 @@ export function parsePrompt(prompt, policy) {
   // catch-up of the thread (skill catch-up); a longer prompt with the word is an ordinary task.
   const bareCatchUp = plain(p).replace(/[\s.!?…]+$/, '').replace(/\s+/g, ' ').trim();
   if ((cfg.catch_up_prompts || []).some((f) => bareCatchUp === plain(f).trim()) || bareCatchUp.startsWith('/workflow:catch-up')) return { kind: 'catch-up' };
-  // Operator 2026-11-09 (P-063): „nie tak“, „to som nemyslel“ is a misreading of the operator, checked before error and
-  // reject, which would have the agent save its own reading at once.
-  if ((cfg.misread_phrases || []).some((f) => low.includes(f.toLowerCase()))) return { kind: 'misread' };
   if (reportsError(low, cfg.error_phrases)) return { kind: 'error' };
   // mojprojekt-web 2026-11-09: the operator rejected the years of the projects, nothing was saved, a later session put
   // them back with a timeline. Before save: „nepáči sa mi“ holds „páči sa mi“.
@@ -174,11 +159,9 @@ export function parsePrompt(prompt, policy) {
   return { kind: null };
 }
 
-const wordsRe = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map((w) => escapeRe(plain(w).trim()).replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{N}])`, 'u');
 // A harness notice (a task end, a system reminder) is no operator text: a background release made the reading line of an
 // instruction turn (notify-not-instruction, 2026-11-14).
 const ownPlain = (prompt) => plain(withoutUrls(String(prompt || '').replace(/<(system-reminder|task-notification)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content[^>]*>/gi, ' ').replace(/```[\s\S]*?```/g, ' '))).trim();
-const wordList = (policy, k) => (Array.isArray(policy?.prompt?.[k]) ? policy.prompt[k] : []).filter((w) => String(w || '').trim());
 
 /**
  * P-063 (operator 2026-12-10): a correction or praise is a direction, not a template. An agent copied the form of a
@@ -188,6 +171,10 @@ const wordList = (policy, k) => (Array.isArray(policy?.prompt?.[k]) ? policy.pro
 export const DIRECTION_LINE = 'a correction or praise of the operator is a direction, not a template (P-063): say in one sentence what they want and why (the quality, not the form of their example), apply that intent also where they named nothing, and do not make their example a fixed form or a mechanical condition; when the direction allows more than one form (content, layout, text), make 2-3 variants in it, recommended first, and let the operator choose before you change a skill or more items';
 
 /** P-063 (report-e640905d): an operator instruction turn: a word with two readings gets the reading said before the first change. */
+// Audit 2026-12-31: a word list ("moja chyba", "máš pravdu") saw an admitted error only in Slovak and English and re-ran the
+// agent. The agent judges itself, in any language, at the next message of the operator (P-003: an error becomes a skill).
+export const LESSON_LINE = 'an error of yours that this thread showed (you admitted it, or the operator corrected you) and that has no saved lesson: save it now with skill workflow:error (P-003); a slip with no lesson needs nothing';
+
 /**
  * P-019 (operator 2026-12-17: „informácie by mal hľadať v prvom rade v braine a až potom v jeho tréningových dátach… naše
  * dáta sú prednejšie“; „malo by byť v takej oblasti dokumentu, aby ho agent neodignoroval“): the rule leads the rules, and
@@ -204,35 +191,6 @@ export const BRAIN_FIRST_LINE = 'a fact, procedure or workaround of a service, t
  */
 export const PAGE_FORM_LINE = 'a page for the operator (artifact, report, proposal, overview, briefing): load workflow:proposal first; the page is the board form from templates/report.html, not the design of the Artifact tool; it stays on this machine and opens in the browser, claude.ai only on the word of the operator to share it (P-077)';
 const PAGE_ASK = /\b(artefakt|artifact|report|board|prehlad|podklad)/;
-
-export const INSTRUCTION_READING_LINE = 'if a word of the instruction allows two readings with different results, say in one sentence which reading you take before the first change; if the task and topic do not tell which one, ask (P-063, P-059); add no behaviour the instruction does not ask for';
-
-/**
- * An instruction to change: the operator's own words hold a word of `prompt.action_words` (a bare "ďalej" is none) and
- * something besides those words: a bare "pokračuj" or "prosím, pokračuj" names nothing that could be read two ways.
- */
-export function isInstructionPrompt(prompt, policy) {
-  const own = ownPlain(prompt);
-  const words = wordList(policy, 'action_words');
-  if (!own || !words.length || !wordsRe(words).test(own)) return false;
-  return own.replace(new RegExp(wordsRe(words).source, 'gu'), ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim() !== '';
-}
-
-/**
- * P-063 (agentic-flow-public#30): the operator asks (a question, an explanation, a check) and gives no instruction to
- * change. A word of `prompt.action_words` (an imperative, a request „môžeš“, „please“) makes it an instruction; otherwise a
- * question mark, a first word of `prompt.question_starts` or a phrase of `prompt.question_phrases` makes it a question.
- * Pasted material, code blocks and links are not the operator's own words. Only a backstop for common wording (P-063).
- */
-export function isQuestionPrompt(prompt, policy) {
-  const list = (k) => wordList(policy, k);
-  const own = ownPlain(prompt);
-  if (!own) return false;
-  if (isInstructionPrompt(prompt, policy)) return false;
-  const first = (own.match(/[\p{L}\p{N}]+/u) || [''])[0];
-  return own.includes('?') || list('question_starts').some((w) => plain(w).trim() === first)
-    || (list('question_phrases').length > 0 && wordsRe(list('question_phrases')).test(own));
-}
 
 export function classifyPrompt(prompt, policy) {
   return parsePrompt(prompt, policy).kind;
@@ -335,7 +293,7 @@ export async function run(input) {
   const startedAt = new Date().toISOString();
   // turn_opened_at: the record of this turn in the mail is not known yet; the Stop hook then closes the open turn without it
   // (with the time of the turn before, the mail refused the close and the turn stayed open).
-  const turnKeys = { turn_started_at: startedAt, turn_source: turnSource, turn_supervisor: false, turn_intent: null, topic_gate: null, turn_protocol_only: false, turn_opened_at: null, turn_auto_close: null };
+  const turnKeys = { turn_started_at: startedAt, turn_source: turnSource, turn_supervisor: false, topic_gate: null, turn_protocol_only: false, turn_opened_at: null, turn_auto_close: null };
   if (prior) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...turnKeys }));
   // D-0015, D-0022: a discussion with the operator (the operator started this turn) gets no steer/assist lines; a blocker
   // passes. The mail learns it with the turn record and holds back those rings.
@@ -494,7 +452,6 @@ export async function run(input) {
   else if (kind === 'error') extras.unshift('error reported: use skill workflow:error (P-003)');
   else if (kind === 'save' && parsed.like) extras.unshift(`the operator likes something: save what they like (skill workflow:save, P-013, P-007); ${DIRECTION_LINE}`);
   else if (kind === 'save') extras.unshift('save requested: use skill workflow:save (P-013)');
-  else if (kind === 'misread') extras.unshift(`the operator says you misread them: first restate in one sentence what you now understand they mean; if two readings lead to different results, ask one AskUserQuestion with the readings as options; only when the meaning is clear record it (save decision P-008, workflow:error P-003) in the operator's words (P-063); ${DIRECTION_LINE}`);
   else if (kind === 'reject') extras.unshift(`the operator rejects or prefers something: when it is about the work (content, form, approach), and it holds for later work too (their words say so, or they choose how a thing stays), record it now with save decision (P-008) in the operator's words, not your reading of them, before acting; a rejection not saved comes back in a later session. An order for this work only goes into its task, not into a decision. What a skill does changes only in the skill (save skill); an exception from a skill for this turn is not saved (P-008); ${DIRECTION_LINE}`);
   else if (kind === 'catch-up') extras.unshift('catch-up requested by the operator: use skill workflow:catch-up (bin/catch-up.mjs, then its 4-line reply)');
   else if (kind === 'done') extras.unshift('done requested by the operator: close the whole held topic (done --topic, skill workflow:done), not only the unit of work; topic main and a thread without a topic close the unit');
@@ -529,11 +486,6 @@ export async function run(input) {
   // P-036: thread title follows the topic (not in bell turns, they handle one thing).
   const title = !BELLS.includes(kind) ? threadTitleSignal(ctx, info.held, state) : null;
   if (title?.line) extras.push(title.line);
-  // Operator 2026-11-19: "založ novú tému" is a new thread that gets the work discussed here (topic.mjs refuses it in place).
-  // Operator 2026-12-06: not when the held topic is finished: the new topic replaces it in this thread (topic.mjs replaceLines).
-  if (turnSource === 'operator' && typeof input.prompt === 'string' && NEW_TOPIC_ASK.test(input.prompt)) extras.push(info.finished
-    ? `topic: the operator asks for a new topic and topic ${info.finished.id} of this thread is finished: create it here (topic.mjs create <id> ..., no --new-thread), the flow replaces ${info.finished.id} and names the close and the rename`
-    : 'topic: the operator asks for a new topic: that is a new thread with the work discussed here handed over (topic.mjs create <id> ... --task "<what was discussed and decided, files, open points>" --new-thread --requested-by operator), not a topic claimed by this thread; give the link, do not work on it here');
   // Timer spent when it fired; an operator prompt keeps it until Stop, which spends it when that turn ends without "čakám"
   // (12 of 59 timers were dropped by an operator prompt, audit 2026-11-11). No timer is bound to a message (P-072): the
   // mail's wait rings a message bell and moves to its next check itself (1e).
@@ -548,23 +500,14 @@ export async function run(input) {
   // (rules hash), not at every update (tokens, operator 2026-11-03).
   const upd = state ? updateNotice(state) : null;
   if (upd?.line) extras.unshift(upd.line);
-  // P-063 (agentic-flow-public#30): the operator asked what something is and the agent changed a live configuration. A turn
-  // the operator starts with a question gets this line in its context; nothing is refused (P-076, agent-alice/D-0094).
-  const turnIntent = turnSource === 'operator' && kind === 'misread' ? 'misread' : turnSource === 'operator' && kind === null && isQuestionPrompt(input.prompt, ctx.policy) ? 'question' : null;
-  if (turnIntent === 'misread') extras.push('starting a worker or subagent before the new reading is restated or chosen in a dialog is refused once in this turn (P-063)');
-  if (turnIntent === 'question') extras.push(QUESTION_TURN_LINE);
   if (turnSource === 'operator' && ownPlain(input.prompt)) extras.push(BRAIN_FIRST_LINE);
+  if (turnSource === 'operator' && ownPlain(input.prompt) && state?.last_end_at) extras.push(LESSON_LINE);
   // Operator 2026-12-23: a prompt named a known person and their chat ID went into a config file of a repo, a memory record held how
   // to get it: a known person the prompt names gets the path of the record (P-067) and, once in a context, its excerpt. Reads the few files of osoby/.
   if (turnSource === 'operator' && ownPlain(input.prompt)) { try { const given = state?.people_given || []; const named = namedPeopleLine(ownPlain(input.prompt), { domain: ctx.domain?.root ? path.basename(ctx.domain.root) : null, given }); if (named) { extras.push(named.text); if (state && named.ids.length) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, people_given: [...new Set([...given, ...named.ids])] })); } } catch { /* no operator repo here: no line */ } }
   if (turnSource === 'operator' && PAGE_ASK.test(ownPlain(input.prompt))) extras.push(PAGE_FORM_LINE);
-  // report-e640905d: "settle the layer" meant folding into the last chosen layer; the agent kept the effect open longer and added a pin.
   // The items for the operator of every held topic, main too (hooks/stop.mjs counts the same list).
   const workTopics = held;
-  if (turnSource === 'operator' && kind === null && !turnIntent && isInstructionPrompt(input.prompt, ctx.policy)) extras.push(INSTRUCTION_READING_LINE);
-  // report-e2d5cf30: the question line read as "leave the handover step" let the turn end "hotovo" with that step open.
-  const openStep = turnIntent === 'question' && (info.held || []).find((t) => !isMainTopic(t) && t.state !== 'paused' && t.next);
-  if (openStep) extras.push(`the handover of topic ${openStep.id} has a next step ("${openStep.next}"): the question does not close or cancel it, so do not end "**Stav:** hotovo"; a step the operator already approved for the topic is no new change: do it after the answer (repeat the refused write, P-059, P-026); else end "**Stav:** čakám (na <what>)" with a waker or "**Stav:** otázka" with the step as a numbered item (P-061)`);
   // The operator's own words may settle an item the handover holds for them (answer, done, refusal, another way): one line.
   const operatorItems = turnSource === 'operator' && ownPlain(input.prompt) ? operatorItemsLine(workTopics) : null;
   if (operatorItems) extras.push(operatorItems);
@@ -577,7 +520,7 @@ export async function run(input) {
   // flow-public#72: a thread holding several work topics: the task is judged against all of them, not only the first.
   const heldWork = (info.held || []).filter((t) => t && !isMainTopic(t) && t.subject);
   const heldTopic = heldWork[0];
-  if (state && turnSource === 'operator' && kind === null && !turnIntent && heldTopic) {
+  if (state && turnSource === 'operator' && kind === null && heldTopic) {
     // flow-public#87: the topic's own task goes to the judge.
     startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
   }
@@ -585,18 +528,16 @@ export async function run(input) {
   if (state && turnSource === 'operator') startScout(ctx, { prompt: input.prompt, plainText: ownPlain(input.prompt), transcript: input.transcript_path, startedAt });
   // Operator 2026-12-06: the one topic of the thread is finished (status mark "owes nothing"): the next subject replaces it
   // here. The judge is off (P-079) and the rule alone did not hold: a pilot turn worked on in the finished topic. One line,
-  // only in such a thread; "založ novú tému" has its own line above.
-  if (state && turnSource === 'operator' && kind === null && info.finished && ownPlain(input.prompt) && !NEW_TOPIC_ASK.test(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
-  // P-012 (operator 2026-11-17): an operator task in a thread that holds no topic at all (not the persona main thread): the
-  // first step that starts work is refused until the thread holds a topic (PreToolUse, `topic_gate`); the thread takes a free
-  // topic or makes one itself, without a dialog (operator 2026-11-30). Work needs a topic (operator 2026-11-17).
-  const gate = !!state && turnSource === 'operator' && kind === null && !turnIntent && !(info.held || []).length;
-  // The topic from the message (named "Téma: X", else to be taken from it), also in a question turn when it names one.
-  const noTopic = !!state && turnSource === 'operator' && kind === null && !(info.held || []).length;
+  // only in such a thread.
+  if (state && turnSource === 'operator' && kind === null && info.finished && ownPlain(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
+  // P-012 (operator 2026-11-17): in a thread that holds no topic (not the persona main thread) the first step that starts
+  // work is refused until it holds one (PreToolUse, `topic_gate`): a fact of the call, not of the words of the message.
+  const gate = !!state && turnSource === 'operator' && !(info.held || []).length;
+  // The topic from the message (named "Téma: X", else to be taken from it).
+  const noTopic = gate && kind === null;
   const openTopics = noTopic ? listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject && t.state !== 'closed') : [];
   const named = noTopic ? namedTopic(String(input.prompt || ''), openTopics) : null;
-  if (gate || named) extras.push(topicFromMessageLine(ctx.projectName, named, openTopics));
-  else if (noTopic && turnIntent === 'question') extras.push(NO_TOPIC_QUESTION_LINE(ctx.projectName));
+  if (noTopic) extras.push(topicFromMessageLine(ctx.projectName, named, openTopics));
   // Spec 10.2: the operator's message in the thread is progress (the continuation count starts from zero); a harness
   // notice alone (a task end) is none.
   const progress = turnSource === 'operator' && ownPlain(input.prompt) ? { progress_at: startedAt } : {};
@@ -610,7 +551,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, turn_intent: turnIntent, ...(progress.progress_at ? { turn_share: SHARE_ASK.test(ownPlain(input.prompt)) } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, ...(progress.progress_at ? { turn_share: false } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   // The two background jobs of the machine start with the turn, not at its end: a thread that is settled right after its
   // reply takes the processes of its session with it. In one brain the sweep never finished that way and its stamp held the
   // next one for 6 h, 77 finished topics stayed open (2026-12-28). Both are detached and run at most once in some hours.

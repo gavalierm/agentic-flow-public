@@ -6,6 +6,7 @@
 // one is arbitrary (alice 2026-11-03: workflow-dev thread renamed to carol-v2, the other topic it held).
 import { spawnSync } from 'node:child_process';
 import { stems } from './rule-gate.mjs';
+import { ASK_MARK } from './consent.mjs';
 
 export const TITLE_TIMEOUT_MS = 3000;
 
@@ -112,36 +113,28 @@ export function threadTitleSignal(ctx, held, state, { read = readThreadTitle, en
   // The topic id as the title is a slug, not a name (operator 2026-11-19): that one is still asked.
   if (current !== topic && sameSubject(current, target)) return { line: null, patch: { title_topic: topic, title_prev: current } };
   return {
-    line: `thread title: this thread is titled "${current}", its topic "${target}"; a rename is never silent: ask in one AskUserQuestion "${renameQuestion(current, target)}" with the options "Premenovať na „${target}“" (recommended) and "Nechať „${current}“"; only after the yes rename it (tool t3_thread_update, action rename, title "${target}"), after the no keep the title (P-036)`,
+    line: `thread title: this thread is titled "${current}", its topic "${target}"; a rename is never silent: ask in one AskUserQuestion "${renameQuestion(current, target)}" with the options "✔ Premenovať na „${target}“ (Recommended)" and "Nechať „${current}“" (${ASK_MARK}); only after the yes rename it (tool t3_thread_update, action rename, title "${target}"), after the no keep the title (P-036)`,
     patch: { title_topic: topic, auto_title: target, title_prev: current },
   };
 }
 
-// A refusal is not kept as a lift (bypass.mjs REFUSING_ANSWER); these are the "keep the title" answers on top of it.
-const RENAME_NO = /^\s*(?:nie|ne|no|nechaj|nechať|ponechaj|ponechať|zachovaj|keep|cancel|zru[sš]|stop)(?![\p{L}])/iu;
-
 /**
  * Operator 2026-11-19 (P-036): a thread rename (t3_thread_update rename or regenerate_title, own thread or another) passes
- * only after the operator's yes in a dialog; a rename to a title the dialog names that title. `lifts` are the answered
- * dialogs of the turn ({ text: question + "\n" + answer }), `kept` every kept one (bypass.mjs keptLifts). A rename to a
- * title counts a kept yes that names the title: the turn may end between the answer and the call (a notice of a finished
- * worker starts a new one, a web project, 2026-11-23). regenerate_title names no title, so it needs the yes of this turn.
+ * only after the operator's yes in a dialog that names the new title. `kept` are the approvals of the thread
+ * ({ text: question + "\n" + answer }, bypass.mjs keptLifts), also of the turn before: the turn may end between the
+ * answer and the call (a notice of a finished worker starts a new one, a web project, 2026-11-23).
  * `replaced`: the title of the topic that replaced a finished one in this thread (topic.mjs create, state `title_replace`):
  * the rename of the own thread to it needs no dialog (operator 2026-12-06: "čakal som, že vlákno sa premenuje hneď").
  * Returns the reason of the refusal, or null.
  */
-export function renameGate(toolName, toolInput, lifts = [], kept = lifts, replaced = null) {
+export function renameGate(toolName, toolInput, kept = [], replaced = null) {
   if (!/(?:^|__)t3_thread_update$/.test(String(toolName || ''))) return null;
   const action = String(toolInput?.action || '');
   if (action !== 'rename' && action !== 'regenerate_title') return null;
   const title = String(toolInput?.title || '').trim();
   if (action === 'rename' && replaced && title === replaced) return null;
-  const ok = (action === 'rename' ? kept : lifts).some((l) => {
-    const text = String(l?.text || '');
-    const answer = text.slice(text.lastIndexOf('\n') + 1);
-    if (RENAME_NO.test(answer)) return false;
-    return action === 'rename' ? !!title && text.includes(title) : /premenova|názov vlákna|rename|title/i.test(text);
-  });
-  if (ok) return null;
-  return `a thread rename is never silent (operator 2026-11-19, P-036): the operator looks for the thread by its title. Ask first in one AskUserQuestion that names the old and the new title, e.g. "${renameQuestion('<current title>', title || '<new title>')}", options "Premenovať na „${title || '<new title>'}“" (recommended) and "Nechať „<current title>“"; after the yes the same call passes, after the no keep the title`;
+  // regenerate_title names no title, so no approval can be of it.
+  if (action === 'regenerate_title') return 'regenerate_title sets a title nobody saw (operator 2026-11-19, P-036): propose the title yourself and use action rename with it after the yes in a dialog';
+  if (title && kept.some((l) => String(l?.text || '').includes(title))) return null;
+  return `a thread rename is never silent (operator 2026-11-19, P-036): the operator looks for the thread by its title. Ask first in one AskUserQuestion that names the old and the new title, e.g. "${renameQuestion('<current title>', title || '<new title>')}", options "✔ Premenovať na „${title || '<new title>'}“ (Recommended)" and "Nechať „<current title>“" (${ASK_MARK}); after the yes the same call passes, after the no keep the title`;
 }

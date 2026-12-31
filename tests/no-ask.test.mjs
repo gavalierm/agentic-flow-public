@@ -5,10 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setup } from './helpers.mjs';
-import { awayReason, saysSleep } from '../scripts/away.mjs';
+import { isAway, operatorAway } from '../scripts/away.mjs';
 import { NO_ASK_WAY, testLeftover } from '../hooks/pre-tool-use.mjs';
 
 const bash = (fx, command) => fx.hook('pre-tool-use.mjs', { tool_name: 'Bash', tool_input: { command }, cwd: fx.project }).json?.hookSpecificOutput || {};
@@ -65,7 +66,7 @@ test('D-0042 with D-0039: the dialog may name the paths of a step refused for co
     assert.equal(out.permissionDecision, 'deny');
     assert.match(out.permissionDecisionReason, /local\/cache\/ine\.json \(file path\)/);
     assert.match(out.permissionDecisionReason, /targets of a step refused for consent \(P-018\)/);
-    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: q, header: 'Zmazanie', options: [{ label: 'Zmazať (Recommended)' }, { label: 'Nechať' }] }] }, tool_response: { answers: { [q]: 'Zmazať (Recommended)' } } });
+    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: q, header: 'Zmazanie', options: [{ label: '✔ Zmazať (Recommended)' }, { label: 'Nechať' }] }] }, tool_response: { answers: { [q]: '✔ Zmazať (Recommended)' } } });
     const call = { tool_name: 'Bash', tool_input: { command: cmd }, cwd: fx.project, tool_use_id: 'c1' };
     const granted = fx.hook('pre-tool-use.mjs', call).json?.hookSpecificOutput || {};
     assert.equal(granted.permissionDecision, 'allow', granted.permissionDecisionReason);
@@ -89,47 +90,40 @@ test('D-0042: the yes pairs with the files a shell command removes, not with the
     assert.equal(bash(fx, cmd).permissionDecision, 'deny');
     const q = 'Ochrana dát chce potvrdenie s presnými cestami. Zmazať tieto dva súbory, ktorých kópie sú už v priečinku tajomstiev: local/.env a local/shoptet-session.json?';
     const dialog = { questions: [{ question: q, header: 'Zmazanie', options: [
-      { label: 'Áno, zmaž (Recommended)', description: 'Oba súbory sa zmažú, lebo ich kópie už sú v priečinku tajomstiev.' },
+      { label: '✔ Áno, zmaž (Recommended)', description: 'Oba súbory sa zmažú, lebo ich kópie už sú v priečinku tajomstiev.' },
       { label: 'Nie', description: 'Súbory ostanú.' }] }] };
     assert.notEqual(fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', cwd: fx.project, tool_input: dialog }).json?.hookSpecificOutput?.permissionDecision, 'deny');
-    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: dialog, tool_response: { answers: { [q]: 'Áno, zmaž (Recommended)' } } });
+    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: dialog, tool_response: { answers: { [q]: '✔ Áno, zmaž (Recommended)' } } });
     const out = bash(fx, cmd);
     assert.equal(out.permissionDecision, 'allow', out.permissionDecisionReason);
   } finally { fx.cleanup(); }
 });
 
-// report-6364957b (operator 2026-12-30, repeated since 2026-11-02): no dialog while the operator sleeps, it holds the thread
-// until the morning. The refusal gives no consent; without T3 or with the operator present the dialog stays allowed.
-test('P-061: a dialog is refused after "idem spať" and passes after the next message of the operator', () => {
-  const fx = setup();
+// report-6364957b (operator 2026-12-30): no dialog while the operator sleeps. Facts only (operator 2026-12-31): the hour and
+// the silence, read from T3; no word of a message decides.
+test('P-061: away is read from the last message of the operator in T3, a message of an agent does not count', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-t3-'));
   try {
-    fx.hook('user-prompt-submit.mjs', { prompt: 'ďalej' });
-    const home = path.join(fx.root, 't3');
     fs.mkdirSync(path.join(home, 'userdata'), { recursive: true });
     const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'));
     db.exec('create table orchestration_v2_projection_messages (role text, created_at text, payload_json text); create table orchestration_v2_projection_runtime_requests (kind text, status text, resolved_at text)');
-    const say = (text, ago, createdBy = 'user') => db.prepare('insert into orchestration_v2_projection_messages values (?,?,?)').run('user', new Date(Date.now() - ago).toISOString(), JSON.stringify({ text, createdBy }));
-    const ask = () => fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', cwd: fx.project, tool_input: { questions: [{ question: 'Pripravujem stránku s cenami a cenník má dve verzie. Ktorú z nich ukážem zákazníkom na webe?', header: 'Cenník', options: [{ label: 'Novú (Recommended)', description: 'Platí od januára.' }, { label: 'Starú', description: 'Platí do konca roka.' }] }] } }, { env: { T3CODE_HOME: home } }).json?.hookSpecificOutput || {};
-    say('Idem spať, nič sa nepýtaj.', 60_000);
-    say('mail from another thread', 1000, 'agent');
-    const out = ask();
-    assert.equal(out.permissionDecision, 'deny');
-    assert.match(out.permissionDecisionReason, /the operator is away.*Only a step that needs their consent waits/);
-    say('Som späť.', 0);
+    const night = new Date(2026, 11, 20, 2, 0).getTime();
+    const say = (ago, createdBy) => db.prepare('insert into orchestration_v2_projection_messages values (?,?,?)').run('user', new Date(night - ago).toISOString(), JSON.stringify({ text: 'x', createdBy }));
+    say(3600_000, 'user');
+    say(1000, 'agent');
+    assert.equal(operatorAway(night, path.join(home, 'userdata')), true);
+    say(60_000, 'user');
+    assert.equal(operatorAway(night, path.join(home, 'userdata')), false);
     db.close();
-    const back = ask();
-    assert.notEqual(back.permissionDecision, 'deny', back.permissionDecisionReason);
-  } finally { fx.cleanup(); }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('P-061: night counts only after silence in every thread, talk about sleep is no announcement', () => {
+test('P-061: night counts only after silence in every thread', () => {
   const at = (h, m = 0) => new Date(2026, 11, 30, h, m).getTime();
   const seen = (messageAt, seenAt = 0, text = 'ďalej') => ({ messageAt, seenAt, text });
-  assert.equal(awayReason(seen(at(2)), at(2, 30)), 'night');
-  assert.equal(awayReason(seen(at(2)), at(2, 10)), null);
-  assert.equal(awayReason(seen(at(1), at(2, 20)), at(2, 30)), null, 'an answered dialog is a sign of them');
-  assert.equal(awayReason(seen(at(10)), at(15)), null, 'silence by day is no sleep');
-  assert.equal(awayReason(seen(at(1), 0, 'idem spať'), at(12)), null, 'the announcement ends after 10 h');
-  assert.equal(awayReason({ messageAt: NaN }, at(2)), null);
-  assert.ok(saysSleep('Idem už spat') && !saysSleep('stále opakujem, že keď idem spať, nič sa nemá pýtať'));
+  assert.equal(isAway(seen(at(2)), at(2, 30)), true);
+  assert.equal(isAway(seen(at(2)), at(2, 10)), false);
+  assert.equal(isAway(seen(at(1), at(2, 20)), at(2, 30)), false, 'an answered dialog is a sign of them');
+  assert.equal(isAway(seen(at(10)), at(15)), false, 'silence by day is no sleep');
+  assert.equal(isAway({ messageAt: NaN }, at(2)), false);
 });

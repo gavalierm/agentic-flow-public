@@ -29,3 +29,41 @@ test('copy of a discussion at the domain root: refused without a repo, made in r
     fx.cleanup();
   }
 });
+
+// report-94840536 (a domain 2026-12-31): a topic created in one repo and moved with repos --main to another gave its worker the
+// copy of the first repo, and no option reached the copy of a repo beside the main one, so code would go to the wrong repo.
+test('a topic of two repos: the worker gets the copy of the main repo, --repo the other; a task merges in its own repo', () => {
+  const fx = setup();
+  try {
+    fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    fs.writeFileSync(path.join(fx.root, '.workflow.json'), '{"brain":"brain","domain":"."}');
+    fx.git(fx.root, 'clone', '-q', 'project', 'appka');
+    const at = { cwd: fx.root, env: { CLAUDE_PROJECT_DIR: fx.root } };
+    const ok = (...a) => { const r = fx.run(...a, at); assert.equal(r.status, 0, r.out); return r.out; };
+    ok('topic.mjs', ['create', 'beta', '--subject', 'Beta', '--class', 'code', '--project', 'project']);
+    const copy = (repo, name = 'beta') => path.join(fx.root, '.worktrees', repo, name);
+    // The repo of the first copy stays a target: its branch is merged at the end of the topic.
+    assert.match(ok('topic.mjs', ['repos', 'beta', 'appka', '--main', 'appka']), /target repos: appka, project \(main appka\)/);
+    const record = JSON.parse(fx.read('topics/beta/topic.json'));
+    assert.equal(record.repo, 'appka');
+    assert.match(record.copy, /\.worktrees\/appka\/beta$/);
+    const prepare = (...a) => ok('delegate.mjs', ['prepare', '--implement', '--topic', 'beta', '--task', 'uprav hlavičku', ...a]);
+    assert.ok(prepare().includes(`code copy ${copy('appka')} `));
+    assert.ok(prepare('--repo', 'project').includes(`code copy ${copy('project')} `));
+    const bad = fx.run('delegate.mjs', ['prepare', '--implement', '--topic', 'beta', '--task', 'x', '--repo', 'brain'], at);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.out, /no target repo of topic beta \(appka, project\)/);
+    // The hook asks for the marker also for the copy beside the main one.
+    const call = fx.hook('pre-tool-use.mjs', { tool_name: 'Agent', tool_input: { prompt: `Uprav ${copy('project')}/README.md; pracovné súbory: ${path.join(fx.brain, 'scratch')}/`, subagent_type: 'workflow:worker' } }, at);
+    assert.match(JSON.stringify(call.json), /names the code copy of topic beta/);
+    ok('topic.mjs', ['task-copy', 'uloha', '--repo', 'project']);
+    fs.writeFileSync(path.join(copy('project', 'beta--uloha'), 'novy.txt'), 'x\n');
+    fx.git(copy('project', 'beta--uloha'), 'add', '-A');
+    fx.git(copy('project', 'beta--uloha'), 'commit', '-q', '-m', 'novy');
+    ok('topic.mjs', ['task-merge', 'uloha']);
+    assert.ok(fs.existsSync(path.join(copy('project'), 'novy.txt')));
+    assert.equal(fs.existsSync(path.join(copy('appka'), 'novy.txt')), false);
+  } finally {
+    fx.cleanup();
+  }
+});

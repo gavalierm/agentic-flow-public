@@ -78,13 +78,14 @@ test('keepSecrets: an unsaved value goes to local/tajomstva of the brain; a save
     assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('password.stary-')).length, 1, 'the old value stays beside');
     fs.writeFileSync(path.join(repo, 'local', 'tajomstva', 'shop.env'), `PASS=${third}\n`);
     assert.deepEqual(keepSecrets([card('Obchod', { user: 'me', password: third })], brain, [repo]), [], 'the agent saved it itself');
-    for (const label of ['Overovací kód z prihlásenia', 'Kód z prihlásenia', 'PIN telefónu', 'Heslo sudo', 'Adresa po prihlásení (localhost…)']) assert.equal(card(label, { password: 'x' }), null, label);
-    assert.ok(card('Kľúč JSON servisného účtu', { password: 'x' }));
+    // No word of a label decides (operator 2026-12-31): only a field named …_once is not kept.
+    assert.equal(card('Obchod', { code_once: 'x' }), null);
+    for (const label of ['Overovací kód z prihlásenia', 'Zip-Code service key']) assert.ok(card(label, { password: 'x' }), label);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // report-8b702400 (operator 2026-12-29): the access to a server is asked from the persona that manages it, the operator only after it.
-test('request_secret and an item for a server access go to the server persona first; without the setting, for another secret or after its no they pass', () => {
+test('request_secret for a server access goes to the server persona first; without the setting, for another secret or after its no they pass', () => {
   const fx = setup();
   try {
     fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
@@ -96,12 +97,9 @@ test('request_secret and an item for a server access go to the server persona fi
     assert.equal(decision(no), 'deny');
     assert.match(no.json.hookSpecificOutput.permissionDecisionReason, /send --to @sysop\/main --level blocker/);
     for (const r of [card('Cloudflare API token', 'wrangler deploy', {}), card('Kód z prihlásenia Google', 'účet Analytics'), card('FTP prístup k webu', 'Sysop ho nemá.')]) assert.equal(decision(r), null);
-    const end = (item) => JSON.stringify(fx.hook('stop.mjs', { last_assistant_message: `Hotovo.\n\n**Otázky na operátora:**\n1. ${item}\n\n**Stav:** otázka` }, { env }).json);
-    assert.match(end('Odkiaľ mám vziať token Cloudflare pre web?'), /@sysop\/main/);
     const read = (from, state) => fx.hook('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'node comms.mjs receive --id 1' }, tool_response: { stdout: `1 | blocker | from ${from} (@${from}/main) thread a | to thread b | reply_to 2 | state ${state} | done/read | t\n--- body ---\nx` } }, { env });
     for (const [from, state] of [['other', 'hotovo'], ['sysop', 'čakám']]) { read(from, state); assert.equal(decision(card('Cloudflare API token', 'wrangler deploy')), 'deny'); }
     read('sysop', 'hotovo');
     assert.equal(decision(card('Cloudflare API token', 'wrangler deploy')), null, 'the persona answered this thread (report-23fdf9cd)');
-    assert.doesNotMatch(end('Mám cez SSH prístup zmazať staré logy?'), /@sysop\/main/);
   } finally { fx.cleanup(); }
 });

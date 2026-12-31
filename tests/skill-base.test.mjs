@@ -179,7 +179,7 @@ test('off the machine of the approver: their dialog is no yes, a stamped message
   try {
     withApprover(fx);
     const now = new Date().toISOString();
-    const state = (stamped = []) => { const f = threadStateFile(fx.brain, 'sa3'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa3', turn_source: 'operator', turn_started_at: '2026-12-15T18:00:00.000Z', dialog_answered_at: now, dialog_lifts: [{ at: now, text: 'Zmeniť skills.approver „Jana“ „Peter“ skills.approver_machine „jana-pc“ „other-pc“?\nZmeniť' }], stamped })); };
+    const state = (stamped = []) => { const f = threadStateFile(fx.brain, 'sa3'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa3', turn_source: 'operator', turn_started_at: '2026-12-15T18:00:00.000Z', dialog_approved_at: now, dialog_lifts: [{ at: now, text: 'Zmeniť skills.approver „Jana“ „Peter“ skills.approver_machine „jana-pc“ „other-pc“?\nZmeniť' }], stamped })); };
     const at = (machine, judge) => ({ env: { WORKFLOW_MACHINE_ID: machine, ...(judge ? { WORKFLOW_OVERLAP_JUDGE: 'on', WORKFLOW_OVERLAP_JUDGE_CMD: `cat > ${path.join(fx.root, 'asked.txt')}; echo '${JSON.stringify({ overlaps: [], ...judge })}'` } : {}) } });
     const save = (extra, opts = at('other-pc')) => fx.run('save.mjs', ['skill', 'sa-far', '--origin', 'routine', ...extra], opts);
     const fresh = ['--description', 'Použi, keď skúšaš schválenie na inom stroji.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'];

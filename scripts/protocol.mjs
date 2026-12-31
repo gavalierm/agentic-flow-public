@@ -225,6 +225,16 @@ export function parseReply(text) {
   return out;
 }
 
+/** The first paragraph of a reply as one line: no handover block, heading, code or `<projekt> / <téma>` line; '' without one. */
+export function replyLead(text, max = 300) {
+  const prose = String(text ?? '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```/g, '\n\n');
+  for (const part of prose.split(/\n[ \t]*\n/)) {
+    const line = part.split('\n').filter((l) => !/^\s*#|^\S+ \/ \S+$/.test(l) && !stateOf(l)).join(' ').replace(/\s+/g, ' ').trim();
+    if (line) return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  }
+  return '';
+}
+
 /*
  * report-186710e7 (operator 2026-12-30: "telefónne čísla si posielal ako klikateľné"): on the phone a number in plain text cannot be
  * tapped; the T3 mobile app opens a tel: link (the web client shows only the number). In 40 days 30 final replies had one.

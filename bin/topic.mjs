@@ -6,9 +6,9 @@
 //                        open topics of the same repo or project whose scope overlaps are listed (overlap: lines), nothing refused
 //           claim <id> [--force --operator-approved] [--mode operator|auto]   a takeover lists "Hotové" and the pushed branches
 //                        topic/<id> and topic/<id>--* to compare (spec 4.2.3)
-//           task-copy <task> [--topic <id>]   worktree <topic>--<task> on branch topic/<topic>--<task> from the topic branch
+//           task-copy <task> [--topic <id>] [--repo <target repo of the topic, default the main one>]   worktree <topic>--<task> on branch topic/<topic>--<task> from the topic branch
 //                        (spec 3.7; task name obsah reserved, 4.6); every commit there is pushed (post-commit hook, O16)
-//           task-merge <task> [--topic <id>]   after the check: merge it into topic/<topic>, push, remove worktree and branch
+//           task-merge <task> [--topic <id>] [--repo <repo>]   after the check: merge it into topic/<topic>, push, remove worktree and branch
 //           release <id> [--force --operator-approved]
 //           handoff <id> [--task ".." --done ".." --next ".." --files ".." --questions ".." --tasks ".."] [--leave-outbox]
 //                        to another machine: flush logs, send outbox, handover, release, push (P-040)
@@ -21,6 +21,7 @@
 //           resume <id>
 //           mode <id> discussion|off   mode of the topic (spec 10.6): discussion only over a handover without a next step,
 //                        in it save handover refuses --next; off on an order to work; only the holder; the class stays
+//           standing <id> on | off --operator-approved   long-lived topic (P-036): no auto close, no replace, done --topic refused
 //           repos <id> <repo> [<repo> ...] [--main <repo>]   target repos of the topic (spec 4.5): outputs and sources go
 //                        to the main one (default the first); a topic with a code copy gets a worktree in each; only the holder
 //           snapshot [<id>]   after save.mjs handover in this turn: saves the bound and cited work files, the turn ends
@@ -36,7 +37,7 @@ import { loadContext, foreignProjectCwd, resolveDomain, sameName } from '../scri
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTopic, replaceLines, setTopicMode, setTopicRepos, CLASS_HELP, RIGHTS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines, moveTopic } from '../scripts/topic.mjs';
+import { createTopic, replaceLines, setTopicMode, setTopicStanding, setTopicRepos, CLASS_HELP, RIGHTS_HELP, startThreadForTopic, claimTopic, claimMain, releaseTopic, handoffTopic, listTopics, heldTopics, ensureCodeCopy, copyTopic, readTopic, pauseTopic, resumeTopic, topicRel, topicMailProject, taskCopy, taskMerge, takeoverLines, moveTopic } from '../scripts/topic.mjs';
 import { refreshResults } from '../scripts/target.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
@@ -122,14 +123,14 @@ try {
       out(`code copy: ${copy.path} (branch ${copy.branch})`);
     }
   } else if (cmd === 'task-copy') {
-    if (!id) fail('usage: topic.mjs task-copy <task> [--topic <id>]');
-    const res = taskCopy(ctx, id, { topic: str(args.topic) });
+    if (!id) fail('usage: topic.mjs task-copy <task> [--topic <id>] [--repo <repo>]');
+    const res = taskCopy(ctx, id, { topic: str(args.topic), repo: str(args.repo) });
     out(`task copy: ${res.path} (branch ${res.branch} from ${res.base})${res.created ? '' : ' (existing)'}`);
     if (res.hook?.error) out(`push hook not installed (${res.hook.error}): push each commit of ${res.branch} yourself`);
-    out(`next: delegate.mjs prepare --implement --task-copy ${id} --task-file <file>; after your check of its changes commit them on ${res.branch} (each commit is pushed), then topic.mjs task-merge ${id}`);
+    out(`next: delegate.mjs prepare --implement --task-copy ${id}${str(args.repo) ? ` --repo ${args.repo}` : ''} --task-file <file>; after your check of its changes commit them on ${res.branch} (each commit is pushed), then topic.mjs task-merge ${id}`);
   } else if (cmd === 'task-merge') {
-    if (!id) fail('usage: topic.mjs task-merge <task> [--topic <id>]');
-    const res = taskMerge(ctx, id, { topic: str(args.topic) });
+    if (!id) fail('usage: topic.mjs task-merge <task> [--topic <id>] [--repo <repo>]');
+    const res = taskMerge(ctx, id, { topic: str(args.topic), repo: str(args.repo) });
     for (const l of res.lines) out(l);
   } else if (cmd === 'main') {
     const res = claimMain(ctx, { mode: args.mode, force: !!args.force, operatorApproved: !!args['operator-approved'] });
@@ -169,6 +170,11 @@ try {
     if (!id || !['discussion', 'off'].includes(mode)) fail('usage: topic.mjs mode <id> discussion|off');
     const res = setTopicMode(ctx, id, mode);
     out(res.already ? `topic ${id} already in mode ${mode}` : `topic ${id} mode ${mode}${res.write?.sync?.pushed ? ', pushed' : ''}`);
+  } else if (cmd === 'standing') {
+    const value = args._[2];
+    if (!id) fail('usage: topic.mjs standing <id> on | off --operator-approved');
+    const res = setTopicStanding(ctx, id, value, { operatorApproved: !!args['operator-approved'] });
+    out(res.already ? `topic ${id} already standing ${value}` : `topic ${id} standing ${value}${res.write?.sync?.pushed ? ', pushed' : ''}`);
   } else if (cmd === 'repos') {
     const names = args._.slice(2);
     if (!id || !names.length) fail('usage: topic.mjs repos <id> <repo> [<repo> ...] [--main <repo>]');

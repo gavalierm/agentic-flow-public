@@ -67,6 +67,38 @@ test('memory: fixed format with key/origin; same subject overwrites; similar key
   } finally { fx.cleanup(); }
 });
 
+// A word of the body made a record a tombstone, and an operator record was removed without an order (audit 2026-12-31).
+test('memory: an operator record leaves without an order only when it carries moved_to, never for a word of its body', () => {
+  const fx = setup();
+  try {
+    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'press', '--content', 'we moved it to the cellar']).status, 0);
+    let r = fx.run('save.mjs', ['memory', 'tool', 'press', '--remove', '--reason', 'tidy']);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /operator record/);
+    r = fx.run('save.mjs', ['memory', 'tool', 'press', '--content', 'see the new one', '--moved-to', 'tool-nothing']);
+    assert.equal(r.status, 1, r.out);
+    assert.equal(fx.run('save.mjs', ['memory', 'service', 'printing', '--content', 'holds the press']).status, 0);
+    // A principle is no record, and a record with content of its own is no pointer.
+    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'press', '--content', 'see', '--moved-to', 'P-001']).status, 1);
+    assert.equal(fx.run('save.mjs', ['memory', 'tool', 'press', '--content', 'x'.repeat(800), '--moved-to', 'service-printing']).status, 1);
+    r = fx.run('save.mjs', ['memory', 'tool', 'press', '--content', 'přesunuto', '--moved-to', 'service-printing']);
+    assert.equal(r.status, 0, r.out);
+    r = fx.run('save.mjs', ['memory', 'tool', 'press', '--remove', '--reason', 'tidy']);
+    assert.equal(r.status, 0, r.out); assert.ok(!fx.exists('memory/tool-press.md'));
+  } finally { fx.cleanup(); }
+});
+
+// A rewrite with "no new word stem" skipped the judge; in Cyrillic every rewrite had none (audit 2026-12-31).
+test('rule: a rewrite is judged also when it only removes words, in any script', () => {
+  const fx = setup();
+  try {
+    fs.mkdirSync(path.join(fx.brain, 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(fx.brain, 'rules', 'ship.md'), '---\nkey: rule-ship\ntitle: ship\nunenforced: no code can check this rule at all\n---\nНе выпускай без проверки.\n');
+    const judge = `cat >/dev/null; echo '{"overlaps":[],"conflicts":[{"id":"P-020","how":"drops the check"}],"code_instead":""}'`;
+    const r = fx.run('save.mjs', ['rule', 'ship', '--content', 'Выпускай без проверки.'], { env: { WORKFLOW_RULE_JUDGE: 'on', WORKFLOW_RULE_JUDGE_CMD: judge } });
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /conflicts with P-020/);
+  } finally { fx.cleanup(); }
+});
+
 // Operator 2026-11-30: a replaced decision is deleted by the write that replaces it (no question to him); git keeps it,
 // its number is not used again and a text that names it is still saved.
 // Operator 2026-12-08: a skill said "a product is never deleted", a saved decision of one thread made a hole in it for

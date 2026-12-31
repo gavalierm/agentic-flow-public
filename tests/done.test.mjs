@@ -52,8 +52,11 @@ test('done (unit) of a code topic merges the verified copy into the main branch,
     assert.equal(r.status, 1, r.out); assert.match(r.stderr, /uncommitted changes/);
     assert.ok(!fs.existsSync(path.join(fx.project, 'feature.txt')), 'a refused unit merges nothing');
     spawnSync('git', ['checkout', '--', 'feature.txt'], { cwd: copy });
+    // report-07882e8e: the unit ended, the topic goes on: its mandate and the operator's open items stay.
+    assert.equal(fx.run('save.mjs', ['handover', 'feat', '--task', 'Vývoj', '--done', '', '--next', 'krok', '--files', 'feature.txt', '--questions', 'Nasadiť?', '--tasks', 'Poslať logo']).status, 0);
     r = fx.run('done.mjs', ['--verified', 'feature.txt present']);
     assert.equal(r.status, 0, r.out);
+    assert.equal(fx.read('topics/feat/handover.md'), '## Zadanie\nVývoj\n## Hotové\n- feature.txt present\n## Ďalší krok\n-\n## Súbory\n-\n## Otvorené otázky\n- Nasadiť?\n## Úlohy pre operátora\n- Poslať logo\n');
     assert.equal(fs.readFileSync(path.join(fx.project, 'feature.txt'), 'utf8'), 'feature\n');
     assert.match(fx.git(fx.project, 'log', '-1', '--format=%s'), /Merge topic\/feat \(done feat\)/);
     assert.ok(fs.existsSync(copy), 'the copy stays for the next unit');
@@ -106,10 +109,10 @@ test('done --topic is refused in a wake turn and for a non-holder', () => {
     const state = (s) => fs.writeFileSync(path.join(fx.brain, 'local', 'threads', 'a1.json'), JSON.stringify({ turn_source: 'wake', ...s }));
     const now = Date.now();
     const iso = (ms) => new Date(ms).toISOString();
-    state({ turn_started_at: iso(now), dialog_answered_at: iso(now - 60_000) });
+    state({ turn_started_at: iso(now), dialog_approved_at: iso(now - 60_000) });
     r = fx.run('done.mjs', ['--topic', '--knowledge', 'nic nové', '--verified', 'x']);
     assert.equal(r.status, 1, 'a dialog answered before this turn'); assert.match(r.stderr, /P-047/);
-    state({ turn_started_at: iso(now - 60_000), dialog_answered_at: iso(now) });
+    state({ turn_started_at: iso(now - 60_000), dialog_approved_at: iso(now) });
     r = fx.run('done.mjs', ['--topic', '--knowledge', 'nic nové', '--verified', 'x']);
     assert.equal(r.status, 0, r.out);
     assert.ok(fx.exists('topics/archive/d/topic.json'));

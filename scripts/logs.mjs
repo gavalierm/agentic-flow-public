@@ -164,17 +164,14 @@ export function appendOp(logName, entries, { date = today(), brainDir = null } =
 
 /** Removal by appending: names (procedures, derivations, sequences) or whole failure lines. */
 // A failure without a lesson, by its text (`<time> <agent> <session> <command or tool> :: <error>`): an external site
-// unreachable (DNS, refused, certificate, timeout, HTTP 4xx/5xx of a fetch), a worker result that reports no failure, or a
+// unreachable (DNS, refused, certificate, timeout, HTTP 4xx/5xx of a fetch), or a
 // command run in the work files that exited non-zero (fixed in its session), or a grep that found nothing (exit 1).
-// A worker result about external pages only (not found, blocked, empty) is the site's state, not a lesson.
+// A worker result is never dropped by its words (audit 2026-12-31: a lesson in another language or phrasing was lost).
 const NET_ERROR = /(getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|certificate|socket hang up|timed? ?out|\b(40[0-9]|429|5\d\d)\b)/i;
-const WEB_ONLY = /(WebFetch|WebSearch|curl|\\b40[34]\\b|nenájden|nedohľadan|prázdn[aá] stránk|Cloudflare|Incapsula|\\bDNS\\b|vyhľadávan)/i;
-const NO_FAILURE = /(žiadn[ey]\b.{0,40}nezlyhal|nič nezlyhalo|nothing failed|no failures?\b|failures?:\s*(none|žiadne|-)\s*$)/i;
 export function noiseFailure(line) {
   const [head, err = ''] = String(line).split(' :: ');
   const what = head.split(' ').slice(3).join(' ');
   if (/^(WebFetch|WebSearch)\b/.test(what) && NET_ERROR.test(err)) return true;
-  if (/^worker-result\b/.test(what) && (NO_FAILURE.test(err) || (WEB_ONLY.test(err) && !/hook|workflow|skill|pravidl|zamiet/i.test(err)))) return true;
   if (/^Exit code 23\b/.test(err.trim()) && /\bcurl\b/.test(what) && /-o\s*\/dev\/null\b/.test(what)) return true;
   if (/^Exit code \d+$/.test(err.trim()) && (/\/tmp(\/|\b)/.test(what) || (/^Exit code 1$/.test(err.trim()) && /(^|\|\s*|&&\s*|;\s*)grep\b[^|]*$/.test(what)))) return true;
   return false;

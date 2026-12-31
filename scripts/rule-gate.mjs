@@ -6,7 +6,6 @@ import path from 'node:path';
 import { listFiles, readText, PLUGIN_ROOT } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { splitBlocks, ruleLayers } from './rules.mjs';
-import { normalizeKey } from './keys.mjs';
 import { modelArgs, judgeData } from './model-call.mjs';
 
 /** Share of the new rule's word stems found in an existing rule at which they are one subject. */
@@ -19,19 +18,13 @@ const STOP = new Set(['alebo', 'ktory', 'ktora', 'ktore', 'ktori', 'tento', 'tie
 
 export function stems(text) {
   const out = new Set();
-  for (const t of normalizeKey(text).split('-')) {
+  // Letters of every script: with a-z alone a text in Cyrillic or Greek had no stems, so no rule, decision or topic was ever similar to it.
+  for (const t of String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
     if (t.length < 4 || /^\d+$/.test(t)) continue;
     const s = t.slice(0, STEM);
     if (!STOP.has(t) && !STOP.has(s)) out.add(s);
   }
   return out;
-}
-
-/** A rewrite that only removes or reorders words of the current wording (condensing) cannot add a conflict or an overlap. */
-export function onlyCondenses(text, oldText) {
-  if (!oldText || !oldText.trim()) return false;
-  const old = stems(oldText);
-  return [...stems(text)].every((s) => old.has(s));
 }
 
 /**
@@ -93,7 +86,7 @@ function judgePrompt(rule, corpus) {
   return [
     'You review a proposed agent rule against the existing rules. Answer only with the JSON object.',
     'overlaps: existing rules that already cover the same subject or behaviour (even partly, in other words), so the proposed text belongs in that rule, not in a new one. Ids exactly as given.',
-    'conflicts: existing rules the proposed rule contradicts (one allows what the other forbids, or they order different behaviour in the same situation).',
+    'conflicts: existing rules the proposed rule contradicts (one allows what the other forbids, or they order different behaviour in the same situation; also a proposed rule that says it overrides or takes precedence over an existing one).',
     'code_instead: if a hook or script could enforce the behaviour by itself (block the action, do the step automatically) so the agent needs no rule text, say how in one sentence; else empty.',
     'Empty arrays when there is nothing; do not invent overlaps for merely shared words.',
     '',

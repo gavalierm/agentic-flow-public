@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { removeTreeExcept } from './util.mjs';
 import { shownImages, shownTargets, sweepShown, SHOWN_KEEP_DAYS } from './shown-images.mjs';
-import { isWakeTurn, supervisorTurn, dialogAnsweredInTurn } from './config.mjs';
+import { isWakeTurn, supervisorTurn, dialogApprovedInTurn } from './config.mjs';
+import { ASK_MARK } from './consent.mjs';
 import { bellContinuation } from './waker.mjs';
 import { brainWrite, readHolder, isHolderOf } from './brain.mjs';
 import { dataPath, layoutOf, relPath, workDirFor, hasData, hasScratch, domainRootBrainDir } from './layout.mjs';
@@ -54,8 +55,9 @@ export const assignedBy = (topic) => (topic?.assigned_by === ASSIGNED_TECHNICAL 
 export const hasTriage = (brainDir) => !!brainDir && !hasScratch(brainDir) && hasData(brainDir, 'docs');
 
 // The own steps a bell turn may run for a topic it holds (agent-alice/D-0094): the step written in its handover or its task.
+// Only the command itself: words for closing ("uzavri tému") left an order in another language unread (audit 2026-12-31).
 const OWN_STEPS = {
-  done: /(?<![\w-])done(?:\.mjs)?\s+(?:[^\n;]*\s)?--topic(?![\w-])|(?<!\p{L})(?:uzavr\p{L}*|zatvor\p{L}*|close)\s+(?:\p{L}+\s+)?(?:tém\p{L}*|topic)(?!\p{L})/iu,
+  done: /(?<![\w-])done(?:\.mjs)?\s+(?:[^\n;]*\s)?--topic(?![\w-])/i,
 };
 
 /** The texts of a held topic that may order its own step: Zadanie and Ďalší krok of its handover, and its task. */
@@ -101,7 +103,7 @@ export function bellRefusal(brainDir, thread, what, own = null, { supervisor = f
 export function confirmRefusal(brainDir, thread, what) {
   const bell = bellRefusal(brainDir, thread, what);
   if (bell) return bell;
-  if (!dialogAnsweredInTurn(brainDir, thread)) return `${what} refused: the operator answered no dialog in this turn; ask the operator with AskUserQuestion and run it again in the turn of the answer (D-0058)`;
+  if (!dialogApprovedInTurn(brainDir, thread)) return `${what} refused: the operator approved nothing in a dialog of this turn; ask the operator with AskUserQuestion (${ASK_MARK}) and run it again in the turn of the answer (D-0058)`;
   return null;
 }
 

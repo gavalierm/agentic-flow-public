@@ -355,7 +355,7 @@ test('a prompt names a person in any case; the surname of somebody else beside a
 
 // The harvest writes without a reader: a fact without a verbatim quote, a secret or a doubtful person is dropped, and it only adds.
 test('harvest: only quoted facts of a clear person are written, nothing is replaced', async () => {
-  const { checkedItems, applyHarvest } = await import('../scripts/people-harvest.mjs');
+  const { checkedItems, applyHarvest, review } = await import('../scripts/people-harvest.mjs');
   const { readPeople } = await import('../scripts/people.mjs');
   const fx = setup();
   try {
@@ -363,13 +363,15 @@ test('harvest: only quoted facts of a clear person are written, nothing is repla
     assert.equal(people(fx, op, ['new', 'martin-novak', '--name', 'Martin Novák', '--content', 'Kolega z obchodu.']).status, 0);
     assert.equal(people(fx, op, ['field', 'martin-novak', 'phone', '--value', '111']).status, 0);
     const text = 'OPERATOR: Martin Novák má nové číslo 222 a Eva Malá je jeho sestra.';
-    const item = (o) => ({ person: '', name: 'Martin Novák', section: 'fakty', quote: 'Martin Novák má nové číslo 222', ...o });
+    const item = (o) => ({ person: '', name: 'Martin Novák', section: 'fakty', secret: false, quote: 'Martin Novák má nové číslo 222', ...o });
     const items = checkedItems([
       item({ text: 'Má nové číslo.', field: 'phone', value: '222' }),
       item({ text: 'Vymyslené.', quote: 'toto nikto nepovedal' }),
       item({ name: 'Eva Malá', section: 'kto', text: 'Sestra Martina Nováka.', quote: 'Eva Malá je jeho sestra' }),
       item({ name: 'Eva', text: 'Iba krstné meno.' }),
-      item({ text: 'heslo: Tajne123456' }),
+      item({ text: 'Das Passwort ist Tajne123456.', secret: true }),
+      item({ text: 'WLAN-Kennwort: sonnenblume.', secret: undefined }),
+      item({ text: 'WLAN-Kennwort: sonnenblume.', secret: 'false' }),
       item({ name: 'Eva', section: 'kto', text: 'Agent s vlastnou doménou.', quote: 'Eva Malá je jeho sestra' }),
     ], text, readPeople(op.dir), ['eva']);
     assert.deepEqual(items.map((i) => i.id), ['martin-novak', 'eva-mala']);
@@ -377,6 +379,10 @@ test('harvest: only quoted facts of a clear person are written, nothing is repla
     const shop = [{ ...readPeople(op.dir)[0], domains: ['Shop'] }];
     const said = (quote) => checkedItems([item({ person: 'martin-novak', domain: 'Farm', text: 'Spravuje sieť.', quote })], 'Martin spravuje sieť. Novák Martin spravuje sieť.', shop).length;
     assert.equal(said('Martin spravuje sieť'), 0); assert.equal(said('Novák Martin spravuje sieť'), 1);
+    // The second model names the secrets too: listed ones are dropped, an answer without the list writes nothing.
+    const judged = (answer) => review(items, [], { command: `cat >/dev/null; echo '${answer}'` });
+    assert.equal((await judged('{"keep":[0,1],"secret":[0]}')).items.length, 1);
+    await assert.rejects(judged('{"keep":[0,1]}'), /no list of secrets/);
     applyHarvest({ dir: op.dir }, items);
     const [eva, martin] = readPeople(op.dir);
     assert.match(eva.body, /Sestra Martina Nováka/);

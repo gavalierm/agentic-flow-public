@@ -213,7 +213,7 @@ test('Stop 10.3 item 1: skeleton — state line, no Handover section needed (an 
     // only to carry the question back); its state follows the items of the reply
     const fy = setup({ thread: 'z9' });
     try {
-      assert.match(fy.hook('user-prompt-submit.mjs', { prompt: 'je na switchi nieco volne?' }).context, /this question needs none: answer it from what you read/);
+      assert.match(fy.hook('user-prompt-submit.mjs', { prompt: 'je na switchi nieco volne?' }).context, /a message that asks for no change needs none/);
       const back = 'Voľný je port 8.\n\n**Otázky na operátora:**\n1. Mám ho prestaviť?\n\n**Stav:** ';
       assert.equal(fy.hook('stop.mjs', { last_assistant_message: `${back}otázka`, raw: true }).json.decision, undefined);
       assert.equal(fy.hook('stop.mjs', { last_assistant_message: `${back}hotovo`, raw: true }).json.decision, undefined);

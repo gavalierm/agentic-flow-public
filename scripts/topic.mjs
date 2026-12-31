@@ -269,11 +269,6 @@ export function resolveClass(ctx, cls, kind = null) {
 }
 
 /**
- * Operator 2026-11-19: "založ novú tému" means a new thread with that topic and the work discussed here handed to it, so
- * a parallel subject does not fill the context of this thread (a thread claimed the new topic and worked on it in place).
- */
-export const NEW_TOPIC_ASK = /(?<![\p{L}])(?:zalo[žz]|vytvor|otvor|sprav|za[čc]ni)\p{L}*\s+(?:(?:mi|si|aj|teda|pros[íi]m)\s+)?(?:nov[úu]|samostatn[úu]|osobitn[úu])\s+t[ée]mu|(?<![\p{L}])(?:create|open|start)\s+a\s+new\s+topic/iu;
-/**
  * The operator's words that started a topic (operator 2026-12-16: "stačil by mi, aby sa ukladal prvý prompt danej témy";
  * the board shows them with the topic). Thread state `topic_prompt`, kept by the prompt hook: `first` = the first prompt
  * with the operator's own words since the thread held no topic of its own (the main topic of a persona is none), `own_at`
@@ -310,12 +305,6 @@ export function topicPrompt(st) {
   return { ...kept(first), ...(first.text !== now.text ? { create: kept(now) } : {}) };
 }
 
-/** The operator's message of this turn asks for a new topic. */
-export function newTopicAsked(ctx) {
-  if (!ctx.brainDir || !ctx.thread) return false;
-  const st = readThreadState(ctx.brainDir, ctx.thread);
-  return st.turn_source === 'operator' && NEW_TOPIC_ASK.test(String((st.operator_prompts || [])[0] || ''));
-}
 // Operator 2026-12-06: "čakal som, že vlákno sa premenuje hneď, téma sa ukončí hneď a pokračujem tam v téme, ktorú chcem;
 // nepotrebujem stále zatvárať vlákna a dávať settle". A thread whose one topic is finished (topicFinished) is reused: the
 // new topic is claimed here, the finished one is closed in the same turn and the thread is renamed without a dialog. The
@@ -325,7 +314,6 @@ export const replaceLines = (r, inT3 = !!process.env.T3CODE_THREAD_ID) => [
   `replace: topic ${r.old} is finished (no next step, owes nothing), so this thread goes on with topic ${r.id} (operator 2026-12-06). Close ${r.old} now, before the work: skill workflow:done (done.mjs --topic --topic-id ${r.old} --verified "..." --knowledge "...", triage); the thread stays open, do not settle it`,
   ...(inT3 ? [`thread title: rename this thread to "${r.title}" now (tool t3_thread_update, action rename, title "${r.title}"), without a dialog: the operator asked for it (2026-12-06)`] : []),
 ];
-export const NEW_TOPIC_THREAD = (id) => `topic ${id}: the operator asked for a new topic, and that means a new thread (operator 2026-11-19: the other topic fills the context of this thread): topic.mjs create ${id} --subject "..." --class ... --title "..." --task "<the work discussed here and what belongs to it: decisions, files, open points>" --new-thread --requested-by operator; then give the operator the link and do not work on the topic here; only when the operator said to work on it in this thread: release the held topic first, then --here`;
 /**
  * P-037 (D-0075; operator 2026-12-10: "ak drží jednu tému, druhú musí uvoľniť"): a thread holds one work topic. A thread
  * that took a second topic in place worked on it while the brief, the work files and the shown pages went to the first
@@ -336,9 +324,12 @@ export function otherHeld(ctx, id) {
   if (!ctx.brainDir || !ctx.thread || ctx.brainInfo?.persona || id === MAIN_TOPIC) return [];
   return heldTopics(ctx.brainDir, ctx.thread).filter((t) => !isMainTopic(t) && t.id !== id);
 }
-export const ONE_TOPIC = (id, held) => {
+// create: the id is a new topic, and an operator-asked new topic means a new thread (operator 2026-11-19, skill topic).
+export const ONE_TOPIC = (id, held, { create = false } = {}) => {
   const ids = held.map((t) => t.id).join(', ');
-  return `topic ${id}: this thread holds topic ${ids}, and one thread holds one topic (P-037, operator 2026-12-10). To work on ${id} in this thread, first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then run this command again. To keep ${ids} here, ${id} goes into a new thread (a new topic: topic.mjs create ... --new-thread --requested-by operator; an existing free one: topic.mjs thread ${id} --requested-by operator). Do not ask the operator whether to release: the order to work on ${id} is the consent (P-025)`;
+  const head = `topic ${id}: this thread holds topic ${ids}, and one thread holds one topic (P-037, operator 2026-12-10).`;
+  if (create) return `${head} A new topic the operator asked for gets a new thread (operator 2026-11-19): run the same command with --new-thread --task "<what was discussed and agreed, files, open points>" --requested-by operator and give the operator the link; do not release ${ids} for it. Only when the operator said to work on ${id} in this thread: first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then create it with --here`;
+  return `${head} To work on ${id} in this thread, first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then run this command again. To keep ${ids} here, ${id} goes into a new thread (a new topic: topic.mjs create ... --new-thread --requested-by operator; an existing free one: topic.mjs thread ${id} --requested-by operator). Do not ask the operator whether to release: the order to work on ${id} is the consent (P-025)`;
 };
 
 function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, rights = false, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null, report = null }) {
@@ -358,16 +349,13 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   const noRepo = kind === 'code' ? noRepoRefusal(ctx, `code topic ${id}`, 'a code topic changes one repo: pass --project <repo dir>') : null;
   if (noRepo) throw new Error(noRepo);
   guardThread(ctx, 'create', { allowWake: true, codeStart: newThread && !forThread });
-  const asked = newTopicAsked(ctx);
   // The finished topic this thread replaces in place (replaceLines); not in a turn a message started (done --topic refuses there).
   const claimHere = claim && !forNewThread;
   const replaced = claimHere && ctx.thread && !isWakeTurn(ctx.brainDir, ctx.thread) ? finishedHeld(ctx.brainDir, ctx.thread) : null;
-  if (asked && !forNewThread && !here && !replaced && heldTopics(ctx.brainDir, ctx.thread).length) throw new Error(NEW_TOPIC_THREAD(id));
   let others = claimHere && !replaced ? otherHeld(ctx, id) : [];
   // The local holder may be stale (another machine took the topic over): one sync on this path only, as claim does first.
   if (others.length) { brainSync(ctx.brainDir); others = otherHeld(ctx, id); }
-  if (others.length) throw new Error(ONE_TOPIC(id, others));
-  if (asked && newThread && !forThread && !(task && String(task).trim())) throw new Error(`topic ${id}: the new thread gets the work discussed here: pass --task "<what was discussed and decided, the files, the open points>" (operator 2026-11-19)`);
+  if (others.length) throw new Error(ONE_TOPIC(id, others, { create: true }));
   // P-074 (agent-alice/D-0092): during a freeze a code topic in a frozen repo (workflow, mail) runs only when the freeze
   // allows it (the work of the rebuild); the old version is not fixed, so the report or issue is rejected instead.
   if (kind === 'code') {
@@ -1191,18 +1179,28 @@ const copyRepoName = (ctx, copy) => (ctx.domain ? path.basename(path.dirname(cop
 /** Task name reserved by spec 4.6: `topic/<topic>--obsah` carries the non-code content of a protected target branch. */
 export const RESERVED_TASKS = ['obsah'];
 
-/** Worktree of task `task` of a topic: beside the topic's copy, `<topic>--<task>` (branch `topic/<topic>--<task>`, spec 3.7). */
-export function taskCopyPath(ctx, topic, task) {
-  return path.join(path.dirname(codeCopyPath(ctx, topic.id)), `${topic.id}--${task}`);
+/** Worktree of task `task` of a topic: beside the topic's copy in `repo` (the main one unless given), `<topic>--<task>` (branch `topic/<topic>--<task>`, spec 3.7). */
+export function taskCopyPath(ctx, topic, task, repo = null) {
+  return path.join(path.dirname(codeCopyPath(ctx, topic.id, repo)), `${topic.id}--${task}`);
+}
+
+/** The target repo `repo` of the topic a copy is asked in; a repo the topic does not name is refused (null: the main one). */
+export function askedRepo(ctx, topic, repo) {
+  if (!repo) return null;
+  const { list } = targetRepos(ctx, topic);
+  const name = ctx.domain ? list.find((n) => sameName(n, repo)) : null;
+  if (!name) throw new Error(`--repo ${repo} is no target repo of topic ${topic.id} (${list.join(', ') || 'none'}): add it with topic.mjs repos ${topic.id} <repo> ... --main <repo>`);
+  return name;
 }
 
 /** Existing task worktrees of a topic (folders `<topic>--<task>` with a .git beside its copy). */
 export function taskCopyPaths(ctx, topic) {
   if (!hasCodeCopy(topic)) return [];
-  const base = path.dirname(codeCopyPath(ctx, topic.id));
-  let names = [];
-  try { names = fs.readdirSync(base); } catch { return []; }
-  return names.filter((n) => n.startsWith(`${topic.id}--`) && fs.existsSync(path.join(base, n, '.git'))).map((n) => path.join(base, n));
+  return topicCopyPaths(ctx, topic).map((p) => path.dirname(p)).flatMap((base) => {
+    let names = [];
+    try { names = fs.readdirSync(base); } catch { return []; }
+    return names.filter((n) => n.startsWith(`${topic.id}--`) && fs.existsSync(path.join(base, n, '.git'))).map((n) => path.join(base, n));
+  });
 }
 
 /** The work topic with a code copy a task worktree belongs to: --topic <id>, else the one topic this thread holds. */
@@ -1226,11 +1224,12 @@ function checkTaskName(task) {
  * one already pushed), beside the topic's copy, with the push hook of O16. Several implementing subagents run at once
  * only in separate task worktrees. Returns { path, branch, base, created }.
  */
-export function taskCopy(ctx, task, { topic: asked = null } = {}) {
+export function taskCopy(ctx, task, { topic: asked = null, repo: askedName = null } = {}) {
   checkTaskName(task);
   const topic = taskTopic(ctx, asked, 'task-copy');
-  const base = ensureCodeCopy(ctx, topic.id);
-  const dir = taskCopyPath(ctx, topic, task);
+  const repo = askedRepo(ctx, topic, askedName);
+  const base = ensureCodeCopy(ctx, topic.id, { repo });
+  const dir = taskCopyPath(ctx, topic, task, repo);
   const branch = `topic/${topic.id}--${task}`;
   if (fs.existsSync(path.join(dir, '.git'))) {
     finishWorktree(dir);
@@ -1250,14 +1249,19 @@ export function taskCopy(ctx, task, { topic: asked = null } = {}) {
  * After the topic thread checked the task (spec 3.7): merge `topic/<topic>--<task>` into the topic branch in the topic's copy,
  * push the topic branch, remove the task worktree, its branch and the branch on origin. Refused while the task worktree or
  * the topic copy has uncommitted changes, and on a merge conflict (the merge is aborted, nothing changes).
+ * The task is found in any target repo of the topic; `repo` picks one when several have a task of that name.
  * Returns { merged, sha, branch, lines }.
  */
-export function taskMerge(ctx, task, { topic: asked = null } = {}) {
+export function taskMerge(ctx, task, { topic: asked = null, repo: askedName = null } = {}) {
   checkTaskName(task);
   const topic = taskTopic(ctx, asked, 'task-merge');
-  const base = codeCopyPath(ctx, topic.id);
+  const own = askedRepo(ctx, topic, askedName);
+  const found = own ? [] : taskCopyPaths(ctx, topic).filter((p) => path.basename(p) === `${topic.id}--${task}`);
+  if (found.length > 1) throw new Error(`task ${task} of topic ${topic.id} has a worktree in ${found.length} repos: name one with --repo ${found.map((p) => path.basename(path.dirname(p))).join(' | ')}; nothing merged`);
+  const repo = found.length && ctx.domain ? path.basename(path.dirname(found[0])) : own;
+  const base = codeCopyPath(ctx, topic.id, repo);
   const into = `topic/${topic.id}`;
-  const dir = taskCopyPath(ctx, topic, task);
+  const dir = taskCopyPath(ctx, topic, task, repo);
   const branch = `${into}--${task}`;
   if (!fs.existsSync(path.join(dir, '.git'))) throw new Error(`topic ${topic.id} has no task worktree ${task} (${toPosix(dir)}): topic.mjs task-copy ${task} makes one`);
   if (!fs.existsSync(path.join(base, '.git'))) throw new Error(`the code copy of topic ${topic.id} (${toPosix(base)}) is missing: topic.mjs copy ${topic.id}`);
@@ -1374,7 +1378,9 @@ export function takeoverLines(ctx, id) {
 /**
  * Target repos of a topic (spec 4.5, plan B11): `repos: { main, list }` in its .tema.json, the main one first by default;
  * only its holder sets them, each a repo of the domain (outside a domain only the session's repo). A topic with a code copy
- * gets its worktree in every one of them (topic/<id>). Returns { topic, repos, copies, write }.
+ * gets its worktree in every one of them (topic/<id>) and its record (`repo`, `copy`) names the one in the main repo: a
+ * worker got the copy of the repo the topic was created in, not of the main one (report-94840536). The repo of an earlier
+ * copy stays in the list while that copy exists, so done --topic merges its branch. Returns { topic, repos, copies, write }.
  */
 export function setTopicRepos(ctx, id, names, { main = null } = {}) {
   return withBrainLock(ctx.brainDir, () => setTopicReposUnlocked(ctx, id, names, { main }));
@@ -1394,10 +1400,14 @@ function setTopicReposUnlocked(ctx, id, names, { main }) {
   if (unknown.length) throw new Error(`topic repos ${id}: ${unknown.join(', ')} is no repo of ${ctx.domain ? `domain ${path.basename(ctx.domain.root)}` : 'this session'} (repos: ${known.join(', ') || 'none'}); nothing written`);
   const first = main ? String(main) : list[0];
   if (!list.includes(first)) throw new Error(`--main ${first} is not in the list (${list.join(', ')})`);
-  const repos = { main: first, list: [first, ...list.filter((n) => n !== first)] };
-  const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, { repos })], message: `topic repos ${id} ${repos.list.join(',')} by ${ctx.thread}` });
-  const copies = hasCodeCopy(topic) && ctx.domain ? repos.list.map((name) => ensureCodeCopy(ctx, id, { repo: name })) : [];
-  return { topic: { ...topic, repos }, repos, copies, write };
+  const coded = hasCodeCopy(topic) && !!ctx.domain;
+  const earlier = coded && topic.repo && known.includes(topic.repo) && fs.existsSync(path.join(codeCopyPath(ctx, id, topic.repo), '.git')) ? [topic.repo] : [];
+  const repos = { main: first, list: [...new Set([first, ...list, ...earlier])] };
+  // The copies first: a copy that fails leaves the record as it was.
+  const copies = coded ? repos.list.map((name) => ensureCodeCopy(ctx, id, { repo: name })) : [];
+  const fields = { repos, ...(coded ? { repo: first, copy: relPosix(ctx.projectDir, copies[0].path) } : {}) };
+  const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, { ...topic, ...fields, updated: nowIso() })], message: `topic repos ${id} ${repos.list.join(',')} by ${ctx.thread}` });
+  return { topic: { ...topic, ...fields }, repos, copies, write };
 }
 
 /** The topic is in mode discussion (spec 10.6): only the field `mode` decides, never class or kind (hooks, save handover). */
@@ -1410,8 +1420,10 @@ export const SETTLE_OWN_HOW = 'tool t3_thread_organize, action settle, no thread
 
 // When the work of a topic ended, in one place: the auto close (scripts/auto-close.mjs) and the replace of a finished
 // topic in its thread (createTopic) read the same facts.
-/** No work goes on in the topic: not main, not paused, no next step in its handover. */
-export const workEnded = (t) => !!t && !isMainTopic(t) && t.kind !== 'main' && t.state !== 'paused' && !(handoverNextStep(t.handover) || []).length;
+/** A long-lived topic (P-036): it has no end, so quiet days, a settled thread or an empty handover never end it. */
+export const isStanding = (t) => t?.standing === true;
+/** No work goes on in the topic: not main, not standing, not paused, no next step in its handover. */
+export const workEnded = (t) => !!t && !isMainTopic(t) && t.kind !== 'main' && !isStanding(t) && t.state !== 'paused' && !(handoverNextStep(t.handover) || []).length;
 /** The handover owes nothing: no question, no task for the operator, a line in Hotové. Not a topic in mode discussion: it
  * owes nothing by its nature and only the operator's word closes it (spec 10.6). */
 export const owesNothing = (t) => !((handoverQuestions(t.handover) || []).length + (handoverTasks(t.handover) || []).length) && (sectionItems(t.handover, '## Hotové') || []).length > 0 && !isDiscussionMode(t);
@@ -1434,6 +1446,24 @@ export function finishedHeld(brainDir, thread, held = heldTopics(brainDir, threa
 
 /** Refusal of a next step in a topic in mode discussion (spec 10.6: save handover --next, topic handoff --next). */
 export const DISCUSSION_NEXT_REFUSAL = (topic, steps) => `handover not saved: topic ${topic} is in mode discussion (spec 10.6), its handover has no next step (given: "${steps.join('; ').slice(0, 160)}"). The open points of the discussion go into the reply and its state into Hotové; work for later goes into Otvorené otázky as a question. When the operator gives an order to work, end the mode first: topic.mjs mode ${topic} off, then save the step. Nothing written, the current handover stays`;
+
+/**
+ * Mark a topic as long-lived, or take the mark back (P-036; operator 2026-12-31: one thread per large project where he
+ * always starts; the auto close would have closed its topic after 3 quiet days). Any thread may set it, it only protects;
+ * taking it back makes the topic closable, so that needs the operator's order.
+ */
+export function setTopicStanding(ctx, id, value, { operatorApproved = false } = {}) {
+  if (!['on', 'off'].includes(value)) throw new Error('usage: topic.mjs standing <id> on | off --operator-approved');
+  guardThread(ctx, 'standing');
+  if (value === 'off' && !operatorApproved) throw new Error(`topic ${id}: standing off lets the topic be closed: only on the operator's order (--operator-approved)`);
+  return withBrainLock(ctx.brainDir, () => {
+    const topic = readTopic(ctx.brainDir, id);
+    if (!topic) throw new Error(`topic ${id} does not exist`);
+    if (isMainTopic(topic)) throw new Error('topic main is permanent by itself (P-045)');
+    if (isStanding(topic) === (value === 'on')) return { ok: true, already: true };
+    return { ok: true, write: brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, { standing: value === 'on' ? true : null })], message: `topic standing ${id} ${value} by ${ctx.thread}` }) };
+  });
+}
 
 /**
  * Set the mode of a topic (spec 10.6): `discussion` when the operator says "we only discuss", `off` when they give an
@@ -1473,9 +1503,10 @@ export function hasCodeCopy(topic) {
   return topic.kind === 'code' || !!topic.copy;
 }
 
-/** Path of the topic's code copy (where ensureCodeCopy makes it), or null for a topic without one. */
-export function topicCopyPath(ctx, topic) {
-  return hasCodeCopy(topic) ? codeCopyPath(ctx, topic.id) : null;
+/** Paths of the topic's code copies (where ensureCodeCopy makes them), one per target repo, the main one first; [] without one. */
+export function topicCopyPaths(ctx, topic) {
+  if (!hasCodeCopy(topic)) return [];
+  return [...new Set([null, ...(ctx.domain ? targetRepos(ctx, topic).list : [])].map((repo) => codeCopyPath(ctx, topic.id, repo)))];
 }
 
 /**

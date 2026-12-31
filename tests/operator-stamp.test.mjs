@@ -1,7 +1,7 @@
 // keep: guarded
 // Operator stamp (operator 2026-12-09): a message whose whole text the sender's operator approved in a dialog is an
 // instruction of an operator for the recipient (P-047). comms send --stamp sends it only after such a dialog of the
-// session transcript (the text in the preview of the chosen option, an answer that does not refuse); the recipient of the
+// session transcript (the text in the preview of the chosen option, an approving option chosen); the recipient of the
 // same brain sees it as an instruction, and the stamp counts as the operator's answer of its turn (locks, P-018 lifts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ const TEXT = 'Vyrieš konflikt v braine sám a pokračuj v práci.';
 const dialog = (answer, preview = TEXT, question = 'Poslať správu s pečiatkou?') => JSON.stringify({
   type: 'user', timestamp: '2026-12-09T09:00:00.000Z',
   message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'answered' }] },
-  toolUseResult: { questions: [{ question, header: 'Pečiatka', multiSelect: false, options: [{ label: 'Áno, pošli', description: 'pošle text', preview }, { label: 'Nie', description: 'nepošle' }] }], answers: { [question]: answer } },
+  toolUseResult: { questions: [{ question, header: 'Pečiatka', multiSelect: false, options: [{ label: '✔ Áno, pošli', description: 'pošle text', preview }, { label: '✔✔ Vždy', description: 'pošle vždy', preview }, { label: 'Nie', description: 'nepošle', preview }] }], answers: { [question]: answer } },
 });
 
 test('the stamp: only a dialog whose chosen option shows the whole text; the recipient takes it as the operator\'s answer', { skip: skipMail }, async () => {
@@ -29,15 +29,17 @@ test('the stamp: only a dialog whose chosen option shows the whole text; the rec
   const comms = await startComms(fx, { senders: ['alice', 'bob'], brains: [[fx.project, fx.brain, 'alice'], [fx.projectB, fx.brainB, 'bob']] });
   try {
     // The sender's dialog: "no" chosen, the text only in the question, or no dialog at all: nothing is stamped.
-    fs.writeFileSync(transcript, `${dialog('Nie')}\n${dialog('Áno, pošli', 'iný text', `Poslať? ${TEXT}`)}\n`);
+    fs.writeFileSync(transcript, `${dialog('Nie')}\n${dialog('✔ Áno, pošli', 'iný text', `Poslať? ${TEXT}`)}\n`);
     assert.equal(dialogApproval(transcript, TEXT), null);
+    // Fail closed: a "no" that itself shows the text, in any language, and a typed answer approve nothing.
+    for (const no of ['Nie', 'Nein, nicht senden', 'Áno, pošli']) { fs.writeFileSync(transcript, `${dialog('✔ Áno, pošli')}\n${dialog(no)}\n`); assert.equal(dialogApproval(transcript, TEXT), null, no); }
     const tc = fx.run('topic.mjs', ['create', 'alpha', '--subject', 'Alpha', '--class', 'discussion']);
     assert.equal(tc.status, 0, tc.out);
     const send = () => fx.runB('comms.mjs', ['send', '--level', 'steer', '--to', 'project/alpha', '--text', TEXT, '--stamp'], { env });
     const refused = send();
     assert.notEqual(refused.status, 0);
     assert.match(refused.out, /--stamp refused: no answered dialog/);
-    fs.appendFileSync(transcript, `${dialog('Áno, pošli')}\n`);
+    fs.appendFileSync(transcript, `${dialog('✔ Áno, pošli')}\n`);
     const s = send();
     assert.equal(s.status, 0, s.out);
     const id = /sent (\S+) \(steer\)/.exec(s.stdout)[1];
@@ -60,7 +62,7 @@ test('the stamp: only a dialog whose chosen option shows the whole text; the rec
   } finally { await comms.stop(); fx.cleanup(); }
 });
 
-test('a standing approval (operator 2026-12-22): a dialog that says it stands stamps every later send of this exact text to this recipient', { skip: skipMail }, async () => {
+test('a standing approval (operator 2026-12-22): a dialog with a "✔✔" option stamps every later send of this exact text to this recipient', { skip: skipMail }, async () => {
   const fx = setup({ second: true });
   const cfg = path.join(fx.root, 'claude');
   const transcript = path.join(cfg, 'projects', 'p', 'sid-2.jsonl');
@@ -76,9 +78,9 @@ test('a standing approval (operator 2026-12-22): a dialog that says it stands st
     const stand = () => fx.runB('comms.mjs', ['standing', '--to', 'project/alpha', '--text', TEXT], { env });
     const send = (text, e = later) => fx.runB('comms.mjs', ['send', '--level', 'steer', '--to', 'project/alpha', '--text', text, '--stamp'], { env: e });
     // A yes for one send is no standing approval.
-    fs.writeFileSync(transcript, `${dialog('Áno, pošli')}\n`);
+    fs.writeFileSync(transcript, `${dialog('✔ Áno, pošli', TEXT, 'Posielať tento pokyn trvalo, pri každom vydaní, bez otázky?')}\n`);
     assert.match(stand().out, /standing refused/);
-    fs.appendFileSync(transcript, `${dialog('Áno, pošli', TEXT, 'Posielať tento pokyn trvalo, pri každom vydaní, bez otázky?')}\n`);
+    fs.appendFileSync(transcript, `${dialog('✔✔ Vždy')}\n`);
     const kept = stand();
     assert.equal(kept.status, 0, kept.out);
     // A later session without a dialog: this text to this recipient goes stamped; another text or recipient does not.

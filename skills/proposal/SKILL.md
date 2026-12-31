@@ -11,7 +11,7 @@ Stránku nesú vety, nie čísla. Každá stránka pre operátora (report, návr
 |---|---|
 | ASCII diagram v odpovedi (blok kódu, do ~20 riadkov) | tok, štruktúra, stav či porovnanie, ktoré sa zmestia na jednu obrazovku; návrh do 5 riadkov ostáva textom |
 | Stránka board (kroky 1–11) | každý väčší návrh, report či prehľad, aj „artefakt“; operátor ju otvorí vo vlákne aj v prehliadači a pri zmene ostáva na tej istej adrese |
-| Artifact na claude.ai z tej istej stránky (krok 12) | iba keď operátor povie zdieľať („zdieľaj“, „publikuj“, „daj na claude.ai“) |
+| Artifact na claude.ai z tej istej stránky (krok 12) | iba keď operátor povie zdieľať a potvrdí to v dialógu |
 | Mapa stavu | čo je hotové a čo nie (sekcia Mapa stavu) |
 
 Vzhľad dáva šablóna, nie návod nástroja Artifact (quickstart, dizajn) ani skill domény: ten dodá iba obsah (`workflow:save`, písanie skillu).
@@ -35,7 +35,7 @@ Vzhľad dáva šablóna, nie návod nástroja Artifact (quickstart, dizajn) ani 
 9. Kontrola: `node ${CLAUDE_PLUGIN_ROOT}/bin/page-check.mjs <súbor>` vypíše každú dvojicu farieb a veľkosť, ktorá nevyhovuje WCAG AA vo svetlom aj tmavom režime, a na stránke zo šablóny aj stenu (text nad 350 znakov, tabuľku nad 8 riadkov, viac ako 2 tabuľky mimo prílohy), zvyšnú ukážku, číslo samo veľkým písmom, verzálky a pilulku. Stránku s nálezom hook nezobrazí. Potom pozri stránku pri šírke 1280 a 390 px (`workflow:browser`): nič orezané, nič mimo obrazovky. Pripomienku operátora oprav v celej stránke, nie iba na mieste, ktoré ukázal.
 10. Zobrazenie: v T3 `html_preview` s cestou k súboru, potom `html_render` (vlákno stránku ukáže); bez T3 stačí adresa do prehliadača. Adresu vypíše hook po `html_render`, inak `node ${CLAUDE_PLUGIN_ROOT}/bin/board.mjs page <súbor>`; daj ju do odpovede ako odkaz [Otvoriť v prehliadači](adresa). Vlastný server nespúšťaj. Odpoveď: odkaz, 1–3 riadky k stránke (záver, odporúčanie) a otázka v bloku Otázky, ak treba rozhodnutie (P-061). Text stránky do odpovede nekopíruj.
 11. Uchovanie: stránku, ktorá stojí za uchovanie (rozhodnutie sa na ňu odvoláva, téma pokračuje podľa nej), ulož `save.mjs result <súbor> --as navrh-<názov>.html` (P-067); zmenu stránky `--replace`.
-12. Zdieľanie na claude.ai: iba na pokyn operátora, z toho istého súboru nástrojom Artifact; sám ho neponúkaj. Hook odmietne novú stránku bez pokynu. Na účte Claude, ktorý nie je operátorov vlastný, sa najprv spýtaj dialógom (hook povie možnosti): artefakt odtiaľ si operátor musí ručne zdieľať. Zdieľanú stránku potom aktualizuj na jej `url`.
+12. Zdieľanie na claude.ai: iba na pokyn operátora, z toho istého súboru nástrojom Artifact; sám ho neponúkaj. Hook odmietne novú stránku bez súhlasu v dialógu: `AskUserQuestion`, ktorý menuje claude.ai, popisok schvaľujúcej možnosti začína „✔“. Na účte Claude, ktorý nie je operátorov vlastný, sa najprv spýtaj dialógom (hook povie možnosti): artefakt odtiaľ si operátor musí ručne zdieľať. Zdieľanú stránku potom aktualizuj na jej `url`.
 
 Stránka pre ľudí mimo vlákna (vedenie, klient, kolega) má tú istú formu a číta sa ako list: čo sa deje, čo dostane, koľko zaplatí, ako začať. Otázky operátorovi do nej nepíš, patria do odpovede.
 Stránku v starej forme (značka `board` bez `-2`, trieda `.hero` alebo `.big3`) pri najbližšej zmene prepíš do novej šablóny; ako vzor ju neber.

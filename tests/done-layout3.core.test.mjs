@@ -44,10 +44,10 @@ test('triage by type: the list first; an unknown type and a new type without the
     assert.match(r.stderr, /no type audity; a new type is "novy:audity analyza\.md"/);
     r = fx.run('done.mjs', [...DONE, '--triage', listFile(fx, 'novy:audity analyza.md\nzanikne beh.log\n')]);
     assert.equal(r.status, 1, r.out);
-    assert.match(r.stderr, /no dialog in this turn/);
+    assert.match(r.stderr, /approved nothing in a dialog/);
     assert.equal(gitq(fx.brain, 'rev-parse', 'HEAD'), head, 'nothing written into the brain');
     assert.deepEqual(fx.onOrigin(fx.projectOrigin, 'main').filter((f) => f.startsWith('vystupy/')), [], 'nothing moved');
-    fx.thread({ dialog_answered_at: new Date().toISOString() });
+    fx.thread({ dialog_approved_at: new Date().toISOString() });
     r = fx.run('done.mjs', [...DONE, '--triage', listFile(fx, 'novy:audity analyza.md\nzanikne beh.log\n')]);
     assert.equal(r.status, 0, r.out);
     assert.ok(fx.onOrigin(fx.projectOrigin, 'main').includes('vystupy/audity/analyza.md'), r.out);
@@ -112,7 +112,7 @@ test('protected target branch: outputs go to topic/<t>--obsah, done asks for the
   try {
     fs.writeFileSync(path.join(fx.project, '.workflow.json'), JSON.stringify({ brain: '../brain', target_protected: true }) + '\n');
     gitq(fx.project, 'commit', '-qam', 'protected'); gitq(fx.project, 'push', '-q', 'origin', 'main');
-    fx.thread({ dialog_answered_at: new Date(Date.now() + 1000).toISOString() });
+    fx.thread({ dialog_approved_at: new Date(Date.now() + 1000).toISOString() });
     assert.equal(fx.run('topic.mjs', ['create', 'p1', '--subject', 'Plán', '--class', 'ops']).status, 0);
     result(fx, 'p1', 'plan.md', '# Plán\n');
     let r = fx.run('done.mjs', [...DONE, '--triage', listFile(fx, 'novy:plany plan.md\n')]);

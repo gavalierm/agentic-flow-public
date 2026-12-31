@@ -59,7 +59,7 @@ export function repoReport(ctx, brainRecords) {
 /**
  * One subject, one record (D-0028), over the stores of this session (its brain, the domain brain, the domain repos):
  * a project, service, person or tool record whose key, name or alias another store of the machine has too (both
- * paths); tombstones (a memory or decision body under 300 characters that only says where the record went); decision
+ * paths); tombstones (a record with the field `moved_to`, save memory --moved-to); decision
  * references that do not resolve: a bare D-NNNN its own store lacks, a <store>/D-NNNN the named store lacks (path:line);
  * a bare D-NNNN its own store deleted (replaced, or removed on an operator order) is history (with the commit), not one of them;
  * IDs two decisions of one store share;
@@ -99,7 +99,7 @@ export function identityReport(ctx) {
         duplicates.push({ key: r.key, how, store: s.name, other: o.storeOf.name, paths: [displayPath(r), displayPath(o)] });
       }
     }
-    for (const r of recs.filter((x) => (x.kind === 'memory' || x.kind === 'decision') && isTombstone(x.body))) tombstones.push(displayPath(r));
+    for (const r of recs.filter((x) => (x.kind === 'memory' || x.kind === 'decision') && isTombstone(x.data))) tombstones.push(displayPath(r));
     for (const f of refFiles(s)) {
       for (const ref of decisionRefs(fs.readFileSync(f, 'utf8'), { skip: ID_LINE })) {
         const problem = refProblem(stores, s, ref, ctx.brainDir, { history: false });
@@ -206,7 +206,7 @@ try {
     if (r.conflicts.length) out(`open conflicts from the check of a save (settle: the script that owns the record that no longer holds changes it; an operator decision only on their word): ${r.conflicts.map((c) => `${c.a} <> ${c.b} (${c.relation}${c.why ? `: ${c.why}` : ''})`).join('; ')}`);
     out(`possible duplicate subjects (merge): ${r.duplicates.length ? r.duplicates.map((d) => `${d.token}: ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`same subject in another store (one subject, one record: keep one, fold the other into it): ${r.identity.duplicates.length ? r.identity.duplicates.map((d) => `${d.key} (${d.how}, ${d.store} + ${d.other}): ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
-    out(`tombstones (short body pointing elsewhere: remove it with save.mjs memory <type> <name> --remove --reason "<why>", the record it names holds the subject): ${r.identity.tombstones.length ? r.identity.tombstones.join(', ') : 'none'}`);
+    out(`tombstones (records with moved_to: remove it with save.mjs memory <type> <name> --remove --reason "<why>", the record it names holds the subject): ${r.identity.tombstones.length ? r.identity.tombstones.join(', ') : 'none'}`);
     out(`decision IDs used twice in one store (renumber one to the next free ID and fix its references): ${r.identity.ids.length ? r.identity.ids.map((d) => `${d.id} (${d.store}): ${d.paths.join(' + ')}`).join('; ') : 'none'}`);
     out(`decision references that do not resolve (a bare D-NNNN is the own store, another store's decision is <store>/D-NNNN): ${r.identity.refs.length ? r.identity.refs.join('; ') : 'none'}`);
     if (r.identity.removed.length) out(`decision references to decisions the own store deleted, replaced or removed on an operator order (history, nothing to fix): ${r.identity.removed.join('; ')}`);

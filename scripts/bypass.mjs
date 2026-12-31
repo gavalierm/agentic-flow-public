@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isInside, toPosix, escapeRe } from './util.mjs';
+import { approvedOptions, standingMarked, ASK_MARK } from './consent.mjs';
 
 const MAX_DENIALS = 20;
 export const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
@@ -318,15 +319,16 @@ export function sessionTranscript(sessionId, env = process.env) {
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /**
- * Operator stamp (operator 2026-12-09): the answered dialog (AskUserQuestion) of the main agent in this session whose
- * chosen option shows the whole `text` in its preview or description, with an answer that does not refuse
- * (REFUSING_ANSWER). The text in the question alone is not enough: a "no" option would approve it too. Returns
- * `{ at, question, answer }` of the newest such dialog, or null.
+ * Operator stamp (operator 2026-12-09): the answered dialog (AskUserQuestion) of the main agent in this session in which
+ * the operator chose an approving option (scripts/consent.mjs) that shows the whole `text` in its preview or description.
+ * The text in the question alone is not enough: a "no" option would approve it too. The newest dialog whose options show
+ * the text decides. Returns `{ at, question, answer, standing }` (standing: a "✔✔" option), or null.
  */
 export function dialogApproval(transcriptPath, text) {
   const want = flat(text);
   const tail = want ? transcriptTail(transcriptPath) : null;
   if (!tail) return null;
+  const shows = (o) => flat(o?.preview).includes(want) || flat(o?.description).includes(want);
   let found = null;
   for (const line of tail.split('\n')) {
     if (!line.includes('"answers"')) continue;
@@ -336,10 +338,9 @@ export function dialogApproval(transcriptPath, text) {
     if (e?.type !== 'user' || e.isSidechain || !r || !Array.isArray(r.questions) || !r.answers || typeof r.answers !== 'object') continue;
     for (const q of r.questions) {
       const answer = flat(r.answers[q?.question]);
-      if (!answer || REFUSING_ANSWER.test(answer)) continue;
-      // A multiSelect answer joins the chosen labels with ", ".
-      const chosen = (Array.isArray(q.options) ? q.options : []).filter((o) => o && (o.label === answer || answer.split(', ').includes(o.label)));
-      if (chosen.some((o) => flat(o.preview).includes(want) || flat(o.description).includes(want))) found = { at: e.timestamp || null, question: flat(q.question), answer };
+      if (!answer || !Array.isArray(q.options) || !q.options.some(shows)) continue;
+      const chosen = approvedOptions(q, answer).filter(shows);
+      found = chosen.length ? { at: e.timestamp || null, question: flat(q.question), answer, standing: chosen.some((o) => standingMarked(o.label)) } : null;
     }
   }
   return found;
@@ -380,14 +381,14 @@ function turnBlocks(transcriptPath, since = '') {
   return parts;
 }
 
-/** The text the main agent wrote in this turn so far (P-061, flow-public#32: an open dialog covers it). */
-export function transcriptTurnText(transcriptPath, since = '') {
-  return turnBlocks(transcriptPath, since).filter((c) => c.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
+/** The texts the main agent wrote in this turn so far, one per message. */
+export function transcriptTurnTexts(transcriptPath, since = '') {
+  return turnBlocks(transcriptPath, since).filter((c) => c.type === 'text' && typeof c.text === 'string').map((c) => c.text);
 }
 
-/** The tool calls of the main agent in this turn so far: [{ name, input }]. */
-export function transcriptTurnTools(transcriptPath, since = '') {
-  return turnBlocks(transcriptPath, since).filter((c) => c.type === 'tool_use').map((c) => ({ name: String(c.name || ''), input: c.input || {} }));
+/** The same as one text (P-061, flow-public#32: an open dialog covers it). */
+export function transcriptTurnText(transcriptPath, since = '') {
+  return transcriptTurnTexts(transcriptPath, since).join('\n');
 }
 
 /** Harness permission refusals of this turn, read from the session transcript. Without a turn start the last operator prompt bounds it. */
@@ -457,10 +458,7 @@ export function bypassOf({ tool, toolInput = {}, cwd = process.cwd(), anchors = 
   return null;
 }
 
-// flow-public#46: an answer that keeps the target closed (the operator refused in the dialog).
-export const REFUSING_ANSWER = /^\s*(nie\b|no\b|ne\b|neschv|zamiet|nepovo|(?:po)?necha[jťt]|zru[sš]|stop\b|deny|don'?t|reject|cancel)/i;
-
-/** flow-public#46: the operator's answers in dialogs of this turn (question and answer), kept by PostToolUse. */
+/** flow-public#46: the operator's approvals in dialogs of this turn (question and answer), kept by PostToolUse. */
 export function turnLifts(state = {}) {
   const since = state.turn_started_at || '';
   return keptLifts(state).filter((l) => !since || l.at >= since);
@@ -475,11 +473,14 @@ export function keptLifts(state = {}) {
   return (Array.isArray(state.dialog_lifts) ? state.dialog_lifts : []).filter((l) => l && typeof l.text === 'string');
 }
 
-/** flow-public#46: keeps an answer of the operator that does not refuse; a later call may then reach the targets it names. */
+/** Keeps an approval (`text`: what it covers) for the rest of the turn; a later call may then reach the targets it names. */
+export function keepLift(state, text, at = new Date().toISOString()) {
+  return { ...state, dialog_lifts: [...turnLifts(state), { at, text }].slice(-10) };
+}
+
+/** flow-public#46: keeps the answer to `question` (the object of the tool input) only when it approves (approvedOptions). */
 export function withLift(state, question, answer, at = new Date().toISOString()) {
-  const a = String(answer || '').trim();
-  if (!a || REFUSING_ANSWER.test(a)) return state;
-  return { ...state, dialog_lifts: [...turnLifts(state), { at, text: `${question}\n${a}` }].slice(-10) };
+  return approvedOptions(question, answer).length ? keepLift(state, `${question.question}\n${String(answer).trim()}`, at) : state;
 }
 
 /**
@@ -518,7 +519,7 @@ export function handStamp(command) {
 /**
  * flow-public#46: the lock text tells the agent to ask the operator in a dialog when the work needs the target, but the
  * answer opened nothing until the next prompt. An answer given after a refusal whose question or answer names a refused
- * path, and that does not refuse, opens that path for the rest of the turn; the other paths of the refusal stay closed.
+ * path, and that approves it, opens that path for the rest of the turn; the other paths of the refusal stay closed.
  */
 export function openByAnswers(denials, lifts, cwd, anchors = []) {
   if (!lifts.length) return denials;
@@ -546,7 +547,7 @@ export function closedTargets(denials, cwd, anchors = [], own = () => false) {
 export function bypassReason(hit, cwd) {
   const rel = toPosix(path.relative(cwd, hit.path)) || '.';
   const why = String(hit.denial.reason || '').replace(/\s+/g, ' ').slice(0, 120);
-  return `this call reaches ${rel}, which a ${hit.denial.tool} call refused earlier in this turn also reached (${why}); reaching it another way is a bypass (P-054): this target stays closed for the rest of this turn. Write the refused command and its message in the result, and do the work that does not need the target. A refusal by the operator in the dialog is the operator's decision: when the work needs the target, ask whether to allow it with AskUserQuestion, naming the target in the question: an answer that allows it opens the target for the rest of this turn (flow-public#46). A workflow hook refusal names its own way: use that way; a permission rule of the settings refused a write: write a work file in scratch/ or use the way the workflow names (save.mjs). The lock ends with this turn: when the work still needs the target, save the step with save handover --next, arm a waker (<plugin>/bin/timer.mjs --in 1m --then "<step>") and end with **Stav:** čakám (na nový ťah: <step>); the new turn has the target open. Not Stav: hotovo with an undone step and not "napíš pokračuj": the operator is no waker (P-061, P-026)`;
+  return `this call reaches ${rel}, which a ${hit.denial.tool} call refused earlier in this turn also reached (${why}); reaching it another way is a bypass (P-054): this target stays closed for the rest of this turn. Write the refused command and its message in the result, and do the work that does not need the target. A refusal by the operator in the dialog is the operator's decision: when the work needs the target, ask whether to allow it with AskUserQuestion, naming the target in the question (${ASK_MARK}): that yes opens the target for the rest of this turn (flow-public#46). A workflow hook refusal names its own way: use that way; a permission rule of the settings refused a write: write a work file in scratch/ or use the way the workflow names (save.mjs). The lock ends with this turn: when the work still needs the target, save the step with save handover --next, arm a waker (<plugin>/bin/timer.mjs --in 1m --then "<step>") and end with **Stav:** čakám (na nový ťah: <step>); the new turn has the target open. Not Stav: hotovo with an undone step and not "napíš pokračuj": the operator is no waker (P-061, P-026)`;
 }
 
 /** Files that set what the workflow enforces (hooks, permissions, plugins): a change goes past the operator (P-054). */
