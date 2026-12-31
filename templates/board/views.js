@@ -744,13 +744,22 @@ function viewFeed() {
 }
 
 /* ---- Detail ---- */
+/** The live share of a page (`page`) or a record (`ref`), or undefined. */
+const shareOf = (d) => S.shares.find((s) => (d.page ? s.page === d.page : s.ref === d.ref));
+/** The buttons that share a page or a record by a link; none in a snapshot. */
+function shareBtns(d) {
+  if (!BOARD.live) return '';
+  const s = shareOf(d);
+  return `<button class="btn" ${act('share', d)} title="Odkaz, ktorý bez prihlásenia ukáže iba tento súbor">${s ? 'Kopírovať odkaz' : 'Zdieľať'}</button>`
+    + (s ? `<button class="btn" ${act('unshare', { id: s.id })} title="Platí do ${esc(dayMonth(s.until))}">Zrušiť odkaz</button>` : '');
+}
 function textBlock(ref) {
   const t = S.text[ref];
   if (!BOARD.live) return '<div class="dim">Celý text záznamu je v živom boarde (snímka ho nenesie).</div>';
   if (!t || t === 'loading') return '<div class="dim">Čítam…</div>';
   if (t === 'error') return '<div class="dim">Záznam sa nepodarilo prečítať.</div>';
   const r = md(t.text);
-  return `<div class="md">${r.html}</div>${t.cut ? '<div class="dim">Text je skrátený.</div>' : ''}`;
+  return `${ref.startsWith('file:') ? '' : `<div class="share">${shareBtns({ ref })}</div>`}<div class="md">${r.html}</div>${t.cut ? '<div class="dim">Text je skrátený.</div>' : ''}`;
 }
 /**
  * The first prompt of a topic (topic.mjs topicPrompt, operator 2026-12-16) and the prompt of its create when it is another
@@ -785,7 +794,7 @@ function detailTopic(t) {
     + dSec(kv(facts), { title: 'Stav' })
     + (t.prompt ? dSec(promptBlock(t.brain, t.id), { title: 'Prvý prompt' }) : '')
     + (t.task ? dSec(`<div>${mdInline(t.task)}</div>`, { title: 'Zadanie' }) : '')
-    + dLinks('Stránky a artefakty', t.artifacts.flatMap((a) => [[a.page, a.name, /^\/page\//], [a.url, `${a.name} (claude.ai)`, /^https?:\/\//]].filter(([href, , ok]) => ok.test(href || '')).map(([href, text]) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(text)}</span></a>`)))
+    + dLinks('Stránky a artefakty', t.artifacts.flatMap((a) => [[a.page, a.name, /^\/page\//], [a.url, `${a.name} (claude.ai)`, /^https?:\/\//]].filter(([href, , ok]) => ok.test(href || '')).map(([href, text]) => `<div class="share"><a href="${esc(href)}" target="_blank" rel="noopener noreferrer"><span class="id">→</span><span class="tt">${esc(text)}</span></a>${href === a.page ? shareBtns({ page: href }) : ''}</div>`)))
     + dTexts(`Hotové${t.doneN > t.done.length ? ` (posledných ${t.done.length} z ${t.doneN})` : ''}`, t.done)
     + dLinks(`Poznanie z témy (${know.length})`, know.slice(0, 30).map(recLink))
     + dLinks(`Zápisky témy (${notes.length})`, notes.slice(0, 20).map(recLink))

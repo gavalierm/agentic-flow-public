@@ -16,7 +16,7 @@ import { brainWrite } from './brain.mjs';
 export const DOMAIN_ICON = 'icon.svg';
 export const ROOT_ICON = 'favicon.svg';
 const MAX_BYTES = 256 * 1024;
-const RASTER = { '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+export const RASTER = { '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 
 // Where a repo keeps its site icon: the list T3 Code searches in a project root, plus static/ and assets/img/ (two
 // domains 2026-12-21). The first non-empty file wins (an empty favicon.ico stood in one site repo).

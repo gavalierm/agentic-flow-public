@@ -15,15 +15,19 @@
 //                                                   token in the clear there; off by default): print, turn on or off
 //   board.mjs page <page.html>                      the address that opens an HTML page of this machine in the browser (P-077);
 //                                                   starts the board when none runs
+//   board.mjs share <file|page address> [--days <n>]   the link that shows this one file to a person without access to the
+//                                                   board, read only, 30 days (share.mjs); needs the yes of the operator
+//                                                   in a dialog that shows the path. share --list, share --revoke <id>
 //   board.mjs link <file>[:<line>]                  the address of a rule file on the board (P-061: a cited rule opens
 //                                                   with one click, also from a dialog)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, fail } from '../scripts/util.mjs';
+import { parseArgs, fail, realPathLoose } from '../scripts/util.mjs';
 import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST } from '../scripts/board/server.mjs';
-import { boardLink, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
+import { boardLink, pageRequest, boardUrl, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
+import { ASK_MARK } from '../scripts/consent.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
@@ -79,6 +83,36 @@ try {
     const out = fileOutsideLoads(file);
     if (out.length) process.stdout.write(`note: ${outsideLine(file, out)}\n`);
     process.exit(0);
+  } else if (cmd === 'share') {
+    const share = await import('../scripts/board/share.mjs');
+    if (args.list) {
+      const all = share.activeShares();
+      process.stdout.write(all.length ? `${all.map((r) => `${r.id}  until ${r.until.slice(0, 10)}  ${share.shareLink(r)}  ${r.file}`).join('\n')}\n` : 'board: nothing is shared\n');
+      process.exit(0);
+    }
+    if (args.revoke !== undefined) {
+      const rec = share.revokeShare(String(args.revoke)) || fail('board: no live share has this id (board.mjs share --list)');
+      process.stdout.write(`board: the link of ${rec.file} shows nothing any more\n`);
+      process.exit(0);
+    }
+    const given = String(args._[1] || '') || fail('usage: board.mjs share <file|page address> [--days <n>] | --list | --revoke <id>');
+    const days = args.days === undefined ? share.SHARE_DAYS : Number(args.days);
+    if (!Number.isInteger(days) || days < 1 || days > share.SHARE_DAYS_MAX) fail(`board: --days is a whole number from 1 to ${share.SHARE_DAYS_MAX}`);
+    if (!boardUrl()) fail('board: the board of this machine has no public address, so a link opens for nobody outside (board.mjs public https://<host>)');
+    const file = realPathLoose(/^https?:\/\//.test(given) ? pageRequest(new URL(given).pathname)?.file || fail('board: this address names no page of the board; give the file') : path.resolve(given));
+    const { createBoard, brainRepos } = await import('../scripts/board/state.mjs');
+    const no = share.shareRefusal(file, { brains: createBoard({ root }).brains(), repos: brainRepos });
+    if (no) fail(`board: ${file} cannot be shared: ${share.REFUSED[no]}`);
+    // A link opens the file to anyone who has it: only the operator decides that, in a dialog that shows this file.
+    const { dialogApproval, sessionTranscript } = await import('../scripts/bypass.mjs');
+    const yes = dialogApproval(sessionTranscript(process.env.CLAUDE_CODE_SESSION_ID || null), file);
+    if (!yes || String(yes.at || '') <= share.revokedAt(file)) fail(`board: the operator has not approved this share. Ask in the dialog (AskUserQuestion): who gets the link, that anyone with the link sees the file for ${days} days${share.personalData(file) ? ', that the file holds personal data' : ''}; ${ASK_MARK}, and the preview or the description of that option holds the whole path ${file}. Then repeat this command. The operator can also share it by the button "Zdieľať" on the board`);
+    const rec = share.createShare(file, { days, by: process.env.CLAUDE_CODE_SESSION_ID });
+    process.stdout.write(`${share.shareLink(rec)}\nid ${rec.id}, until ${rec.until.slice(0, 10)}; end it: board.mjs share --revoke ${rec.id}\n`);
+    const out = fileOutsideLoads(file);
+    if (out.length) process.stdout.write(`note: ${outsideLine(file, out)}\n`);
+    if (!(await share.opensOutside(rec))) process.stdout.write('warning: the link does not open without a login now: the board does not run this version yet, or the login of the tunnel (Cloudflare Access) also guards /s/; let only /s/* through there. Tell the operator before they send the link\n');
+    process.exit(0);
   } else if (cmd === 'url') {
     // The operator asks for the page, not for a state (report-6b6b8054: "no board runs" and the agent said the page was down).
     if (!(await answers(cfg))) {
@@ -124,7 +158,7 @@ try {
     const link = boardLink(path.resolve(m[1]), { line: Number(m[2]) || 0 });
     if (!link) fail('board: no public address of the board (board.mjs public https://<host>); in the text of a reply link the file by its absolute path');
     process.stdout.write(`${link}\n`);
-  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|lan|page|link (board.mjs --help); state file ${boardFile()}`);
+  } else fail(`usage: board.mjs start|serve|url|stop|snapshot|public|lan|page|share|link (board.mjs --help); state file ${boardFile()}`);
 } catch (err) {
   fail(`board: ${err.message}`);
 }

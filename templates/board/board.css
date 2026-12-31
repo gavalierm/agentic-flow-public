@@ -358,6 +358,9 @@ body::after { content: attr(data-brain); position: fixed; z-index: -1; left: 22p
 .linklist button, .linklist a { display: flex; gap: 7px; align-items: baseline; text-align: left; padding: 4px 6px; border-radius: var(--r-s); color: var(--text); min-width: 0; }
 .linklist a:hover { text-decoration: none; }
 .linklist .id { white-space: nowrap; }
+.share { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.share a { flex: 1; }
+.share + .md { margin-top: 8px; }
 .md { font-size: 13px; overflow-wrap: anywhere; }
 .md h1, .md h2, .md h3, .md h4 { margin: 14px 0 5px; font: 600 12px var(--mono); letter-spacing: .08em; color: var(--accent); }
 .md p { margin: 5px 0; }

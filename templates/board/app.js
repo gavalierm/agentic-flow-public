@@ -4,7 +4,7 @@ const S = {
   view: 'todo', started: {}, domain: null, sel: null, lane: null, tsort: { col: 'lane', dir: 1 }, noteState: 'open', notePile: null, postState: 'open', ktype: null, kauthor: null, kq: '', feedKind: null, scanProj: null, scanClass: null, trail: [], enter: false, rise: false, slide: 0,
   /** The node of the brain the page is in: the end of the path `trail` (views.js nodeOf). */
   get focus() { return this.trail[this.trail.length - 1] || null; },
-  data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, flash: new Set(), live: 'wait', changed: 0, tv: 0,
+  data: null, threads: null, colors: {}, scan: null, text: {}, full: {}, shares: [], flash: new Set(), live: 'wait', changed: 0, tv: 0,
 };
 let M = null;
 let map = null, mapKey = '', shownView = '', placeKey = '', brainKey = '', brainDepth = 0, stageSize = '';
@@ -32,6 +32,7 @@ async function loadState() {
   rebuild();
 }
 async function loadThreads() { const r = await getJson('api/threads'); if (!r) return; if (r.version || !r.enabled) { S.threads = r.threads || {}; S.colors = r.colors || {}; S.tv += 1; rebuild(); } }
+async function loadShares() { const r = await getJson('api/shares'); if (r) { S.shares = r.shares; if (M) renderSide(); } }
 async function loadScan() { const r = await getJson('api/scan'); if (r) { S.scan = r; if (S.view === 'scan' || S.view === 'now' || (S.sel && S.sel.type === 'scan')) render(); } }
 /** The reader of notes draws again once, after the texts it asked for came (one note a fetch, several at once). */
 let textTimer = 0;
@@ -57,7 +58,7 @@ function connect() {
   if (!BOARD.live || es) return;
   es = new EventSource(api('api/events'));
   const on = (name, fn) => es.addEventListener(name, () => { setLive('on'); fn().catch(() => {}); });
-  on('hello', () => Promise.all([loadState(), loadThreads(), loadScan()]));
+  on('hello', () => Promise.all([loadState(), loadThreads(), loadScan(), loadShares()]));
   on('state', loadState); on('threads', loadThreads); on('scan', loadScan);
   es.onopen = () => setLive('on');
   es.onerror = () => setLive('off');
@@ -344,6 +345,8 @@ const ACTIONS = {
   start: (d) => topicPost('start', d.key),
   discard: (d) => topicPost('discard', d.key),
   notes: (d) => notesPost(d),
+  share: (d) => sharePost(d),
+  unshare: (d) => sharePost({ revoke: d.id }),
   npile: (d) => { S.notePile = d.key; renderMain(); const r = $('.nreader'); if (r) r.scrollIntoView({ block: 'start' }); },
 };
 /**
@@ -399,6 +402,27 @@ async function notesPost(d) {
   renderMain();
   if (r && !r.prompt) { const el = $('#err'); el.className = 'err info'; el.textContent = r.why; el.hidden = false; return; }
   postFailed(r, '');
+}
+/**
+ * The link of one page or record for a person without access to the board (server.mjs /api/share): the link goes to the
+ * clipboard, the line at the bottom says what it does. `revoke`: the link ends.
+ */
+async function sharePost(d) {
+  const have = d.revoke ? null : shareOf(d);
+  if (d.revoke && !window.confirm('Zrušiť odkaz?\n\nKto ho má, súbor už neotvorí.')) return;
+  const r = have ? { ok: true, ...have } : await postJson('api/share', d.revoke ? { revoke: d.revoke } : { page: d.page, ref: d.ref });
+  if (r && r.shares) { S.shares = r.shares; renderSide(); }
+  const el = $('#err');
+  let text = r && r.ok ? 'Odkaz je zrušený.' : (r && r.why) || 'Board neodpovedal, skús to znova.';
+  if (r && r.link) {
+    let copied = false;
+    try { await navigator.clipboard.writeText(r.link); copied = true; } catch { /* no clipboard: the page shows the link */ }
+    text = `${copied ? 'Odkaz je skopírovaný' : 'Skopíruj odkaz'}: ${r.link} Kto ho má, uvidí iba tento súbor, do ${dayMonth(r.until)}`
+      + `${r.personal ? ' Pozor: v súbore sú osobné údaje.' : ''}${r.open === false ? ' Pozor: odkaz zatiaľ pýta prihlásenie, neposielaj ho.' : ''}`;
+  }
+  el.className = 'err info';
+  el.textContent = text;
+  el.hidden = false;
 }
 /** A write T3 did not take: the prompt goes to the clipboard and the page says where to paste it. */
 async function postFailed(r, fallback) {

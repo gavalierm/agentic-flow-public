@@ -19,6 +19,9 @@ export const PAGE_CSP = "sandbox allow-scripts allow-popups allow-popups-to-esca
   + "img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n';
 
+/** The text of a page as a whole document. */
+export const htmlPage = (text) => (/^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype/i.test(text) ? text : SKELETON + text);
+
 /** The last content of `rel` in the history of a repo, or null. */
 function lastInGit(dir, rel) {
   const sha = git(['log', '-1', '--all', '--diff-filter=AMR', '--format=%H', '--', rel], { cwd: dir }).stdout;
@@ -50,5 +53,5 @@ export function pageAnswer({ file, sig }, { token, same, brains, repos }) {
   if (!same(sig, pageSig(file, token)) || !PAGE_FILE_RE.test(file)) return say(403, 'brain board: this link opens no page\n');
   const text = pageText(file, brains, repos);
   if (text === null) return say(404, 'Stránka už neexistuje: jej súbor bol odstránený a výsledok témy z nej nevznikol.\n');
-  return { code: 200, headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP }, body: /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype/i.test(text) ? text : SKELETON + text };
+  return { code: 200, headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP }, body: htmlPage(text) };
 }

@@ -1,12 +1,14 @@
 // Brain board, the server of the page (bin/board.mjs): one page and its data on 127.0.0.1.
-//   - read only, with three exceptions: no request writes a brain or sends mail. POST /api/start starts a thread for a topic
+//   - read only, with four exceptions: no request writes a brain or sends mail. POST /api/share makes or ends the link of
+//     one file (share.mjs, operator 2026-12-31). POST /api/start starts a thread for a topic
 //     that has none, POST /api/discard gives the topic's thread the operator's instruction to cancel it (operator
 //     2026-12-10, one click instead of a prompt to copy), POST /api/notes starts a thread that processes notes (operator
 //     2026-12-15): the topic or notes come from the board's own state, the folder from its record, the message is fixed;
 //     the token comes only in a header, so another site that the cookie would serve cannot send it;
 //   - every request carries the token of the board (`k`, or the cookie the page set): the machine has more users and a
 //     port of 127.0.0.1 is open to all of them, the token is in a file only the owner reads (boardFile, mode 0600). The
-//     one exception is a page made for the operator: its address carries a signature made with the token (page.mjs);
+//     exceptions are a page made for the operator, its address carries a signature made with the token (page.mjs), and a
+//     file the operator shared, its address carries a token of its own (share.mjs);
 //   - the page names no path: a record is opened by its `ref` and the board maps the ref to the file (state.mjs refs); a
 //     link to a cited rule names a file, and the board opens it only when it is the file of a ref (state.mjs refOf);
 //   - the pull of the brains (pull.mjs) is the one change of a brain the server makes: every PULL_MS while a page asks,
@@ -20,12 +22,13 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { PLUGIN_ROOT, machineCacheDir, readJson } from '../util.mjs';
+import { PLUGIN_ROOT, machineCacheDir, readJson, realPathLoose } from '../util.mjs';
 import { sameMachine, brainPolicy } from '../config.mjs';
 import { defaultRepoName } from '../target.mjs';
 import { createBoard, brainRepos } from './state.mjs';
-import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig, pagePath, pageRequest, pageSig, PAGE_FILE_RE } from './link.mjs';
+import { BOARD_PORT, BOARD_HOST, boardFile, boardConfig, writeBoardConfig, pagePath, pageRequest, pageSig, PAGE_FILE_RE, boardUrl } from './link.mjs';
 import { pageAnswer } from './page.mjs';
+import { shareToken, sendShare, shareRefusal, REFUSED, personalData, createShare, revokeShare, activeShares, shareLink, opensOutside } from './share.mjs';
 import { createThreads } from './threads.mjs';
 import { SCAN_SHAPE } from './scan.mjs';
 import { anyTopicRecord } from '../topic-files.mjs';
@@ -266,13 +269,32 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     const made = await once(`notes:${brain}/${channel}/${topic}`, () => startIn(threadDirs(b, (topic && board.state().topics.find((t) => t.brain === brain && t.id === topic)?.project) || null), prompt));
     json(req, res, made ? { ok: true, ...made, prompt } : { ok: false, prompt, project: notes[0].domain, why: 'T3 vlákno nezaložil: projekt brainu v T3 nie je.' });
   });
-  const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard'), '/api/notes': notesPost };
+  const where = { get brains() { return board.brains(); }, repos: brainRepos };
+  /** The live shares for the page: { id, link, until } and the thing on the board it is, `page` (its address) or `ref`. */
+  const shares = () => activeShares(env).map((r) => ({ id: r.id, link: shareLink(r, env), until: r.until, ...(PAGE_FILE_RE.test(r.file) ? { page: pagePath(r.file, token) } : { ref: board.refOf(r.file) }) }));
+  /**
+   * /api/share, POST {page} | {ref} | {revoke: <id>}: the click of the operator shares the page or the record by a link, or
+   * ends the link (share.mjs). The page is named by its signed address, the record by its ref, never by a path.
+   */
+  const sharePost = (req, res) => postBody(req, res, async (body) => {
+    if (body.revoke) { json(req, res, { ok: !!revokeShare(String(body.revoke), env), shares: shares() }); return; }
+    const page = body.page ? pageRequest(String(body.page)) : null;
+    const named = page ? (tokenOk(page.sig, pageSig(page.file, token)) ? page.file : null) : body.ref ? board.file(String(body.ref)) : null;
+    const file = named && realPathLoose(named);
+    const no = !file ? REFUSED.gone : !boardUrl(env) ? 'board nemá verejnú adresu (board.mjs public https://…)' : REFUSED[shareRefusal(file, where)];
+    if (no) { json(req, res, { ok: false, why: `Nedá sa zdieľať: ${no}.` }); return; }
+    const rec = createShare(file, { by: 'board', env });
+    json(req, res, { ok: true, id: rec.id, link: shareLink(rec, env), until: rec.until, open: await opensOutside(rec, env), personal: personalData(file), shares: shares() });
+  });
+  const POSTS = { '/api/start': topicPost('start'), '/api/discard': topicPost('discard'), '/api/notes': notesPost, '/api/share': sharePost };
 
   const handle = (req, res) => {
     let url;
     try { url = new URL(req.url, 'http://board.local'); } catch { plain(res, 400, 'bad request\n'); return; }
     if (req.method === 'POST' && POSTS[url.pathname]) { POSTS[url.pathname](req, res); return; }
     if (req.method !== 'GET') { plain(res, 405, 'the board is read only\n'); return; }
+    const shared = shareToken(url.pathname);
+    if (shared !== null) { sendShare(res, shared, where, { env, range: req.headers.range }); return; }
     const page = pageRequest(url.pathname);
     // A page address with the signature of another page (an agent wrote it by hand, Alice 2026-12-23: 403 twice): the
     // browser with the cookie of the board holds the token, which signs any page, so it goes to the signed address and
@@ -293,6 +315,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     }
     if (route === '/api/state') { refresh(); json(req, res, board.state(), { etag: board.version() }); return; }
     if (route === '/api/threads') { json(req, res, { version: threads.version(), enabled: threads.enabled, threads: threads.all(), colors: colors() }, { etag: `t${threads.version()}` }); return; }
+    if (route === '/api/shares') { json(req, res, { shares: shares() }); return; }
     if (route === '/api/scan') {
       if (url.searchParams.get('run') === '1' || scanDue()) runScan();
       json(req, res, { scanning, scan });
