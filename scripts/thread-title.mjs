@@ -114,7 +114,7 @@ export function threadTitleSignal(ctx, held, state, { read = readThreadTitle, en
   // The topic id as the title is a slug, not a name (operator 2026-11-19): that one is still asked.
   if (current !== topic && sameSubject(current, target)) return { line: null, patch: { title_topic: topic, title_prev: current } };
   return {
-    line: `thread title: this thread is titled "${current}", its topic "${target}"; a rename is never silent: ask in one AskUserQuestion "${renameQuestion(current, target)}" with the options "✔ Premenovať na „${target}“ (Recommended)" and "Nechať „${current}“" (${ASK_MARK}); only after the yes rename it (tool t3_thread_update, action rename, title "${target}"), after the no keep the title (P-036)`,
+    line: `thread title: this thread is titled "${current}", its topic "${target}"; a rename is never silent: ask in one AskUserQuestion "${renameQuestion(current, target)}" with the options "Premenovať na „${target}“ (Recommended)" and "Nechať „${current}“" (${ASK_MARK}); only after the yes rename it (tool t3_thread_update, action rename, title "${target}"), after the no keep the title (P-036)`,
     patch: { title_topic: topic, auto_title: target, title_prev: current },
   };
 }
@@ -137,5 +137,5 @@ export function renameGate(toolName, toolInput, kept = [], replaced = null) {
   // regenerate_title names no title, so no approval can be of it.
   if (action === 'regenerate_title') return 'regenerate_title sets a title nobody saw (operator 2026-11-19, P-036): propose the title yourself and use action rename with it after the yes in a dialog';
   if (title && kept.some((l) => String(l?.text || '').includes(title))) return null;
-  return `a thread rename is never silent (operator 2026-11-19, P-036): the operator looks for the thread by its title. Ask first in one AskUserQuestion that names the old and the new title, e.g. "${renameQuestion('<current title>', title || '<new title>')}", options "✔ Premenovať na „${title || '<new title>'}“ (Recommended)" and "Nechať „<current title>“" (${ASK_MARK}); after the yes the same call passes, after the no keep the title`;
+  return `a thread rename is never silent (operator 2026-11-19, P-036): the operator looks for the thread by its title. Ask first in one AskUserQuestion that names the old and the new title, e.g. "${renameQuestion('<current title>', title || '<new title>')}", options "Premenovať na „${title || '<new title>'}“ (Recommended)" and "Nechať „<current title>“" (${ASK_MARK}); after the yes the same call passes, after the no keep the title`;
 }

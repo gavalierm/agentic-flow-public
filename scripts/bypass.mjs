@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isInside, toPosix, escapeRe } from './util.mjs';
-import { approvedOptions, standingMarked, ASK_MARK } from './consent.mjs';
+import { approvedOptions, withConsent, ASK_MARK } from './consent.mjs';
 
 const MAX_DENIALS = 20;
 export const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
@@ -336,7 +336,7 @@ const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
  * Operator stamp (operator 2026-12-09): the answered dialog (AskUserQuestion) of the main agent in this session in which
  * the operator chose an approving option (scripts/consent.mjs) that shows the whole `text` in its preview or description.
  * The text in the question alone is not enough: a "no" option would approve it too. The newest dialog whose options show
- * the text decides. Returns `{ at, question, answer, standing }` (standing: a "✔✔" option), or null.
+ * the text decides. Returns `{ at, question, answer, standing }` (standing: the yes holds for every later time), or null.
  */
 export function dialogApproval(transcriptPath, text) {
   const want = flat(text);
@@ -344,17 +344,22 @@ export function dialogApproval(transcriptPath, text) {
   if (!tail) return null;
   const shows = (o) => flat(o?.preview).includes(want) || flat(o?.description).includes(want);
   let found = null;
+  // The result of a dialog holds no metadata: the consent is read from its call, a line before (id -> metadata.source).
+  const sources = new Map();
   for (const line of tail.split('\n')) {
-    if (!line.includes('"answers"')) continue;
+    const call = line.includes('"AskUserQuestion"');
+    if (!call && !line.includes('"answers"')) continue;
     let e;
     try { e = JSON.parse(line); } catch { continue; }
+    const content = Array.isArray(e?.message?.content) ? e.message.content : [];
+    if (e?.type === 'assistant') for (const b of content) if (b?.type === 'tool_use' && b.name === 'AskUserQuestion') sources.set(b.id, b.input?.metadata?.source);
     const r = e?.toolUseResult;
     if (e?.type !== 'user' || e.isSidechain || !r || !Array.isArray(r.questions) || !r.answers || typeof r.answers !== 'object') continue;
-    for (const q of r.questions) {
+    for (const q of withConsent(r.questions, sources.get(content.find((b) => b?.type === 'tool_result')?.tool_use_id))) {
       const answer = flat(r.answers[q?.question]);
       if (!answer || !Array.isArray(q.options) || !q.options.some(shows)) continue;
       const chosen = approvedOptions(q, answer).filter(shows);
-      found = chosen.length ? { at: e.timestamp || null, question: flat(q.question), answer, standing: chosen.some((o) => standingMarked(o.label)) } : null;
+      found = chosen.length ? { at: e.timestamp || null, question: flat(q.question), answer, standing: chosen.some((o) => o.consent === 'always') } : null;
     }
   }
   return found;

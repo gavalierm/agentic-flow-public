@@ -66,7 +66,7 @@ test('D-0042 with D-0039: the dialog may name the paths of a step refused for co
     assert.equal(out.permissionDecision, 'deny');
     assert.match(out.permissionDecisionReason, /local\/cache\/ine\.json \(file path\)/);
     assert.match(out.permissionDecisionReason, /targets of a step refused for consent \(P-018\)/);
-    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: q, header: 'Zmazanie', options: [{ label: '✔ Zmazať (Recommended)' }, { label: 'Nechať' }] }] }, tool_response: { answers: { [q]: '✔ Zmazať (Recommended)' } } });
+    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { metadata: { source: 'consent: Zmazať' }, questions: [{ question: q, header: 'Zmazanie', options: [{ label: 'Zmazať (Recommended)' }, { label: 'Nechať' }] }] }, tool_response: { answers: { [q]: 'Zmazať (Recommended)' } } });
     const call = { tool_name: 'Bash', tool_input: { command: cmd }, cwd: fx.project, tool_use_id: 'c1' };
     const granted = fx.hook('pre-tool-use.mjs', call).json?.hookSpecificOutput || {};
     assert.equal(granted.permissionDecision, 'allow', granted.permissionDecisionReason);
@@ -90,10 +90,11 @@ test('D-0042: the yes pairs with the files a shell command removes, not with the
     assert.equal(bash(fx, cmd).permissionDecision, 'deny');
     const q = 'Ochrana dát chce potvrdenie s presnými cestami. Zmazať tieto dva súbory, ktorých kópie sú už v priečinku tajomstiev: local/.env a local/shoptet-session.json?';
     const dialog = { questions: [{ question: q, header: 'Zmazanie', options: [
-      { label: '✔ Áno, zmaž (Recommended)', description: 'Oba súbory sa zmažú, lebo ich kópie už sú v priečinku tajomstiev.' },
+      { label: 'Áno, zmaž (Recommended)', description: 'Oba súbory sa zmažú, lebo ich kópie už sú v priečinku tajomstiev.' },
       { label: 'Nie', description: 'Súbory ostanú.' }] }] };
-    assert.notEqual(fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', cwd: fx.project, tool_input: dialog }).json?.hookSpecificOutput?.permissionDecision, 'deny');
-    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: dialog, tool_response: { answers: { [q]: '✔ Áno, zmaž (Recommended)' } } });
+    assert.notEqual(fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_use_id: 'd1', cwd: fx.project, tool_input: { ...dialog, metadata: { source: 'consent: Áno, zmaž' } } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    // The harness gives the hook after the dialog no metadata; the consent named before it holds (operator 2026-12-31).
+    fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_use_id: 'd1', tool_input: dialog, tool_response: { answers: { [q]: 'Áno, zmaž (Recommended)' } } });
     const out = bash(fx, cmd);
     assert.equal(out.permissionDecision, 'allow', out.permissionDecisionReason);
   } finally { fx.cleanup(); }

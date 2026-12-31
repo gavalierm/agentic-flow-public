@@ -250,7 +250,7 @@ export function setDomainBrain(domain, brain, { lifts = [], operator = false } =
   const same = !!old && realPathLoose(old) === realPathLoose(dir);
   const asked = lifts.some((l) => String(l?.text || '').includes(DOMAIN_MARKER) && new RegExp(`(^|[^\\w.-])${escapeRe(brain)}($|[^\\w.-])`).test(String(l.text)));
   if (!same && !operator && !asked) {
-    throw new Error(`${toPosix(marker)} names brain ${from || '(none)'}, and ${brain} is another brain: its policy sets what agents in the domain may do (D-0002, P-052). Nothing written. Only the operator decides: ask in one AskUserQuestion that names the marker and the brain, e.g. "Zmeniť brain domény v ${DOMAIN_MARKER} na ${brain}?", options "✔ Zmeniť" and "Nie, nemeniť" (${ASK_MARK}), and run the step again in the same turn after a yes; the operator's own way is the same command in a terminal`);
+    throw new Error(`${toPosix(marker)} names brain ${from || '(none)'}, and ${brain} is another brain: its policy sets what agents in the domain may do (D-0002, P-052). Nothing written. Only the operator decides: ask in one AskUserQuestion that names the marker and the brain, e.g. "Zmeniť brain domény v ${DOMAIN_MARKER} na ${brain}?", options "Zmeniť" and "Nie, nemeniť" (${ASK_MARK}), and run the step again in the same turn after a yes; the operator's own way is the same command in a terminal`);
   }
   const written = from !== brain;
   if (written) fs.writeFileSync(marker, JSON.stringify({ ...cfg, brain }, null, 2) + '\n');

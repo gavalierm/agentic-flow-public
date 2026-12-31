@@ -52,7 +52,7 @@ import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
 import { knownBrains, devClone } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, heredocs, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
-import { marked, ASK_MARK } from '../scripts/consent.mjs';
+import { consentGaps, ASK_MARK } from '../scripts/consent.mjs';
 import { weakRightsDeny } from '../scripts/rights.mjs';
 
 export const HOOK_META = { event: 'PreToolUse', class: 'block+c', limit: '1 line', principles: ['P-012', 'P-013', 'P-018', 'P-024', 'P-025', 'P-031', 'P-036', 'P-052', 'P-053', 'P-041', 'P-054'] };
@@ -1168,7 +1168,7 @@ function rightsPathWrite(ctx, targets) {
 function outsideReason(ctx, abs) {
   const scratch = workDirText(ctx);
   const where = ctx.domain ? `outside the domain ${toPosix(ctx.domain.root)}` : 'outside the project';
-  const extra = ctx.domain ? '; a lasting exception is only the domain brain policy domain.allow_outside, changed only after the operator\'s yes in a dialog (a chosen option starting with "✔"; the brain writer refuses a change of the agent\'s rights without it)' : '';
+  const extra = ctx.domain ? '; a lasting exception is only the domain brain policy domain.allow_outside, changed only after the operator\'s yes in a dialog (the chosen option the dialog names as consent, P-018; the brain writer refuses a change of the agent\'s rights without it)' : '';
   return `${toPosix(abs)} is ${where}${isTempPath(abs) ? ' (system temp dir)' : ''}; the agent writes only inside it: work files and tool output go to ${scratch}/ (gitignored, no confirmation, P-052)${extra}${otherProjectHint(abs)}${rootHint(ctx, abs)}`;
 }
 /**
@@ -1924,7 +1924,6 @@ export function dialogGaps(toolInput) {
     const bare = opts.filter((o) => !String(o?.description || '').trim()).map((o) => `"${o?.label || '?'}"`);
     if (bare.length) gaps.push(`${n}option(s) ${bare.join(', ')} without a description: say what the option does, as its result`);
     const rec = opts.filter((o) => RECOMMENDED_RE.test(String(o?.label || '')));
-    if (opts.length && opts.every((o) => marked(o?.label))) gaps.push(`${n}every option starts with "✔", so none is consent: ${ASK_MARK}`);
     if (rec.length !== 1) gaps.push(`${n}${rec.length} options are marked recommended, exactly one must be: end its label with "(Recommended)"`);
   });
   return gaps;
@@ -2075,6 +2074,9 @@ export function run(input) {
     const before = readThreadState(ctx.brainDir, ctx.thread);
     if (before.turn_auto_close) return permissionOutput('deny', CLOSE_NO_ASK);
     if (operatorAway()) return permissionOutput('deny', AWAY_NO_ASK);
+    // Before every dialog, not once a turn: an unreadable consent gives an answer that no script takes as a yes (P-018).
+    const unclear = consentGaps(toolInput);
+    if (unclear.length) return permissionOutput('deny', `${unclear.join('; ')}. Ask again (P-018): ${ASK_MARK}`);
     // Operator 2026-12-15: a dialog holds the thread; its uncommitted edits in a shared checkout would block other threads.
     const left = uncommittedShared(before.own_edits);
     if (left.length) return permissionOutput('deny', UNCOMMITTED_REASON(left));
@@ -2134,7 +2136,7 @@ export function run(input) {
         return permissionOutput('deny', UNCLEAR_DIALOG_REASON(marks, gaps));
       }
     }
-    const st = patchThreadState(ctx.brainDir, ctx.thread, { dialog_at: new Date().toISOString(), dialog_questions: dialogQuestions(toolInput) });
+    const st = patchThreadState(ctx.brainDir, ctx.thread, { dialog_at: new Date().toISOString(), dialog_questions: dialogQuestions(toolInput), dialog_consent: { id: input.tool_use_id || null, source: toolInput?.metadata?.source || null } });
     // P-061 (V1): the dialog holds the turn, so the thread cannot pick up mail: the open turn record in the mail says it waits for
     // the operator (PostToolUse clears it); mail then answers a sender `otázka` instead of "no reply".
     recordWaitingOperator(ctx, true, st.turn_opened_at ?? null);

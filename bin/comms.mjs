@@ -381,7 +381,7 @@ function cmdStanding() {
   if (!text || !String(text).trim()) fail(usage);
   if (inSubagent()) fail('standing: only the main agent keeps an approval of its operator; nothing kept');
   const ok = dialogApproval(sessionTranscript(process.env.CLAUDE_CODE_SESSION_ID || null), String(text));
-  if (!ok?.standing) fail(`standing refused: no answered dialog of this session approves this whole text for every later send; ask the operator with AskUserQuestion whose question says the approval stands, with the whole text in the preview of the approving option, label starting "✔✔" (${ASK_MARK}); nothing kept`);
+  if (!ok?.standing) fail(`standing refused: no answered dialog of this session approves this whole text for every later send; ask the operator with AskUserQuestion whose question says the approval stands, with the whole text in the preview of the approving option, named as "consent-always:" (${ASK_MARK}); nothing kept`);
   const rec = addStanding({ to, text: String(text), dialog: ok, by: machineName() });
   out(`standing approval kept: every later send --stamp of this exact text --to ${to} carries the approval of ${rec.at} without a dialog; another text or recipient asks again; revoke: comms.mjs standing --revoke --to ${to}`);
 }

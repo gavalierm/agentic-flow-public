@@ -11,7 +11,7 @@ import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
-import { approvedOptions } from '../scripts/consent.mjs';
+import { approvedOptions, withConsent } from '../scripts/consent.mjs';
 import { bufferAppend } from '../scripts/logs.mjs';
 import { mailCountAsync, recordWaitingOperator, categoryOf, WATCHED_LEVELS } from '../scripts/comms.mjs';
 import { mailboxTopics } from '../scripts/topic.mjs';
@@ -150,7 +150,9 @@ export async function run(input, now = Date.now()) {
     const answerOf = (q) => (answers && typeof answers === 'object' ? String(answers[q] ?? '') : '');
     updateThreadState(ctx.brainDir, ctx.thread, (st) => {
       // A dialog closed without an answer answers nothing; a harness that reports no answers counts every question.
-      const asked = given.length ? given : (st.dialog_questions || []).map((question) => ({ question }));
+      // The harness gives the hook after the dialog no metadata (T3 answers with the questions alone): the hook before it kept them.
+      const source = st.dialog_consent?.id && st.dialog_consent.id === input.tool_use_id ? st.dialog_consent.source : input.tool_input?.metadata?.source;
+      const asked = given.length ? withConsent(given, source) : (st.dialog_questions || []).map((question) => ({ question }));
       const items = answers && typeof answers === 'object' ? asked.filter((q) => String(answers[q.question] ?? '').trim()) : asked;
       const at = new Date(now).toISOString();
       // D-0011: an answer in this turn lets done --topic close the topic also in a turn started by a message.
@@ -164,7 +166,7 @@ export async function run(input, now = Date.now()) {
       // takes an earlier word back and lets no refused page through (cloudDeny).
       const words = items.map((q) => sharedInDialog(q, answerOf(q.question))).filter((v) => v !== null);
       const share = !words.length ? {} : words.every(Boolean) ? { turn_share: true, share_approved_at: at } : { turn_share: false, new_artifact_asked: [] };
-      return { ...lifted, dialog_questions: [], ...answeredNow, ...share };
+      return { ...lifted, dialog_questions: [], dialog_consent: null, ...answeredNow, ...share };
     });
   }
   // report-23589fde: the files of request_secret hold the value in clear text; Stop removes them at the end of the turn.
