@@ -10,7 +10,7 @@
 //   browser.mjs shot <url> <file.png> [--full] [--width <px>] [--height <px>]
 //   browser.mjs layout <url|file.html> [<url> ...] --out <new dir> [--at <css selector of the changed part>] [--profile <service>]
 //       a page of your own before the operator sees it: overlaps, covered buttons, cut-off text and sideways scroll at 9 window
-//       sizes, and two sheets of screenshots (mobile, desktop); exit 1 with a finding (scripts/page-layout.mjs, skill web)
+//       sizes, and sheets of screenshots (mobile, desktop; the whole page without --at); exit 1 with a finding (scripts/page-layout.mjs, skill web)
 //   browser.mjs run [--profile <service>] <script.mjs> [args ...]
 //       the script is `export default async ({ browser, page, puppeteer, args }) => result`; the browser is started
 //       and closed here, a returned value is printed as JSON
@@ -94,7 +94,7 @@ async function layout(argv) {
     out(`## ${p.url}: ${p.findings.length ? `${p.findings.length} finding(s)` : p.errors.length ? 'NOT measured whole' : `no findings at ${SIZES.length} window sizes`}`);
     for (const f of p.findings) out(`- ${f.text} [${f.sizes.join(' ')}]`);
     for (const e of p.errors) out(`- FAILED ${e}`);
-    if (p.sheets.length) out(`look at both (Read), the look and text on a photo are not measured: ${p.sheets.join(' ')}`);
+    if (p.sheets.length) out(`look at each (Read), the look and text on a photo are not measured: ${p.sheets.join(' ')}`);
   }
   if (pages.some((p) => p.findings.length || p.errors.length)) process.exitCode = 1;
 }

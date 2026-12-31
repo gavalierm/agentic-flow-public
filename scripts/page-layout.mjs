@@ -8,6 +8,9 @@ import path from 'node:path';
 export const SIZES = [[360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 /** The sheets: screenshots of these widths side by side. */
 const SHEETS = { mobile: [360, 390, 768], desktop: [1024, 1440] };
+// Without a changed part the whole page is new, so the sheets show all of it, in pieces side by side: a picture of its top
+// only passed a mock-up that was broken 5000 px lower (report-38dcf041).
+const WHOLE = { mobile: { width: 390, pieces: 4 }, desktop: { width: 1280, pieces: 2 } };
 const PARALLEL = 3;
 const SHEET_MAX_HEIGHT = 1800;
 
@@ -22,6 +25,10 @@ function measure() {
   const chain = (e) => { const list = []; for (let n = e; n && n !== document.documentElement; n = n.parentElement) list.push(n); return list; };
   // A fixed or sticky part floats over the page by design: it is compared only with what lies in the same part.
   const layer = (e) => chain(e).find((n) => ['fixed', 'sticky'].includes(css(n).position)) || null;
+  // A large panel with a solid background placed over the page (a drawer, a dialog in a mock-up) hides the text under it, so
+  // the two do not mix; a control under it is still reported as covered (report-38dcf041).
+  const solid = (s) => !/^(rgba\(|transparent)|\//.test(s.backgroundColor);
+  const panel = (e) => chain(e).find((n) => { const s = css(n); if (s.position !== 'absolute' || !solid(s)) return false; const b = n.getBoundingClientRect(); return b.width * b.height > 60000; }) || null;
   // A huge aria-hidden text is a watermark; a small one (a chip) is as visible as any other.
   const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !(e.closest('[aria-hidden="true"], [inert]') && parseFloat(css(e).fontSize) > 72) && chain(e).every((n) => Number(css(n).opacity) > 0.1);
   // The part of a rectangle its ancestors leave visible (overflow, a closed accordion, a carousel).
@@ -70,7 +77,7 @@ function measure() {
   // A control or a label (a chip) takes its whole drawn box, not only its text.
   const boxes = new Set([...controls, ...[...texts.keys()].filter((e) => !e.closest('svg') && seen(e))]);
   for (const e of boxes) if (drawn(css(e)) && css(e).display !== 'inline') { const v = clip(e, e.getBoundingClientRect()); if (v.w > 2 && v.h > 2) items.push({ e, r: v, box: true }); }
-  for (const i of items) i.layer = layer(i.e);
+  for (const i of items) i.layer = layer(i.e) || panel(i.e);
   items.sort((a, b) => a.r.top - b.r.top);
   for (let i = 0; i < items.length; i += 1) for (let j = i + 1; j < items.length && items[j].r.top < items[i].r.bottom - MIN; j += 1) {
     const [a, b] = [items[i], items[j]];
@@ -130,7 +137,7 @@ async function reveal() {
 
 /**
  * Measures the pages: [{ url, findings: [{ text, sizes }], sheets, errors }]. `at`: CSS selector of the changed part, the
- * sheets show it instead of the top of the page. Screenshots go to `dir` (a new folder for each run: T3 draws a shown image from its file).
+ * sheets show it; without it they show the whole page. Screenshots go to `dir` (a new folder for each run: T3 draws a shown image from its file).
  */
 export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
   fs.mkdirSync(dir, { recursive: true });
@@ -148,25 +155,36 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
         await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}' });
         await page.evaluate(reveal);
         for (const f of await page.evaluate(measure)) r.found.set(f, [...(r.found.get(f) || []), `${width}x${height}`]);
-        if (Object.values(SHEETS).flat().includes(width)) {
-          const box = at ? await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { y: b.top + scrollY, height: b.height }; }, at) : { y: 0, height };
+        const shot = (y, h) => page.screenshot({ encoding: 'base64', captureBeyondViewport: true, clip: { x: 0, y, width, height: h } });
+        if (at && Object.values(SHEETS).flat().includes(width)) {
+          const box = await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { y: b.top + scrollY, height: b.height }; }, at);
           if (!box || box.height < 1) r.errors.push(`${width}x${height}: no visible ${at} on the page`);
-          else r.shots.set(width, await page.screenshot({ encoding: 'base64', captureBeyondViewport: true, clip: { x: 0, y: Math.max(0, box.y - 40), width, height: Math.min(box.height + 80, SHEET_MAX_HEIGHT) } }));
+          else r.shots.set(width, [await shot(Math.max(0, box.y - 40), Math.min(box.height + 80, SHEET_MAX_HEIGHT))]);
+        } else if (!at && Object.values(WHOLE).some((w) => w.width === width)) {
+          const full = await page.evaluate(() => document.documentElement.scrollHeight);
+          const pieces = [];
+          for (let y = 0; y < full; y += SHEET_MAX_HEIGHT) pieces.push(await shot(y, Math.min(full - y, SHEET_MAX_HEIGHT)));
+          r.shots.set(width, pieces);
         }
       } catch (err) { r.errors.push(`${width}x${height}: ${String(err.message).split('\n')[0]}`); } finally { await page.close().catch(() => {}); }
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
-  for (const [i, r] of result.entries()) for (const [name, widths] of Object.entries(SHEETS)) {
-    const have = widths.filter((w) => r.shots.has(w));
-    if (!have.length) continue;
-    const page = await browser.newPage();
-    await page.setViewport({ width: have.reduce((a, w) => a + w + 12, 12), height: 400 });
-    await page.setContent(`<body style="margin:0;padding:12px;background:#888;display:inline-flex;gap:12px;align-items:flex-start;font:14px sans-serif">${have.map((w) => `<div>${w} px<br><img width="${w}" src="data:image/png;base64,${r.shots.get(w)}"></div>`).join('')}</body>`);
-    const file = path.resolve(dir, `${String(i + 1).padStart(2, '0')}-${name}.png`);
-    await page.screenshot({ path: file, fullPage: true });
-    await page.close();
-    r.sheets.push(file);
+  for (const [i, r] of result.entries()) for (const name of Object.keys(SHEETS)) {
+    const { width, pieces } = WHOLE[name];
+    const all = at ? SHEETS[name].filter((w) => r.shots.has(w)).map((w) => ({ w, text: `${w} px`, data: r.shots.get(w)[0] }))
+      : (r.shots.get(width) || []).map((data, n) => ({ w: width, text: `${width} px, from ${n * SHEET_MAX_HEIGHT}`, data }));
+    const per = at ? all.length : pieces;
+    for (let n = 0; n < all.length; n += per) {
+      const have = all.slice(n, n + per);
+      const page = await browser.newPage();
+      await page.setViewport({ width: have.reduce((a, c) => a + c.w + 12, 12), height: 400 });
+      await page.setContent(`<body style="margin:0;padding:12px;background:#888;display:inline-flex;gap:12px;align-items:flex-start;font:14px sans-serif">${have.map((c) => `<div>${c.text}<br><img width="${c.w}" src="data:image/png;base64,${c.data}"></div>`).join('')}</body>`);
+      const file = path.resolve(dir, `${String(i + 1).padStart(2, '0')}-${name}${all.length > per ? `-${n / per + 1}` : ''}.png`);
+      await page.screenshot({ path: file, fullPage: true });
+      await page.close();
+      r.sheets.push(file);
+    }
   }
   return result.map(({ url, found, errors, sheets }) => ({ url, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
 }

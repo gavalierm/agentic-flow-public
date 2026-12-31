@@ -3,7 +3,7 @@
 
 export const CONSENT_MARK = '✔';
 /** Told to the agent wherever it is asked to get a consent. */
-export const ASK_MARK = 'start the label of the approving option with "✔" ("✔✔" when the yes stands for every later time) and mark no refusing option: only a chosen "✔" option is consent, a typed answer is none';
+export const ASK_MARK = 'start the label of the approving option with "✔" ("✔✔" when the yes stands for every later time) and give the question also an option without the mark that refuses (when every option has the mark, no answer is a consent): only a chosen "✔" option is consent, a typed answer is none';
 
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 export const marked = (label) => flat(label).startsWith(CONSENT_MARK);
