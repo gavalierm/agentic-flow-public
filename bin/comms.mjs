@@ -34,7 +34,7 @@ import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine 
 import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameMachine, sameName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, keepLift } from '../scripts/bypass.mjs';
-import { withoutHidden } from '../scripts/secrets.mjs';
+import { withoutHidden, secretInMail, heldSecrets } from '../scripts/secrets.mjs';
 import { ASK_MARK } from '../scripts/consent.mjs';
 import { keepStamped } from '../scripts/skill-approval.mjs';
 import { standingStamps, findStanding, addStanding, revokeStanding } from '../scripts/standing-stamp.mjs';
@@ -470,6 +470,8 @@ function cmdSend(ctx) {
   if (args.file) text = fs.readFileSync(String(args.file), 'utf8');
   if (text === '-' || (text === undefined && !process.stdin.isTTY)) text = readStdin();
   if (!text || !String(text).trim()) fail('message text required: --text "..." or --file <path> or stdin');
+  const secret = secretInMail(text, heldSecrets([ctx.brainDir, ctx.projectDir], ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : {}, String(text)));
+  if (secret) fail(`the message holds a secret value (${secret.word}, ${secret.length} characters); nothing sent. The body of a message stays in the store of the mail and in the transcript of both threads. Send the name and the path instead: the recipient on this machine reads the file in local/tajomstva/ (chmod 600), and a new key the recipient makes itself (e.g. openssl rand) and stores there with secret.mjs save (P-018, workflow:secrets). For a value of an operator the recipient opens request_secret`);
   // The stamp is checked against the text the operator saw, before the head of a forward.
   const stamp = args.stamp === undefined ? null : operatorStamp(ctx, String(text));
   if (forward) text = `${FORWARD_HEAD}\n\n${String(text).trim()}`;

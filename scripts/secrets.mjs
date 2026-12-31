@@ -193,6 +193,30 @@ export function secretInReply(text, held = []) {
   return null;
 }
 
+// `NAME=value` as a line of an environment file, wherever it stands in the text; the value is long and random. A checksum or a
+// commit is random too, so a name that says so counts as plain, like PLAIN_KEY_RE.
+const ENV_VALUE_RE = /(?<![\w-])([A-Z][A-Z0-9_]{2,})\s*[=:]\s*["'`]?([A-Za-z0-9+/_-]{24,}={0,2})/g;
+const CHECKSUM_KEY_RE = /(^|_)(sha\d*|md5|hash|digest|checksum|commit|rev|revision|head|ref|version|public(_key)?|integrity)$/i;
+const randomBits = (v) => { const n = {}; for (const c of v) n[c] = (n[c] || 0) + 1; return Object.values(n).reduce((sum, k) => sum - (k / v.length) * Math.log2(k / v.length), 0); };
+
+/**
+ * A secret value in a mail to another agent (report-206cf3d7, 2026-12-31: a new encryption key went out as `NAME=value`): a
+ * value the flow holds (heldSecrets), a known token format, or an environment line. The body stays in the store of the mail and
+ * in the transcript of both threads. Measured on all 3 415 stored messages: 1 hit, the reported one; the words of
+ * secretInReply gave 4 false hits there (package lists, a public site token), so they do not count here. { word, length } or null.
+ */
+export function secretInMail(text, held = []) {
+  const s = String(text || '');
+  const known = held.find((v) => s.includes(v));
+  if (known) return { word: 'a value of local/tajomstva/ or of a request_secret card', length: known.length };
+  const token = TOKEN_RE.exec(s);
+  if (token) return { word: 'token', length: token[0].length };
+  for (const [, name, v] of s.matchAll(ENV_VALUE_RE)) {
+    if (!PLAIN_KEY_RE.test(name) && !CHECKSUM_KEY_RE.test(name) && !PLACEHOLDER_RE.test(v) && /\d/.test(v) && !/[a-z]{4,}\//.test(v) && randomBits(v) >= 3) return { word: name, length: v.length };
+  }
+  return null;
+}
+
 /**
  * Personal data in a text (report-3bb6d49e, 2026-12-15: a handover cited raw orders downloaded from the admin of a shop, and
  * the end of the turn pushed the account numbers and phones of customers into the repo of the project, twice). Distinct

@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setup } from './helpers.mjs';
-import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, heldSecrets, renewSecret } from '../scripts/secrets.mjs';
+import { setup, startComms, commsClient } from './helpers.mjs';
+import { findSecret, findPersonalData, ensureSecretsDir, secretsDir, secretInReply, secretInMail, heldSecrets, renewSecret } from '../scripts/secrets.mjs';
 import { violationOf } from '../hooks/stop.mjs';
 
 const HEADER = '-----BEGIN ' + 'PRIVATE KEY-----';
@@ -149,4 +149,21 @@ test('a value of local/tajomstva/ or of a secret card written into a reply is fo
     const reply = 'Server je mail01.example.com, heslo Zx9kqLm2vv.';
     assert.deepEqual(heldSecrets([root], {}, reply).filter((v) => reply.includes(v)), ['Zx9kqLm2vv']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// report-206cf3d7 (2026-12-31): an agent sent a new encryption key to another agent in the text of a mail.
+test('comms send: a message with a secret value is refused before the mail; a name, a path, a checksum and a placeholder pass', async () => {
+  const key = Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 73 + 41) % 256)).toString('base64');
+  assert.equal(secretInMail(`do .env pridaj raz APP_SECRETS_KEY=${key}, presne 32 bajtov`).word, 'APP_SECRETS_KEY');
+  assert.equal(secretInMail('xx Zx9-held-value-1 yy', ['Zx9-held-value-1']).length, 16);
+  for (const ok of ['APP_SECRETS_KEY=<vygeneruj openssl rand -base64 32>', 'kľúč je v local/tajomstva/app.env (APP_SECRETS_KEY)', `COMMIT=${'a1b2c3d4e5'.repeat(4)}`, `IMAGE_SHA256: ${'0f1e2d3c4b5a6978'.repeat(4)}`, 'APP_DATA_DIR=/srv/data/2026/application-prod-01']) assert.equal(secretInMail(ok), null, ok);
+  if (!commsClient()) return;
+  const fx = setup();
+  const comms = await startComms(fx, { senders: ['alice'], brains: [[fx.project, fx.brain, 'alice']] });
+  try {
+    const r = fx.run('comms.mjs', ['send', '--level', 'assist', '--to', 'project/alpha', '--text', `APP_SECRETS_KEY=${key}`]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.out, /holds a secret value \(APP_SECRETS_KEY, 44 characters\); nothing sent/);
+    assert.ok(!r.out.includes(key), 'the refusal does not repeat the value');
+  } finally { await comms.stop?.(); fx.cleanup(); }
 });
