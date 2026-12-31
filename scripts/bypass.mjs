@@ -207,11 +207,12 @@ function copySources(words, segment) {
   return words.filter((w) => !w.startsWith('-')).slice(0, -1);
 }
 
-/** Paths a call reaches and whether it may change them; `reads`: the paths among them it only copies from. A shell command counts as read-only only when every program in it is a known reader. */
+/** Paths a call reaches and whether it may change them; `git`: a git command that writes; `reads`: the paths among them it only copies from. A shell command counts as read-only only when every program in it is a known reader. */
 export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = []) {
   const raw = [];
   const copied = new Set(); // the entries of raw that are sources of cp
   let write = FILE_WRITE_TOOLS.includes(tool);
+  let gitWrite = false;
   for (const k of ['file_path', 'notebook_path', 'path']) if (typeof toolInput[k] === 'string' && toolInput[k]) raw.push([toolInput[k], cwd]);
   if (tool === 'Glob' && toolInput.pattern) {
     const base = String(toolInput.pattern).split(/[*?[{]/)[0].replace(/\/+$/, '');
@@ -237,7 +238,7 @@ export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = [])
       if (program === 'git') {
         let j = i + 1;
         while (j < t.length && t[j].startsWith('-')) j += ['-C', '-c', '--git-dir', '--work-tree'].includes(t[j]) ? 2 : 1;
-        if (!READ_GIT.has(t[j])) write = true;
+        if (!READ_GIT.has(t[j])) { write = true; gitWrite = true; }
       } else if (program === 'sed') {
         if (t.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place')) write = true;
       } else if (program === 'find') {
@@ -268,7 +269,7 @@ export function analyze(tool, toolInput = {}, cwd = process.cwd(), anchors = [])
   const full = ([p, base]) => path.resolve(base, expand(p));
   const paths = [...new Set(raw.map(full))].filter((p) => !broad(p, wide));
   const changed = new Set(raw.filter((r) => !copied.has(r)).map(full));
-  return { paths, write, reads: paths.filter((p) => !changed.has(p)) };
+  return { paths, write, git: gitWrite, reads: paths.filter((p) => !changed.has(p)) };
 }
 
 /** Workflow hook denials of this turn, kept in thread state. */
@@ -432,6 +433,7 @@ export function transcriptDenials(transcriptPath, since = '') {
  * a refused write to the same path locks: a read finds the cause, and a refused read locked every later read of the
  * folder, so one false positive of a heuristic check stopped the turn (operator 2026-11-08, hooks review). A harness
  * refusal by the operator also locks reads after a refused read; a permission rule of the settings locks like a hook.
+ * A file tool that a workflow hook refused may come again on the same file: the same checks judge the corrected call.
  * `own(path)` marks the thread's own work files (scratch/): a refusal elsewhere never closes them (5 of 13 locks wrote
  * into the project's scratch/, audit M2 2026-11-11).
  */
@@ -442,6 +444,7 @@ export function bypassOf({ tool, toolInput = {}, cwd = process.cwd(), anchors = 
   if (!cur.paths.length) return null;
   for (const d of denials) {
     if (d.key === key) continue;
+    if (!d.harness && !d.rule && d.tool === tool && FILE_WRITE_TOOLS.includes(tool)) continue;
     const prev = d.paths ? { paths: d.paths, write: d.write } : analyze(d.tool, d.input, cwd, anchors);
     // A refusal by the operator in the dialog is the operator's decision: it locks reads too.
     if (d.harness ? prev.write && !cur.write : !prev.write || !cur.write) continue;

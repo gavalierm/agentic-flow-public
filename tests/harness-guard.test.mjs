@@ -59,5 +59,40 @@ test('P-013/P-054: cd $_ goes to the folder of the command before; a refused bra
     assert.notEqual(decision(read), 'deny', reason(read));
     const again = bash(fx, `cp ${src} ${path.join(fx.brain, 'memory', 'new.md')}`);
     assert.equal(decision(again), 'deny');
+    // Another program that no write rule reads still meets the lock of the refused target.
+    const other = bash(fx, `python3 -c "import sys; open(sys.argv[1], 'w').write('x')" ${path.join(fx.brain, 'memory', 'new.md')}`);
+    assert.match(reason(other), /P-054/);
   } finally { fx.cleanup(); }
+});
+
+// Night watch 2026-12-31: a refusal for a part of the command (sudo, grep -r over the domain) closed every file the command
+// named, so the same command without that part was a bypass: 26 locks in 14 days, none on a real one.
+test('P-054: a refusal for sudo locks nothing, a refused write stays closed; a corrected Edit of the refused file is judged again', () => {
+  const fx = setup();
+  const away = `${fx.root}-other`;
+  try {
+    const log = path.join(fx.project, 'app.log');
+    fs.writeFileSync(log, 'x\n');
+    fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    const refused = bash(fx, `cat ${log}; sudo -n journalctl -n 5`);
+    assert.match(reason(refused), /sudo is not allowed/);
+    const read = bash(fx, `pgrep -af node; cat ${log}`);
+    assert.doesNotMatch(reason(read), /P-054/);
+    // The refused write itself stays closed for a program no write rule reads: a redirect with $(pwd), and a git command
+    // (no recognised write) in the brain of another domain.
+    const other = path.join(away, 'brain');
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(away, '.agentic-domain'), '{"brain":"brain"}');
+    fx.git(other, 'init', '-q');
+    for (const [cmd, file] of [['echo x >> "$(pwd)/CLAUDE.md"', path.join(fx.project, 'CLAUDE.md')], [`cd ${other} && git checkout main policy.json > ${path.join(fx.project, 'co.log')}`, path.join(other, 'policy.json')]]) {
+      fs.writeFileSync(file, '{}\n');
+      assert.equal(decision(bash(fx, cmd)), 'deny', cmd);
+      assert.match(reason(bash(fx, `python3 w.py ${file}`)), /P-054/, cmd);
+    }
+    const edit = (file, text) => fx.hook('pre-tool-use.mjs', { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'x', new_string: text } });
+    const code = path.join(fx.project, 'a.mjs');
+    fs.writeFileSync(code, 'x\n');
+    assert.match(reason(edit(code, `const password = "${['Xk29fjQ8', 'sLw0Zr7T'].join('')}";`)), /^a secret /);
+    assert.doesNotMatch(reason(edit(code, 'const password = process.env.P;')), /P-054/);
+  } finally { fx.cleanup(); fs.rmSync(away, { recursive: true, force: true }); }
 });

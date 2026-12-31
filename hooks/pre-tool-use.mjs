@@ -1942,14 +1942,30 @@ export const HIDDEN_LINKS_REASON = (links) => `this turn wrote ${links.length} l
 // flow-public#45: a dialog right after the operator's answer covers the thread again before the operator sees what the answer did.
 export const CHAINED_DIALOG_REASON = (written) => `the operator answered a dialog in this turn and the turn has written only ${written} characters of text since: this dialog would cover the thread again (T3 shows the dialog in place of the composer, on the phone over the thread), so the operator would not see what the answer decided. Write in the reply text what the answer decided and what you did with it, then ask; put all remaining items into this one dialog (up to 4 questions) instead of one dialog after another. A follow-up the answer itself needs: ask the same dialog again, a repeat passes (P-061, flow-public#45)`;
 
+/**
+ * A refusal for a program of the command (sudo, a recursive grep, a secret on the output), not for a target: it
+ * locks nothing (P-054). Its way is the same command without that program, and the same check guards every call.
+ */
+const PROGRAM_REFUSALS = new WeakSet();
+function programDeny(reason) {
+  const out = permissionOutput('deny', reason);
+  PROGRAM_REFUSALS.add(out);
+  return out;
+}
+
+/** The paths a shell command is known to write, edit or remove: what a refusal of the command locks (P-054). */
+function writtenPaths(command, cwd) {
+  const cmd = String(command || '');
+  return [...new Set([...shellWrites(cmd, cwd), ...bashEdits(cmd, cwd), ...bashTargets(cmd, cwd)].map((p) => path.resolve(cwd, p)))].filter((p) => !p.startsWith('/dev/'));
+}
+
 // flow-public#43: a permission rule refused a compound command (`cd <project> && mkdir -p scratch/s && cp <deployed skill>
 // scratch/s/ && diff scratch/s/x <brain copy>`) and every path it named counted as a refused write, so a later script that
 // only read the deployed file and wrote scratch/ was locked. The harness does not say which path the rule hit: a rule
 // refusal of a shell command locks the paths the command writes; one without a recognised write target keeps all its paths.
 function ruleWrites(d, cwd) {
   if (!d.rule || d.paths || !(d.tool === 'Bash' || d.tool === 'PowerShell')) return d;
-  const cmd = String(d.input?.command || '');
-  const paths = [...new Set([...shellWrites(cmd, cwd), ...bashEdits(cmd, cwd), ...bashTargets(cmd, cwd)].map((p) => path.resolve(cwd, p)))].filter((p) => !p.startsWith('/dev/'));
+  const paths = writtenPaths(d.input?.command, cwd);
   return paths.length ? { ...d, paths, write: true } : d;
 }
 
@@ -2297,30 +2313,22 @@ export function run(input) {
   // guards every call.
   // Nor does the catalog reminder: the first listing of a source is refused once and the same command passes again (its
   // own words); its lock closed every path of the call, a memory record too, for the rest of the turn (doma-pc 2026-11-16).
-  if (decision === 'deny' && state && !/ adds ignored files too |\(policy harness\.(?:subagent_)?deny_commands of the brain\)$|\(P-042, D-0042\)$|^katalóg: pre dáta v /.test(out.hookSpecificOutput.permissionDecisionReason || '')) {
+  if (decision === 'deny' && state && !PROGRAM_REFUSALS.has(out) && !/ adds ignored files too |\(policy harness\.(?:subagent_)?deny_commands of the brain\)$|\(P-042, D-0042\)$|^katalóg: pre dáta v /.test(out.hookSpecificOutput.permissionDecisionReason || '')) {
     const found = analyze(tool, toolInput, cwd, anchors);
-    const write = found.write;
-    // A P-052 refusal (write outside the project) is about the outside target only: the way it names, a work file in
-    // scratch/, may touch the other paths of the call (alice 2026-11-07: a patch script in the system temp dir locked
-    // the repo files it was to change for the rest of the turn, and the work stopped until the operator wrote "up").
     const reasonText = out.hookSpecificOutput.permissionDecisionReason;
-    // The refusal is about the write target outside, not about what the call only reads there (agentic-flow-public#16:
-    // `grep <brain skills> > D:/tmp_$s.txt` refused, then reading the same skills was locked as a bypass).
-    const cmd = String(toolInput.command || '');
+    // What a shell call writes is locked, not what it reads or runs (14 days: 26 locks, none on a real bypass; one exception
+    // per reason was added five times before, 2026-11-07 to 2026-12-25). A git write or chmod names its targets as plain
+    // operands, so a command with one, or without any recognised write, keeps all its paths; a tool of the flow is no target.
     const shell = tool === 'Bash' || tool === 'PowerShell';
-    const writes = [...new Set((shell ? [...shellWrites(cmd, cwd), ...bashEdits(cmd, cwd), ...bashTargets(cmd, cwd)] : found.paths).map((p) => path.resolve(cwd, p)))];
-    // report-aac01f34 (2026-12-21): a tool of the flow the call only runs is no target. The lock held bin/browser.mjs of
-    // a refused run, and save.mjs and timer.mjs, the ways the refusal names, were then refused as a bypass (their folder).
-    let paths = found.paths.filter((p) => !(isInside(PLUGIN_ROOT, path.resolve(cwd, p)) && !writes.includes(path.resolve(cwd, p))));
-    if (/ is outside the (project|domain)/.test(reasonText)) {
-      paths = writes.filter((p) => !p.startsWith('/dev/') && !insideProject(ctx, p));
-      if (!paths.length) paths = found.paths.filter((p) => !insideProject(ctx, p));
-    }
-    // alice 2026-12-25: a refused write into brain is about the brain target; the project files the call only read stay open.
-    if (/^shell write into brain /.test(reasonText)) {
-      const inBrain = writes.filter((p) => isInside(ctx.brainDir, p) && !brainWritable(ctx, p));
-      if (inBrain.length) paths = inBrain;
-    }
+    const cmd = shell ? expandKnownDirs(toolInput.command || '', cwd, ctx) : '';
+    const written = shell ? writtenPaths(cmd, cwd) : [];
+    const named = shell ? found.paths.filter((p) => !isInside(PLUGIN_ROOT, p)) : found.paths;
+    const write = found.write || written.length > 0;
+    let paths = written.length && !found.git && !gitWriteDirs(cmd, cwd).length && !modeChangeTargets(cmd, cwd).length ? written : [...new Set([...written, ...named])];
+    // A refusal about one kind of target locks that kind: the way it names may write the other files of the call.
+    const only = (fits) => { paths = [...new Set([...paths, ...named])].filter(fits); };
+    if (/ is outside the (project|domain)/.test(reasonText)) only((p) => !insideProject(ctx, p));
+    if (/^shell write into brain /.test(reasonText)) only((p) => isInside(ctx.brainDir, p) && !brainWritable(ctx, p));
     // The refusal of a shown image is about the images only (report-aac01f34): the same run into a new folder is its way.
     if (/ image\(s\) this thread showed in T3 /.test(reasonText)) paths = shownTargets(state[SHOWN_FIELD], [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))]);
     // A secret refusal names local/tajomstva/ as its way: locking it closed the place it sends the secret to (report-123b3205).
@@ -2483,7 +2491,7 @@ function pathChecks(input, ctx, cwd) {
     // reader command over a source in a session is refused with it, the repeat passes.
     if (cat?.remind) return permissionOutput('deny', cat.remind);
     const forbidden = deniedCommand(cmd, policy.harness?.deny_commands, cwd) || browserInstall(cmd, cwd) || wideGrep(cmd, cwd) || secretPrint(cmd) || webStopped(cmd, ctx);
-    if (forbidden) return permissionOutput('deny', forbidden);
+    if (forbidden) return programDeny(forbidden);
     const targets = bashTargets(cmd, cwd);
     const edits = bashEdits(cmd, cwd);
     const strayFile = (t) => fs.existsSync(t) && !fs.statSync(t).isDirectory() && ['untracked', 'ignored by git'].includes(classifyTarget(t).reason);
@@ -2525,11 +2533,6 @@ function pathChecks(input, ctx, cwd) {
     // report-23589fde: a secret file this thread got from request_secret is its own to remove (the state is read only for
     // a path of that form).
     const ownSecret = (t) => Boolean(ctx.thread) && isT3SecretFile(t) && ownSecretFile(readThreadState(ctx.brainDir, ctx.thread), t);
-    const sudo = sudoDenied(ctx, cmd);
-    if (sudo) return permissionOutput('deny', sudo);
-    // A domain move writes outside the domain (mv of the domain, ~/.claude history and trust): the operator's step, confirmed
-    // with the exact command; the plan (--dry) needs nothing (carol 2026-11-09).
-    if (runsDomainMove(cmd)) return needsConsent( `domain-move.mjs moves a domain folder and writes into ~/.claude outside the domain (P-052): the operator confirms this exact command; show the plan first (domain-move.mjs <dir> --dry)`);
     const marker = domainMarkerWrite(ctx, [...targets, ...edits, ...shellWrites(cmd, cwd)]) || servicesWrite([...targets, ...edits, ...shellWrites(cmd, cwd)], process.env, outsideAllowed(ctx));
     if (marker) return permissionOutput('deny', marker);
     if (boundaryActive(ctx)) {
@@ -2537,8 +2540,17 @@ function pathChecks(input, ctx, cwd) {
       const outside = [...writes.filter((w) => w.sure).map((w) => w.path), ...edits, ...targets, ...modes].find((t) => !t.startsWith('/dev/') && !insideProject(ctx, t)
         && !ownSecret(t));
       if (outside) return permissionOutput('deny', `command writes ${outsideReason(ctx, outside)}`);
+    }
+    // After the refusals about a target (a refusal for sudo locks nothing, so it must not hide one) and before every
+    // question of consent: sudo is opened only by the policy, not by a yes in a dialog (D-0002).
+    const sudo = sudoDenied(ctx, cmd);
+    if (sudo) return programDeny(sudo);
+    // A domain move writes outside the domain (mv of the domain, ~/.claude history and trust): the operator's step, confirmed
+    // with the exact command; the plan (--dry) needs nothing (carol 2026-11-09).
+    if (runsDomainMove(cmd)) return needsConsent( `domain-move.mjs moves a domain folder and writes into ~/.claude outside the domain (P-052): the operator confirms this exact command; show the plan first (domain-move.mjs <dir> --dry)`);
+    if (boundaryActive(ctx)) {
       // An output option of a program the table does not know: maybe a write, so the operator decides (hooks review C3).
-      const guess = writes.find((w) => !w.sure && !insideProject(ctx, w.path));
+      const guess = shellWriteTargets(cmd, cwd).find((w) => !w.sure && !insideProject(ctx, w.path));
       if (guess) return needsConsent( `command may write ${toPosix(guess.path)} (an output option of a program the hook does not know) outside ${ctx.domain ? `the domain ${toPosix(ctx.domain.root)}` : 'the project'}; work files go to ${workDirText(ctx)}/ (P-052)`);
     }
     const guard = guardConfigWrite(ctx.projectDir, [...shellWrites(cmd, cwd), ...edits, ...targets]);
