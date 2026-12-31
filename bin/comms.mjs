@@ -140,8 +140,12 @@ function listItems(ctx) {
   return items.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 }
 
+/** Where the sender's thread runs. The name of a sender is the name of a key: a shared brain kept the name of a colleague after a merge and
+ * the operator's own thread was reported to them as another operator's (2026-12-31). The machine is what the mail knows. */
+const senderMachine = (m) => { const on = m.thread_machine || m.from_machine; return on ? ` on ${sameMachine(on) ? 'this machine' : on}` : ''; };
+
 function header(m) {
-  const from = `${m.sender || '?'}${m.from_project && m.from_topic ? ` (${m.from_project}/${m.from_topic})` : ''}${m.thread_id ? ` thread ${m.thread_id}` : ''}`;
+  const from = `${m.sender || '?'}${m.from_project && m.from_topic ? ` (${m.from_project}/${m.from_topic})` : ''}${m.thread_id ? ` thread ${m.thread_id}` : ''}${senderMachine(m)}`;
   const to = m.to_thread ? `to thread ${m.to_thread}` : `to ${m.project}/${m.topic}`;
   const status = m.status && m.status !== 'picked' ? ` | ${m.status}${m.resolution ? `/${m.resolution}` : ''}` : '';
   return `${m.id} | ${m.level}${m.level_raised_from ? ` (raised from ${m.level_raised_from})` : ''} | from ${from} | ${to}${m.reply_to ? ` | reply_to ${m.reply_to} | state ${replyStateOf(m)}${m.wait_for ? ` (na ${m.wait_for})` : ''}` : ''}${m.cancels ? ` | cancels ${m.cancels}` : ''}${status} | ${m.created_at}`;

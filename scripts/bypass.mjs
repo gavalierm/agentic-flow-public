@@ -316,6 +316,18 @@ export function sessionTranscript(sessionId, env = process.env) {
   return null;
 }
 
+/** The model of the last answer of the main agent in a transcript, or null. */
+export function sessionModel(transcriptPath) {
+  for (const line of (transcriptTail(transcriptPath) || '').split('\n').reverse()) {
+    if (!line.includes('"assistant"')) continue;
+    try {
+      const m = JSON.parse(line);
+      if (m.type === 'assistant' && !m.isSidechain && /^[a-z]/.test(m.message?.model || '')) return m.message.model;
+    } catch { /* the first line of the tail is cut */ }
+  }
+  return null;
+}
+
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /**

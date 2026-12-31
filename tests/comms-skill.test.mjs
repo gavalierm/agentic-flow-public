@@ -89,7 +89,7 @@ test('assist and reply between two threads; list takes nothing, receive --id sho
     comms.expireCache(fx.brainB);
     assert.equal(fx.runB('comms.mjs', ['count']).stdout.trim(), 'mail: 1');
     const got = fx.runB('comms.mjs', ['receive']);
-    assert.match(got.stdout, new RegExp(`\\| assist \\| from alice \\(project/alpha\\) thread a1 \\| to thread b2 \\| reply_to ${id}`));
+    assert.match(got.stdout, new RegExp(`\\| assist \\| from alice \\(project/alpha\\) thread a1 on this machine \\| to thread b2 \\| reply_to ${id}`));
     assert.match(got.stdout, /ANSWER users/);
     assert.match(fx.runB('comms.mjs', ['status']).stdout, /^obligations: nothing owed, nothing awaited$/m, 'a read reply is done: b2 owes and awaits nothing');
     const replyId = /^(\S+) \| assist/m.exec(got.stdout)[1];

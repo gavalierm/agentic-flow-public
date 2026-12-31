@@ -235,6 +235,20 @@ const RIGHTS_SUBJECT = /(?:^|-)(?:opravneni|hesl[aou]|hesiel|password|permission
 export const rightsSubject = (...texts) => texts.some((t) => RIGHTS_SUBJECT.test(plainName(t)));
 /** The class whose model a topic runs on: its own, or topics.rights_class for work on access rights. */
 const modelClass = (ctx, topic, cls) => (topic?.rights ? ctx?.policy?.topics?.rights_class : cls);
+/**
+ * `model` is weaker than the one for work on access rights: its family is the one the policy gives to another class or to
+ * workers. A family the policy does not name, or no model, is not judged.
+ */
+export function weakForRights(ctx, model) {
+  const p = ctx?.policy || {};
+  const strong = p.topics?.rights_class;
+  if (!strong || !model) return false;
+  const family = (m) => String(m || '').toLowerCase().split(/[^a-z]+/).filter((w) => w && w !== 'claude');
+  const of = (cls) => { const c = topicClass(ctx, cls); return [...family(c?.thread.model), ...family(c?.subagent_model)]; };
+  const good = of(strong);
+  const weak = [...Object.keys(TOPIC_CLASSES).flatMap(of), ...family(p.subagents?.default_model)].filter((f) => !good.includes(f));
+  return family(model).some((f) => weak.includes(f));
+}
 /** Model of a worker for work of class `cls` in the topic; null when the policy names none. */
 export function workerModel(ctx, topic, cls = null) {
   const model = topicClass(ctx, modelClass(ctx, topic, cls))?.subagent_model;

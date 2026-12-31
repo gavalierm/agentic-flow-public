@@ -114,3 +114,20 @@ test('write boundary: the home folder as a variable or a bare ~, dd of=, chmod a
   for (const c of ['git -C /repo reset --hard HEAD~1', 'git -c a.b=c -C /repo push --force', 'git --git-dir=/r/.git reset --hard']) assert.ok(historyOperation(c, asks), c);
   assert.equal(historyOperation('git -C /repo status', asks), null);
 });
+
+test('rights.mjs check: a session on a weaker model is refused, the model of the rights class and a run without an agent pass', () => {
+  const fx = setup();
+  try {
+    const dir = path.join(fx.root, 'claude', 'projects', 'p');
+    fs.mkdirSync(dir, { recursive: true });
+    const check = (model) => {
+      if (model) fs.writeFileSync(path.join(dir, 's1.jsonl'), `${JSON.stringify({ type: 'assistant', message: { model } })}\n${JSON.stringify({ type: 'assistant', message: { model: '<synthetic>' } })}\n`);
+      Object.assign(fx.env, { CLAUDE_CONFIG_DIR: path.join(fx.root, 'claude'), CLAUDE_CODE_SESSION_ID: model ? 's1' : '' });
+      return fx.run('rights.mjs', ['check']);
+    };
+    const weak = check('claude-sonnet-5-6');
+    assert.equal(weak.status, 1);
+    assert.match(weak.stderr, /runs on claude-sonnet-5-6.*--rights/);
+    assert.deepEqual([check('claude-haiku-5-5').status, check('claude-opus-5-6').status, check(null).status], [1, 0, 0]);
+  } finally { fx.cleanup(); }
+});
