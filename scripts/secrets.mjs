@@ -138,6 +138,14 @@ function secretLike(v, afterSeparator) {
   return /\d/.test(v) || (afterSeparator && v.length >= 10 && kinds >= 3);
 }
 
+/**
+ * A bare number that a field of another name holds (report-09ae94bc: "token …_expires_in = 604800" is a validity in seconds):
+ * the name next to the value says what it is, not the word before it. A name that ends in a secret word (`…_pin`) counts.
+ */
+const FIELD_NAME_RE = /^[A-Za-z][A-Za-z0-9]*(?:[_.-][A-Za-z0-9]+)+$|^[a-z]+[A-Z][A-Za-z0-9]*$/;
+const SECRET_NAME_RE = /(?:pass(?:word|wd|phrase)?|pwd|heslo|token|secret|key|kluc|psk|pin|code)$/i;
+const numberOfField = (name, value) => /^\d+$/.test(value) && FIELD_NAME_RE.test(name) && !SECRET_NAME_RE.test(name);
+
 // Names in a .env that hold an address or an identifier, not a secret; every other name counts as a secret.
 const PLAIN_KEY_RE = /(^|_)(id|url|uri|host|user|username|login|email|name|port|dir|path|db|region|zone|site|domain)$/i;
 const heldLike = (v) => v.length >= 8 && !/\s/.test(v) && !PLACEHOLDER_RE.test(v) && !NOT_SECRET_RE.test(v) && !/^([a-z+]+:\/\/|~|\.{0,2}\/)|^[^@]+@[^@]+\.\w+$/i.test(v)
@@ -187,6 +195,8 @@ export function secretInReply(text, held = []) {
     for (let i = 0; i < Math.min(parts.length, 5); i++) {
       const separated = VALUE_SEPARATORS.has(parts[i].toLowerCase());
       const value = separated ? parts[i + 1] && unquote(parts[i + 1]) : quoted(parts[i]) ? unquote(parts[i]) : null;
+      const field = /^([^=:]+)[=:](.+)$/.exec(value || '')?.slice(1) || [unquote((separated && parts[i - 1]) || ''), value || ''];
+      if (numberOfField(...field)) continue;
       if (value && secretLike(value, separated)) return { word: m[1], length: value.length };
     }
   }

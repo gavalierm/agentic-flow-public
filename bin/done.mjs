@@ -411,6 +411,27 @@ function operatorOnly(ctx, what) {
   return `${what} refused: only on the operator's instruction (spec 5.2, 5.4, 10.6 item 4), and this turn was started by a message; ask the operator (${ASK_MARK}), nothing written${bellContinuation(ctx.brainDir, ctx.thread)}`;
 }
 
+/**
+ * The copies of the topic end with it, and with them every file that is in no commit. Asked once, before anything is
+ * written, merged or removed (report-ff2019fb, 2026-12-31: finished graphics git did not track went with the worktree;
+ * only --cancel looked at such files). Files git ignores do not count. A copy that stays (--keep-copy) loses nothing.
+ */
+function refuseLooseFiles(ctx, id, topic, what) {
+  const copies = [];
+  if (hasTypeTriage(ctx.brainDir)) for (const name of targetRepos(ctx, topic).list) copies.push(copyIn(ctx, id, topic, name));
+  else if (hasCodeCopy(topic)) copies.push(topic.copy ? path.resolve(ctx.projectDir, topic.copy) : codeCopyPath(ctx, id));
+  for (const copy of new Set(copies)) {
+    if (!copy || !fs.existsSync(path.join(copy, '.git'))) continue;
+    const entry = worktreeEntry(copy);
+    if (entry && !fs.existsSync(entry)) continue; // no repository any more: mergeCode says what to do with it
+    finishWorktree(copy);
+    const loose = git(['-c', 'core.quotepath=off', 'status', '--porcelain'], { cwd: copy });
+    if (!loose.ok) fail(`${what}: git cannot read the copy ${toPosix(copy)} (${loose.stderr.split('\n')[0]}); nothing written, nothing removed`);
+    const rows = loose.stdout.split('\n').filter(Boolean).map((l) => l.replace(/^\s*\S{1,2}\s+/, ''));
+    if (rows.length) fail(`${what}: the copy ${toPosix(copy)} ends with the topic and has ${rows.length} path(s) that are in no commit: ${rows.slice(0, 10).join(', ')}${rows.length > 10 ? ', …' : ''}. Commit what is a result into ${topicBranch(id)}, remove what is not needed, then run it again; nothing written, nothing removed`);
+  }
+}
+
 function doneTopic(ctx, id) {
   const cancel = !!args.cancel;
   if (cancel) {
@@ -434,6 +455,7 @@ function doneTopic(ctx, id) {
   // (agent-alice/D-0094: the refusal armed a timer and a new turn for the same step). The supervisor's instruction is no
   // message of another agent: its turn may close the topic within the mandate (plan O7, spec 5.2).
   else if (isWakeTurn(ctx.brainDir, ctx.thread) && !supervisorTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread) && !ownStepRequested(ctx.brainDir, ctx.thread, id, 'done')) fail(`done --topic refused: this turn was started by a message, not the operator, and the operator approved nothing in a dialog of it (P-047, D-0011; ${ASK_MARK})${bellContinuation(ctx.brainDir, ctx.thread)}`);
+  if (cancel || !args['keep-copy']) refuseLooseFiles(ctx, id, topic, `done --topic${cancel ? ' --cancel' : ''} ${id}`);
   // P-078: before the work files of the topic end, what is worth keeping from them is saved (or the close is refused).
   saveBeforeClose(ctx, id, { own: !cancel });
   if (hasTypeTriage(ctx.brainDir)) return cancel ? cancelTopic3(ctx, id, topic) : doneTopic3(ctx, id, topic, knowledge);
@@ -762,14 +784,12 @@ function doneTopic3(ctx, id, topic, knowledge) {
 /** A cancelled topic (spec 5.4) keeps its commits: its branch on origin, or in a repo without one. Returns the names of those repos. */
 function leaveBranches(ctx, id, topic, names) {
   // The topic branch goes to origin before its worktree is removed (it stays there, 5.4). A repo without origin keeps the
-  // branch locally: the cancel removed it with the copy and said "stays on origin" (audit 2026-11-22). A file of the
-  // copy that is in no commit would go with the copy: the cancel stops first.
+  // branch locally: the cancel removed it with the copy and said "stays on origin" (audit 2026-11-22). Files in no
+  // commit stopped the cancel before (refuseLooseFiles).
   const local = new Set();
   for (const name of names) {
     const dir = targetRepoDir(ctx, name);
     const copy = dir ? copyIn(ctx, id, topic, name) : null;
-    const loose = copy ? git(['status', '--porcelain'], { cwd: copy }).stdout.split('\n').filter(Boolean) : [];
-    if (loose.length) fail(`done --topic --cancel ${id}: ${name}: the copy ${toPosix(copy)} has ${loose.length} file(s) that are in no commit (${loose.slice(0, 3).map((l) => l.replace(/^\s*\S{1,2}\s+/, '')).join(', ')}${loose.length > 3 ? ', …' : ''}); commit them into ${topicBranch(id)} or remove them in the copy first; nothing removed`);
     if (dir && git(['remote', 'get-url', 'origin'], { cwd: dir }).ok) {
       const pushed = pushTopicBranch(dir, copy, topicBranch(id));
       if (pushed) fail(`done --topic --cancel ${id}: ${name}: ${pushed}; nothing removed`);

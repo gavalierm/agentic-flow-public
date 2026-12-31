@@ -94,6 +94,9 @@ test('a reply that writes out a secret value is blocked once at Stop, a path or 
   const reason = violationOf({ msg, reply: {}, facts: [], alarms: { awaiting: [] } });
   assert.match(reason, /secret value \(Heslo, 10 characters\).*do not write it again.*request_secret/);
   assert.doesNotMatch(reason, /8172635409/, 'the reason does not repeat the value');
+  // report-09ae94bc: the validity of a token in seconds is no secret; a PIN and a number in a field of a secret are.
+  for (const ok of ['token refresh_token_expires_in = 604800', 'token: `expires_in=604800`', 'token má expiresIn: 604800']) assert.equal(secretInReply(ok), null, ok);
+  for (const bad of ['PIN: 604812', 'heslo wifi_pin = 604812', 'heslo wifi_pw = Ab604812']) assert.ok(secretInReply(bad), bad);
 });
 
 // Review of ECC 2026-12-24: text a person cannot see goes into the context of every later session with a skill.

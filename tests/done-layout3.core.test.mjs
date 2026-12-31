@@ -134,6 +134,28 @@ test('protected target branch: outputs go to topic/<t>--obsah, done asks for the
   } finally { fx.cleanup(); }
 });
 
+// report-ff2019fb (2026-12-31): the close removed the worktree with finished results git did not track; the branch had no commit.
+test('done --topic: a file of the copy that is in no commit stops the close before anything is written or removed', () => {
+  const fx = domain3({ web: false });
+  try {
+    fx.thread();
+    assert.equal(fx.run('topic.mjs', ['create', 'u1', '--subject', 'Grafika', '--class', 'code']).status, 0);
+    const copy = path.join(fx.root, '.worktrees', 'project', 'u1');
+    const loose = path.join(copy, 'vystupy', 'grafiky', 'prianie-č1.png');
+    fs.mkdirSync(path.dirname(loose), { recursive: true });
+    fs.writeFileSync(loose, 'png');
+    let r = fx.run('done.mjs', DONE);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stderr, /in no commit: .*vystupy/);
+    assert.ok(fs.existsSync(loose), 'the result stays');
+    assert.ok(fx.exists('topics/u1/.tema.json'), 'the topic stays');
+    fs.rmSync(path.join(copy, 'vystupy'), { recursive: true });
+    r = fx.run('done.mjs', DONE);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!fs.existsSync(copy), 'nothing the flow writes into the copy blocks the close');
+  } finally { fx.cleanup(); }
+});
+
 test('done --cancel: only on the operator\'s instruction; no merge, the topic and its worktree end, the branch stays on origin', () => {
   const fx = domain3({ web: false });
   try {
