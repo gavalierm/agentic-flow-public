@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { spawnTarget, WELCOME_LINE } from './topic.mjs';
+import { WELCOME_LINE } from './topic.mjs';
+import { runCommand } from './spawn-target.mjs';
 import { toPosix } from './util.mjs';
 import { domainRootBrainDir } from './layout.mjs';
 import { domainRepos } from './repo-knowledge.mjs';
@@ -101,8 +102,7 @@ export function welcomeMessage(name, repo, { adopted = false, repos = null } = {
 export function runCli(command, extra, { run = spawnSync, platform = process.platform, input } = {}) {
   const cmd = String(command || '').trim().split(/\s+/).filter(Boolean);
   if (!cmd.length) return { ok: false, reason: 'command not set' };
-  const t = spawnTarget(cmd[0], [...cmd.slice(1), ...extra], { platform });
-  const r = run(t.file, t.args, { encoding: 'utf8', input, timeout: 30000, shell: t.shell });
+  const r = runCommand([...cmd, ...extra], { run, platform, input, timeout: 30000 });
   if (r.error) return { ok: false, reason: r.error.code === 'ENOENT' ? `${cmd[0]} not found on this machine` : r.error.message };
   return { ok: r.status === 0, status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || ''), reason: (String(r.stderr || '') || `exit ${r.status}`).trim().split('\n').find((l) => /error|exists/i.test(l)) || `exit ${r.status}` };
 }

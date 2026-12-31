@@ -25,6 +25,7 @@ import { checkOverlap, topicScopeText } from './overlap.mjs';
 import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
 import { topicTitle } from './thread-title.mjs';
+import { runCommand } from './spawn-target.mjs';
 import { t3Account } from './t3-projects.mjs';
 import { sensitiveContent } from './secrets.mjs';
 
@@ -528,48 +529,6 @@ export function topicThreadMessage(topic, { task = null, supervisor = null, repo
   ].join('\n');
 }
 
-/**
- * Command to spawn on this platform. Windows: spawnSync finds only `<name>.exe` by itself, an npm shim `t3.cmd` gives
- * ENOENT (Windows instance 2026-11-07, agentic-flow-public#10): the name is resolved over PATH and PATHEXT, a .cmd/.bat runs
- * through the shell with quoted arguments.
- */
-/**
- * The T3 CLI when `t3` is not in PATH (doma-pc 2026-11-16: connect said "t3 not found on this machine"): T3 gives its
- * threads T3CODE_CLI_PATH and installs the CLI as ~/.t3/bin/t3 (Windows t3.cmd) without adding it to PATH; the mail's
- * wake module finds it the same way. null when `t3` is in PATH or no fallback exists.
- */
-export function t3Cli({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
-  const win = platform === 'win32';
-  const sep = win ? ';' : ':';
-  const exts = win ? String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
-  const join = win ? path.win32.join : path.posix.join;
-  for (const dir of String(env.PATH || env.Path || '').split(sep).filter(Boolean)) for (const ext of exts) if (exists(join(dir, `t3${ext}`))) return null;
-  const home = env.USERPROFILE || env.HOME || '';
-  return [env.T3CODE_CLI_PATH, home && join(home, '.t3', 'bin', win ? 't3.cmd' : 't3')].find((f) => f && exists(f)) || null;
-}
-
-export function spawnTarget(name, args, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
-  if (name === 't3') name = t3Cli({ platform, env, exists }) || name;
-  // A .cmd/.bat spawns only through a shell (EINVAL without one, CVE-2024-27980), also with its full path (t3.cmd).
-  if (platform === 'win32' && /\.(cmd|bat)$/i.test(name) && /[\\/]/.test(name)) {
-    const q = (a) => `"${String(a).replace(/"/g, '""')}"`;
-    return { file: [name, ...args].map(q).join(' '), args: [], shell: true };
-  }
-  if (platform !== 'win32' || /[\\/]/.test(name) && path.extname(name)) return { file: name, args, shell: false };
-  const exts = path.extname(name) ? [''] : String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
-  const dirs = /[\\/]/.test(name) ? [''] : String(env.PATH || env.Path || '').split(';').filter(Boolean);
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const full = dir ? path.win32.join(dir, name + ext) : name + ext;
-      if (!exists(full)) continue;
-      if (!/\.(cmd|bat)$/i.test(full)) return { file: full, args, shell: false };
-      const q = (a) => `"${String(a).replace(/"/g, '""')}"`;
-      return { file: [full, ...args].map(q).join(' '), args: [], shell: true };
-    }
-  }
-  return { file: name, args, shell: false };
-}
-
 /** Where the first message of a topic's thread is kept when the CLI could not start it (fallback t3_thread_launch). */
 export function threadMessageFile(ctx, id) {
   return path.join(topicWorkDir(ctx.brainDir, ctx.projectDir, id), `topic-${id}-thread.md`);
@@ -620,8 +579,7 @@ export function startTopicThread(ctx, topic, run = spawnSync, { task = null, rep
   const model = (sel?.provider && sel.model) || null;
   const effort = (model && sel.effort) || null;
   const modelArgs = model ? ['--provider', sel.provider, '--model', model, ...(effort ? ['--option', `effort=${effort}`] : [])] : [];
-  const t = spawnTarget(cmd[0], [...cmd.slice(1), '--title', topicTitle(topic), ...modelArgs, where, '-'], { platform });
-  const r = run(t.file, t.args, { encoding: 'utf8', input, timeout: 30000, shell: t.shell });
+  const r = runCommand([...cmd, '--title', topicTitle(topic), ...modelArgs, where, '-'], { run, platform, input, timeout: 30000 });
   if (r.error || r.status !== 0) return failed((r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]);
   let thread = null;
   try {

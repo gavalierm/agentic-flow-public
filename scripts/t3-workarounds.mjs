@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { versionAtLeast, t3Runtime, t3Home as serverHome } from './t3-clear.mjs';
 import { THREAD_GONE } from './thread-title.mjs';
+import { runCommand } from './spawn-target.mjs';
 import { t3Account, t3Projects } from './t3-projects.mjs';
 
 export const REGISTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 't3-workarounds.json');
@@ -60,7 +61,7 @@ export async function checkUpstream(up, fetchImpl = globalThis.fetch) {
 /** `t3 thread show --json <thread>` must print the thread's title (thread-title.mjs reads .thread.title). */
 export function checkCliShow(t3Bin, thread, run = spawnSync) {
   if (!thread) return ['PENDING', 'no thread id (pass --thread or keep a provider log)'];
-  const r = run(t3Bin, ['thread', 'show', '--json', thread], { encoding: 'utf8', timeout: 15000 });
+  const r = runCommand([t3Bin, 'thread', 'show', '--json', thread], { run, timeout: 15000 });
   if (r.error || r.status !== 0) return ['FAIL', `${t3Bin} thread show --json ${thread}: ${(r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]}`];
   try {
     const d = JSON.parse(r.stdout);
@@ -71,7 +72,7 @@ export function checkCliShow(t3Bin, thread, run = spawnSync) {
 
 /** A missing thread must be named as gone (thread-title.mjs THREAD_GONE): the limit of automatic topics leaves its holder out. */
 export function checkCliGone(t3Bin, run = spawnSync) {
-  const r = run(t3Bin, ['thread', 'show', '--json', '00000000-0000-4000-8000-000000000000'], { encoding: 'utf8', timeout: 15000 });
+  const r = runCommand([t3Bin, 'thread', 'show', '--json', '00000000-0000-4000-8000-000000000000'], { run, timeout: 15000 });
   if (r.error) return ['FAIL', `${t3Bin} thread show: ${r.error.message}`];
   const text = `${r.stdout || ''}${r.stderr || ''}`.trim();
   if (r.status !== 0 && THREAD_GONE.test(text)) return ['OK', `${t3Bin} thread show names a missing thread as gone ("${text.split('\n')[0].slice(0, 80)}")`];

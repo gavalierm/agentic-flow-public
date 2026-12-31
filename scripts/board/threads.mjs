@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { loadPolicy } from '../config.mjs';
 import { t3ShowCommand } from '../thread-title.mjs';
+import { spawnTarget } from '../spawn-target.mjs';
 import { t3Home } from '../t3-clear.mjs';
 import { t3Projects, T3_COLORS, t3DefaultColor } from '../t3-projects.mjs';
 
@@ -25,7 +26,8 @@ function runJson(cmd, args, { env = process.env, timeout = THREADS_TIMEOUT_MS } 
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'ignore'], timeout }); } catch { resolve(null); return; }
+    const t = spawnTarget(cmd, args, { env });
+    try { child = spawn(t.file, t.args, { env, shell: t.shell, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout }); } catch { resolve(null); return; }
     try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch { /* not allowed or already gone */ }
     child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
     child.on('error', () => resolve(null));

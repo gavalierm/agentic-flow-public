@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { stems } from './rule-gate.mjs';
 import { ASK_MARK } from './consent.mjs';
+import { runCommand } from './spawn-target.mjs';
 
 export const TITLE_TIMEOUT_MS = 3000;
 
@@ -20,10 +21,10 @@ export function t3ShowCommand(policy, env = process.env) {
 }
 
 /** `<show command> <thread>`: { ok: true, data } (its JSON) or { ok: false, ran, text } (ran: the command ran and failed). */
-function showThread(policy, thread, { run = spawnSync, env = process.env, timeout = TITLE_TIMEOUT_MS } = {}) {
+function showThread(policy, thread, { run = spawnSync, env = process.env, timeout = TITLE_TIMEOUT_MS, platform } = {}) {
   const cmd = t3ShowCommand(policy, env);
   if (!cmd.length || !thread) return { ok: false, ran: false, text: 'no command' };
-  const r = run(cmd[0], [...cmd.slice(1), String(thread)], { encoding: 'utf8', timeout, env });
+  const r = runCommand([...cmd, String(thread)], { run, platform, env, timeout });
   if (r.error) return { ok: false, ran: false, text: r.error.message };
   if (r.status !== 0) return { ok: false, ran: true, text: `${r.stderr || ''} ${r.stdout || ''}`.replace(/\s+/g, ' ').trim() };
   try { return { ok: true, data: JSON.parse(r.stdout) }; } catch { return { ok: false, ran: false, text: 'output is no JSON' }; }

@@ -12,7 +12,7 @@ import { parsePrompt } from '../hooks/user-prompt-submit.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { threadTimers, recordWaker } from '../scripts/waker.mjs';
 import { dataPath } from '../scripts/layout.mjs';
-import { renameGate } from '../scripts/thread-title.mjs';
+import { renameGate, t3ThreadState } from '../scripts/thread-title.mjs';
 
 test('auto close: picks an idle topic that owes nothing or a settled thread, never work in progress; one ring per topic', () => {
   const fx = setup({ layout: 2 });
@@ -53,6 +53,11 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
     assert.equal(fx.run('topic.mjs', ['standing', 'finished', 'off', '--operator-approved'], th).status, 0);
     age('finished', 1);
     assert.deepEqual(ids(active), [], 'a topic changed a day ago waits');
+    // Operator 2026-12-31: settled and nothing owed closes after minutes; settled with an open question waits its day.
+    age('finished', 0.05); age('asks', 0.05); age('talk', 0.05);
+    const justSettled = (min) => () => ({ known: true, gone: false, settledAt: new Date(Date.now() - min * 60000).toISOString() });
+    assert.deepEqual([ids(justSettled(30)), ids(justSettled(2))], [['finished'], []]);
+    age('asks', 5); age('talk', 5);
     age('finished', 5);
     const holder = closeCandidates(ctx.brainDir, ctx.policy, { threadState: active })[0].thread;
     recordWaker(ctx.brainDir, holder, { kind: 'scheduler', id: 'scheduled-task:1', at: new Date().toISOString(), until: new Date(Date.now() + 14 * 86400000).toISOString() });
@@ -90,6 +95,18 @@ test('auto close: picks an idle topic that owes nothing or a settled thread, nev
 
 // Operator 2026-12-06: a thread whose one topic is finished is reused: the new topic replaces it here, the rename needs no
 // dialog. A wrong pick tells the agent to close a topic with work in it, so a topic with a next step is never replaced.
+// doma-pc 2026-12-31: `t3` is t3.cmd outside PATH there, a plain spawn gave ENOENT and no topic ever closed by itself.
+test('on Windows the state of a thread is read through t3.cmd', () => {
+  const fx = setup({ layout: 2 });
+  try {
+    const cmd = path.join(fx.project, 't3.cmd');
+    fs.writeFileSync(cmd, '');
+    const run = (file, args, o) => (o.shell && file.startsWith(`"${cmd}" "thread"`) ? { status: 0, stdout: '{"thread":{"settled":true,"settledAt":"2026-12-31T10:00:00Z"}}' } : { error: new Error('ENOENT') });
+    const policy = { thread_title: { command: 't3 thread show --json' } };
+    assert.equal(t3ThreadState(policy, 'th', { run, platform: 'win32', env: { PATH: '', T3CODE_CLI_PATH: cmd } }).settledAt, '2026-12-31T10:00:00Z');
+  } finally { fx.cleanup(); }
+});
+
 test('topic create in a thread with one finished topic replaces it; a topic with a next step is never replaced', () => {
   const fx = setup({ layout: 2 });
   try {

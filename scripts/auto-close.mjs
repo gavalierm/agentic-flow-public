@@ -8,6 +8,10 @@
 //   settled: T3 says the operator settled the holder thread `settled_days` (1) ago, also with open questions: the closing
 //            thread names them in its reply; the handover goes with the topic (data 2.1: the history of git keeps it).
 //            An ask does not help: those topics already wait for an answer nobody gives.
+//            A settled thread whose topic owes nothing has both words, of the operator and of the handover: it closes after
+//            `settled_done_minutes` (10). Operator 2026-12-31: "when we deploy something and confirm that it works, the topic
+//            must close"; that day 20 of 28 open topics of one brain were finished and settled, and waited for the day and
+//            for a sweep that took 3 topics in 6 hours.
 // The close itself is the work of the holder thread (the triage needs its judgment and removes work files outside git):
 // the sweep arms a thread timer with the step and rings the thread, as the wake module does for every timer (P-061). A
 // timer turn is no bell turn, so done --topic runs in it (P-047 untouched). The ring names the topic and the cause, and the
@@ -18,7 +22,7 @@
 // 2026-11-30); idle alone never closes it (a discussion owes nothing by its nature, spec 10.6).
 // Not closed here: topic main, a paused topic, a topic with a next step, a topic without a holder or with an archived
 // holder thread (the overview).
-// Cost (P-079): the prompt hook reads one small file; the sweep runs detached at most once in `sweep_hours` (6) per brain and rings
+// Cost (P-079): the prompt hook reads one small file; the sweep runs detached at most once in `sweep_hours` (1) per brain and rings
 // at most `max_per_sweep` (3) threads, because every ring is a model turn. T3 only (the CLI rings the thread).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,20 +33,21 @@ import { readTopics } from './records.mjs';
 import { dataPath } from './layout.mjs';
 import { workEnded, owesNothing, laterRun, SETTLE_OWN_HOW } from './topic.mjs';
 import { t3ThreadState } from './thread-title.mjs';
+import { runCommand } from './spawn-target.mjs';
 import { setTimer, clearTimer } from './waker.mjs';
 import { readJson, writeJson, parseArgs, sleepSync } from './util.mjs';
 import { isMain } from './hooks-io.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const DAY = 24 * 3600_000;
-const DEFAULTS = { idle_days: 3, settled_days: 1, sweep_hours: 6, max_per_sweep: 3, retry_days: 7 };
+const DEFAULTS = { idle_days: 3, settled_days: 1, settled_done_minutes: 10, sweep_hours: 1, max_per_sweep: 3, retry_days: 7 };
 const SEND_TIMEOUT_MS = 30_000;
 
 /** Settings of policy `topics.auto_close`; a trigger with 0 days is off. */
 export function autoCloseSettings(policy) {
   const p = { ...DEFAULTS, ...(policy?.topics?.auto_close || {}) };
   const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
-  return { idleMs: n(p.idle_days, 3) * DAY, settledMs: n(p.settled_days, 1) * DAY, sweepMs: n(p.sweep_hours, 6) * 3600_000, max: n(p.max_per_sweep, 3), retryMs: n(p.retry_days, 7) * DAY };
+  return { idleMs: n(p.idle_days, 3) * DAY, settledMs: n(p.settled_days, 1) * DAY, settledDoneMs: n(p.settled_done_minutes, 10) * 60_000, sweepMs: n(p.sweep_hours, 1) * 3600_000, max: n(p.max_per_sweep, 3), retryMs: n(p.retry_days, 7) * DAY };
 }
 
 /** The time of the last write in the folder of a topic (its handover and record; a turn writes its state there). */
@@ -65,12 +70,13 @@ const days = (ms) => Math.max(1, Math.round(ms / DAY));
 export function closeCandidates(brainDir, policy, { now = Date.now(), skipThread = null, threadState = (thread) => t3ThreadState(policy, thread, { timeout: 15_000 }) } = {}) {
   const s = autoCloseSettings(policy);
   if (!s.idleMs && !s.settledMs) return [];
-  const least = Math.min(s.idleMs || Infinity, s.settledMs || Infinity);
+  // The settle counts after a day, for a topic that owes nothing after minutes; 0 days: this trigger is off.
+  const settledAfter = (t) => (!s.settledMs ? Infinity : owesNothing(t) ? Math.min(s.settledDoneMs, s.settledMs) : s.settledMs);
   const out = [];
   const topics = readTopics(brainDir)
     .filter((t) => t.holder?.thread && t.holder.thread !== skipThread && sameMachine(t.holder.machine) && workEnded(t))
     .map((t) => ({ t, idle: now - lastChange(brainDir, t.id) }))
-    .filter((x) => x.idle >= least && x.idle < now)
+    .filter((x) => x.idle >= Math.min(s.idleMs || Infinity, settledAfter(x.t)) && x.idle < now)
     .sort((a, b) => b.idle - a.idle);
   for (const { t, idle } of topics) {
     if (out.length >= s.max) break;
@@ -83,7 +89,7 @@ export function closeCandidates(brainDir, policy, { now = Date.now(), skipThread
     const st = threadState(thread);
     if (!st?.known || st.gone) continue;
     const settled = s.settledMs && st.settledAt ? now - Date.parse(st.settledAt) : 0;
-    if (settled >= s.settledMs && s.settledMs) out.push({ topic: t.id, thread, why: `the operator settled the thread ${days(settled)} d ago`, settled: true });
+    if (settled && settled >= settledAfter(t)) out.push({ topic: t.id, thread, why: settled >= DAY ? `the operator settled the thread ${days(settled)} d ago` : 'the operator settled the thread and the topic owes nothing', settled: true });
     else if (idleHit) out.push({ topic: t.id, thread, why: `owes nothing, no change for ${days(idle)} d` });
   }
   return out;
@@ -142,7 +148,7 @@ export function ringClose(ctx, c, { now = Date.now(), run = spawnSync, env = pro
 function sendRing(ctx, c, { run = spawnSync, env = process.env } = {}) {
   const cmd = sendCommand(ctx.policy, env);
   const text = ringText(ctx.policy, c);
-  const r = cmd.length && text ? run(cmd[0], [...cmd.slice(1), c.thread, text], { encoding: 'utf8', timeout: SEND_TIMEOUT_MS, env }) : { status: 1, stderr: 'no send command or no ring text' };
+  const r = cmd.length && text ? runCommand([...cmd, c.thread, text], { run, env, timeout: SEND_TIMEOUT_MS }) : { status: 1, stderr: 'no send command or no ring text' };
   return r.error || r.status !== 0 ? String(r.error?.message || r.stderr || r.stdout || 'send failed').replace(/\s+/g, ' ').trim().slice(0, 200) : null;
 }
 

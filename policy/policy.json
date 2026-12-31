@@ -61,7 +61,8 @@
     "auto_close": {
       "idle_days": 3,
       "settled_days": 1,
-      "sweep_hours": 6,
+      "settled_done_minutes": 10,
+      "sweep_hours": 1,
       "max_per_sweep": 3,
       "retry_days": 7
     },
