@@ -1,9 +1,11 @@
 // Layout of a web page measured at the usual window sizes, before the operator sees a preview (operator 2026-12-24: "si
 // neostatoval screenshoty, su tam CTA ktore sa prekryvaju"): overlapping text and buttons, controls covered by something
-// else, text cut off or run out of its box, a page that scrolls sideways. The geometry is measured in the page itself, not in the picture; what it
+// else, text cut off or run out of its box, a page that scrolls sideways, a touch target under 44x44 on a phone, parts
+// that jump while the page loads (operator 2026-12-31: every app shows the evidence of a visual change). The geometry is measured in the page itself, not in the picture; what it
 // cannot judge (text on a photo, empty places, the look) is for the eye: two sheets of screenshots show it in two reads.
 import fs from 'node:fs';
 import path from 'node:path';
+import { CRASH_RE } from './browser.mjs';
 
 export const SIZES = [[360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 /** The sheets: screenshots of these widths side by side. */
@@ -12,10 +14,12 @@ const SHEETS = { mobile: [360, 390, 768], desktop: [1024, 1440] };
 // only passed a mock-up that was broken 5000 px lower (report-38dcf041).
 const WHOLE = { mobile: { width: 390, pieces: 4 }, desktop: { width: 1280, pieces: 2 } };
 const PARALLEL = 3;
+/** Cumulative layout shift up to this is good (web.dev/cls). */
+export const SHIFT_GOOD = 0.1;
 const SHEET_MAX_HEIGHT = 1800;
 
-/** Runs in the page: the findings at the present window size. */
-function measure() {
+/** Runs in the page: the findings at the present window size. `at`: the changed part, whose touch targets are measured. */
+function measure(at) {
   const out = new Set();
   const MIN = 4;
   const W = document.documentElement.clientWidth;
@@ -149,8 +153,40 @@ function measure() {
     if (!top || e.contains(top) || top.contains(e) || layer(top) || top.closest('label')?.control === e) continue;
     out.add(`covered: ${label(e)} by ${label(top)}`);
   }
+  // A finger needs 44x44 (operator 2026-12-31): the area that takes the touch, so a larger ::after or a label counts. A link
+  // inside a sentence has the size of its text by design.
+  if (W <= 430) for (const e of controls) {
+    if ((at && !e.closest(at)) || css(e).pointerEvents === 'none') continue;
+    if (css(e).display === 'inline' && [...e.parentElement.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+    e.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = e.getBoundingClientRect();
+    const v = clip(e, r);
+    if (v.w < 8 || v.h < 8 || (r.width >= 43.5 && r.height >= 43.5)) continue;
+    const takes = ([x, y]) => { const t = document.elementFromPoint((r.left + r.right) / 2 + x, (r.top + r.bottom) / 2 + y); return !!t && (e.contains(t) || t.closest('label')?.control === e || (!!layer(t) && layer(t) !== layer(e))); };
+    if (![[-21, 0], [21, 0], [0, -21], [0, 21]].every(takes)) out.add(`touch target under 44x44: ${label(e)}`);
+  }
   scrollTo({ top: 0, behavior: 'instant' });
   return [...out];
+}
+
+/** Runs in the page: { value, moved }, the cumulative layout shift of the load (its worst window of 5 s) and what moved. */
+async function shifts() {
+  const list = [];
+  const o = new PerformanceObserver((l) => list.push(...l.getEntries()));
+  o.observe({ type: 'layout-shift', buffered: true });
+  await new Promise((r) => setTimeout(r, 50));
+  o.disconnect();
+  let value = 0; let sum = 0; let first = 0; let last = -1e9;
+  const moved = new Set();
+  for (const e of list) {
+    if (e.hadRecentInput) continue;
+    if (e.startTime - last > 1000 || e.startTime - first > 5000) { sum = 0; first = e.startTime; }
+    last = e.startTime;
+    sum += e.value;
+    value = Math.max(value, sum);
+    for (const s of e.sources || []) { const n = s.node?.nodeType === 1 ? s.node : s.node?.parentElement; if (n) moved.add(`${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ''}${[...n.classList].slice(0, 2).map((c) => `.${c}`).join('')}`); }
+  }
+  return { value, moved: [...moved].slice(0, 2) };
 }
 
 /** Scrolls the page through once, so lazy images and parts that appear on scroll are there. */
@@ -163,25 +199,33 @@ async function reveal() {
 }
 
 /**
- * Measures the pages: [{ url, findings: [{ text, sizes }], sheets, errors }]. `at`: CSS selector of the changed part, the
+ * Measures the pages: [{ url, findings: [{ text, sizes }], shift, sheets, errors }]. `at`: CSS selector of the changed part, the
  * sheets show it; without it they show the whole page. Screenshots go to `dir` (a new folder for each run: T3 draws a shown image from its file).
  */
 export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
   fs.mkdirSync(dir, { recursive: true });
-  const result = urls.map((url) => ({ url, found: new Map(), shots: new Map(), errors: [], sheets: [] }));
+  const result = urls.map((url) => ({ url, found: new Map(), shots: new Map(), errors: [], sheets: [], shift: 0 }));
   const jobs = result.flatMap((r) => SIZES.map((size) => ({ r, size })));
+  let crashed = null;
   const worker = async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const { r, size: [width, height] } = job;
       const page = await browser.newPage();
-      try {
+      // A crashed page answers nothing: what waits for it would wait for ever.
+      const crash = new Promise((_, fail) => { page.once('error', (err) => fail(err)); });
+      crash.catch(() => {});
+      const load = async () => {
         await page.setViewport({ width, height });
         const res = await page.goto(r.url, nav);
         if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
         // One pass, not only a short one: an endless animation (a flipping logo) would be measured at a random moment (report-96d6fd88).
         await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}' });
         await page.evaluate(reveal);
-        for (const f of await page.evaluate(measure)) r.found.set(f, [...(r.found.get(f) || []), `${width}x${height}`]);
+        const shift = await page.evaluate(shifts);
+        r.shift = Math.max(r.shift, shift.value);
+        const found = await page.evaluate(measure, at);
+        if (shift.value > SHIFT_GOOD) found.push(`the page jumps while it loads: ${shift.moved.join(', ') || 'unknown part'}`);
+        for (const f of found) r.found.set(f, [...(r.found.get(f) || []), `${width}x${height}`]);
         const shot = (y, h) => page.screenshot({ encoding: 'base64', captureBeyondViewport: true, clip: { x: 0, y, width, height: h } });
         if (at && Object.values(SHEETS).flat().includes(width)) {
           const box = await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { y: b.top + scrollY, height: b.height }; }, at);
@@ -193,10 +237,15 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
           for (let y = 0; y < full; y += SHEET_MAX_HEIGHT) pieces.push(await shot(y, Math.min(full - y, SHEET_MAX_HEIGHT)));
           r.shots.set(width, pieces);
         }
-      } catch (err) { r.errors.push(`${width}x${height}: ${String(err.message).split('\n')[0]}`); } finally { await page.close().catch(() => {}); }
+      };
+      try { await Promise.race([load(), crash]); } catch (err) {
+        // The browser, not the page: the caller measures all again in another one (withBrowser).
+        if (CRASH_RE.test(err.message)) { jobs.length = 0; crashed ||= err; } else r.errors.push(`${width}x${height}: ${String(err.message).split('\n')[0]}`);
+      } finally { await Promise.race([page.close().catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]); }
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
+  if (crashed) throw crashed;
   for (const [i, r] of result.entries()) for (const name of Object.keys(SHEETS)) {
     const { width, pieces } = WHOLE[name];
     const all = at ? SHEETS[name].filter((w) => r.shots.has(w)).map((w) => ({ w, text: `${w} px`, data: r.shots.get(w)[0] }))
@@ -213,5 +262,5 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
       r.sheets.push(file);
     }
   }
-  return result.map(({ url, found, errors, sheets }) => ({ url, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
+  return result.map(({ url, found, errors, sheets, shift }) => ({ url, shift, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
 }

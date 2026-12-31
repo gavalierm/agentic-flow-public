@@ -341,10 +341,13 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
     // is that decision; a refused content is remembered by its hash, so an unchanged source is not read again each turn.
     if (b.via !== 'save') {
       const h = sha(src);
-      if (b.refused?.sha === h) return;
-      const why = sensitiveContent(src);
+      // A file its author closed to everyone else (chmod 600) holds what only the owner may read; a bare password has no
+      // form the content check knows (report-8ea2b716, 2026-12-31). 50 of 48 846 work files of all brains are closed.
+      const closed = ((statOf(path.join(brainDir, ...b.from.split('/')))?.mode ?? 0o777) & 0o077) === 0;
+      if (b.refused?.sha === h && !!b.refused.closed === closed) return;
+      const why = closed ? 'closed to its owner (mode 600)' : sensitiveContent(src);
       if (why) {
-        bindings[n] = { ...b, refused: { sha: h, why } };
+        bindings[n] = { ...b, refused: { sha: h, why, ...(closed ? { closed } : {}) } };
         skipped.push({ from: b.from, reason: `${why}: not put into git; save a copy without it (save.mjs result), else it stays in tmp/` });
         return;
       }

@@ -49,13 +49,15 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     assert.equal(inGit(fx, 'topics/t1/stranka.html'), '<p>v1</p>', 'the shown page is saved at once');
     assert.equal(fx.json('topics/t1/.tema.json').results['stranka.html'].url, 'https://claude.ai/artifact/AbC123');
     write(tmp(fx, 't1', 'gen/gen-page.mjs'), 'console.log(1)\n');
-    assert.equal(fx.run('save.mjs', ['handover', 't1', '--task', 'T', '--done', 'stránka z tmp/gen/gen-page.mjs; záloha v tmp/zalohy/export-1.csv; objednávky v tmp/objednavky.jsonl, surové v tmp/raw/notes.json', '--next', '']).status, 0);
+    assert.equal(fx.run('save.mjs', ['handover', 't1', '--task', 'T', '--done', 'stránka z tmp/gen/gen-page.mjs; heslo v tmp/gen/pw.txt; záloha v tmp/zalohy/export-1.csv; objednávky v tmp/objednavky.jsonl, surové v tmp/raw/notes.json', '--next', '']).status, 0);
     write(tmp(fx, 't1', 'zalohy/export-1.csv'), 'a;b\n');
     // report-3bb6d49e: cited raw orders with the account numbers of customers went into git, twice (the second time from
     // tmp/raw/). Documentation IBANs of five banks.
     const ibans = ['SK3112000000198742637541', 'CZ6508000000192000145399', 'DE89370400440532013000', 'GB82WEST12345698765432', 'NL91ABNA0417164300'];
     write(tmp(fx, 't1', 'objednavky.jsonl'), ibans.map((x, i) => JSON.stringify({ id: i, note: `vrátiť na ${x}` })).join('\n'));
     write(tmp(fx, 't1', 'raw/notes.json'), '{}\n');
+    write(tmp(fx, 't1', 'gen/pw.txt'), 'q7Lw-example\n');
+    fs.chmodSync(tmp(fx, 't1', 'gen/pw.txt'), 0o600);
     write(path.join(fx.brain, 'topics', 't1', 'velkosti.html'), 'old\n');
     gitq(fx.brain, 'add', '-A'); gitq(fx.brain, 'commit', '-q', '--no-verify', '-m', 'older result');
     write(tmp(fx, 't1', 'velkosti.html'), 'new, marked invalid\n');
@@ -70,6 +72,7 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     assert.ok(!fx.exists('topics/t1/export-1.csv'), 'a cited backup or export is no result (2026-11-18)');
     assert.ok(!fx.exists('topics/t1/objednavky.jsonl'), 'a list of personal data is not put into git');
     assert.ok(!fx.exists('topics/t1/raw-notes.json'), 'cited raw data is no result');
+    if (process.platform !== 'win32') assert.ok(!fx.exists('topics/t1/pw.txt'), 'a work file closed to its owner (600) is not put into git (report-8ea2b716)');
     const bound = fx.json('topics/t1/.tema.json').results;
     assert.match(bound['objednavky.jsonl'].refused.why, /personal data \(IBAN 5\)/);
     assert.equal(bound['gen-page.mjs'].via, 'handover');

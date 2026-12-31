@@ -21,7 +21,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fail, parseFlags } from '../scripts/util.mjs';
 import { mainCheckout, resolveProject } from '../scripts/config.mjs';
-import { DRIVER, browserDir, findBrowser, installBrowser, pageFileName, profileDir, withProfile } from '../scripts/browser.mjs';
+import { CRASH_RE, DRIVER, allBrowsers, browserDir, findBrowser, installBrowser, pageFileName, profileDir, withProfile } from '../scripts/browser.mjs';
 import { projectRoot } from '../scripts/site-session.mjs';
 import { browserVisit, createPace, isLocalUrl, stopOf } from '../scripts/web.mjs';
 
@@ -36,7 +36,26 @@ const asUrl = (u) => (/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : fs.existsSync(u) ? pa
 
 const profileOf = (name) => { try { return profileDir(mainCheckout(resolveProject()), name); } catch (err) { return fail(err.message); } };
 
-const withBrowser = (work, profile = null) => withProfile(work, profile && profileOf(profile));
+/**
+ * One run in the browser of this machine. A page that crashes it is read again in the next browser the machine has (a page of
+ * an app crashed chrome-headless-shell 159 in 9 of 9 loads and Chromium 156 in none, 2026-12-31): the look of the app was
+ * never measured. `again` false (a script of the agent may have written something): only the command that takes the other one.
+ * `work` gets `last`: no other browser is left.
+ */
+async function withBrowser(work, profile = null, { again = true } = {}) {
+  const dir = profile && profileOf(profile);
+  const { path: now, from } = findBrowser();
+  // Another build, not an older version of the same one (the shell 158 crashed on the same page).
+  const others = allBrowsers().filter((b) => b.path !== now);
+  const next = (others.find((b) => b.from !== from) || others[0])?.path;
+  try { return await withProfile((b, p) => work(b, p, !next), dir); } catch (err) {
+    if (!next || !CRASH_RE.test(err.message)) throw err;
+    if (!again) throw new Error(`${err.message} (${now}); another browser of this machine: run it again with WORKFLOW_BROWSER=${next}`);
+    process.stderr.write(`browser.mjs: the page crashed ${now}; read again in ${next}\n`);
+    process.env.WORKFLOW_BROWSER = next;
+    return withProfile((b, p) => work(b, p, true), dir);
+  }
+}
 
 async function text(argv) {
   const { opts, pos } = parse(argv, ['out', 'wait', 'profile'], ['html']);
@@ -46,12 +65,13 @@ async function text(argv) {
   const results = new Array(urls.length);
   const root = projectRoot();
   const pace = createPace({ root });
-  await withBrowser(async (browser) => {
+  await withBrowser(async (browser, puppeteer, last) => {
     // Sites are independent, so 4 pages load beside each other; the pages of one site go one at a time with a pause and
     // stop at 429, 503 or a captcha (scripts/web.mjs, operator 2026-12-23). The output is printed after, in order.
     let next = 0;
     const worker = async () => {
       for (let i = next++; i < urls.length; i = next++) {
+        if (results[i] && !CRASH_RE.test(results[i].error)) continue;   // read by the browser before
         try {
           const r = await pace.send(urls[i], () => browserVisit(browser, urls[i], { wait: opts.wait }));
           const stop = isLocalUrl(urls[i]) ? null : stopOf(r);
@@ -61,6 +81,8 @@ async function text(argv) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL, urls.length) }, worker));
+    const crash = results.find((r) => CRASH_RE.test(r.error));
+    if (crash && !last) throw new Error(crash.error);
   }, opts.profile);
   let failed = 0;
   urls.forEach((url, i) => {
@@ -88,13 +110,14 @@ async function layout(argv) {
   if (!pos.length || !opts.out) fail(USAGE);
   // T3 draws a shown screenshot from its file: a new run never writes over an older one (scripts/shown-images.mjs).
   if (fs.existsSync(opts.out) && fs.readdirSync(opts.out).length) fail(`${opts.out} is not empty: give a new folder for each run`);
-  const { pageLayout, SIZES } = await import('../scripts/page-layout.mjs');
+  const { pageLayout, SIZES, SHIFT_GOOD } = await import('../scripts/page-layout.mjs');
   const pages = await withBrowser((browser) => pageLayout(browser, pos.map(asUrl), { dir: opts.out, at: opts.at, nav: NAV }), opts.profile);
   for (const p of pages) {
     out(`## ${p.url}: ${p.findings.length ? `${p.findings.length} finding(s)` : p.errors.length ? 'NOT measured whole' : `no findings at ${SIZES.length} window sizes`}`);
     for (const f of p.findings) out(`- ${f.text} [${f.sizes.join(' ')}]`);
     for (const e of p.errors) out(`- FAILED ${e}`);
-    if (p.sheets.length) out(`look at each (Read), the look and text on a photo are not measured: ${p.sheets.join(' ')}`);
+    out(`layout shift while loading: ${p.shift.toFixed(3)} (good up to ${SHIFT_GOOD})`);
+    if (p.sheets.length) out(`look at each (Read), the look and text on a photo are not measured; then show them to the operator in the reply: ${p.sheets.join(' ')}`);
   }
   if (pages.some((p) => p.findings.length || p.errors.length)) process.exitCode = 1;
 }
@@ -106,7 +129,7 @@ async function run(argv) {
   if (!script || !fs.existsSync(script)) fail(`browser.mjs run: no script ${script || ''}\n${USAGE}`);
   const mod = await import(pathToFileURL(path.resolve(script)).href);
   if (typeof mod.default !== 'function') fail(`browser.mjs run: ${script} has no default export; write it as: export default async ({ browser, page, puppeteer, args }) => { await page.goto(args[0]); return await page.title(); }`);
-  const result = await withBrowser(async (browser, puppeteer) => mod.default({ browser, page: await browser.newPage(), puppeteer, args }), profile);
+  const result = await withBrowser(async (browser, puppeteer) => mod.default({ browser, page: await browser.newPage(), puppeteer, args }), profile, { again: false });
   if (result !== undefined) out(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
 }
 

@@ -86,12 +86,20 @@ function systemBrowsers(env, platform) {
   return ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'].flatMap((n) => dirs.map((d) => path.join(d, n)));
 }
 
+/** What puppeteer says when the browser lost the page: a fault of that browser, another one may show the page. */
+export const CRASH_RE = /page crashed/i;
+
 /**
  * The browser of this machine: { path, from } or { path: null, tried }. Order: WORKFLOW_BROWSER (an explicit path), the
  * chrome-headless-shell of the harness (T3 Code keeps it for its preview), an installed Chrome, Chromium or Edge, then
  * the one `browser.mjs install-browser` put into the cache folder.
  */
 export function findBrowser(env = process.env, platform = process.platform) {
+  return allBrowsers(env, platform)[0] || { path: null, tried: ['WORKFLOW_BROWSER', path.join(env.T3CODE_HOME || path.join(env.HOME || os.homedir(), '.t3'), 'tools', 'chrome-headless-shell'), 'Chrome, Chromium, Edge of the system', path.join(browserDir(env, platform), 'chrome-headless-shell')] };
+}
+
+/** Every browser of this machine, in the order of findBrowser. */
+export function allBrowsers(env = process.env, platform = process.platform) {
   const home = env.HOME || os.homedir();
   const t3 = env.T3CODE_HOME || path.join(home, '.t3');
   const candidates = [
@@ -100,8 +108,7 @@ export function findBrowser(env = process.env, platform = process.platform) {
     ...systemBrowsers(env, platform).map((p) => ({ path: p, from: 'system' })),
     ...shellsUnder(path.join(browserDir(env, platform), 'chrome-headless-shell'), platform).map((p) => ({ path: p, from: 'installed' })),
   ];
-  const hit = candidates.find((c) => isFile(c.path));
-  return hit || { path: null, tried: ['WORKFLOW_BROWSER', path.join(t3, 'tools', 'chrome-headless-shell'), 'Chrome, Chromium, Edge of the system', path.join(browserDir(env, platform), 'chrome-headless-shell')] };
+  return candidates.filter((c) => isFile(c.path));
 }
 
 const driverVersion = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', DRIVER.name, 'package.json'), 'utf8')).version; } catch { return null; } };

@@ -34,7 +34,7 @@ import { takeScout } from '../scripts/scout.mjs';
 import { readImages, recordShown } from '../scripts/shown-images.mjs';
 import { HELPER_NOTE } from '../scripts/work-classes.mjs';
 
-export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
+export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021', 'P-020'] };
 
 export const WATCH_INTERVAL_MS = 15_000;
 
@@ -199,8 +199,26 @@ export async function run(input, now = Date.now()) {
   const blocked = !input.agent_id && ctx.brainDir ? blockedOutput(ctx, input) : [];
   let scouted = null;
   try { scouted = takeScout(ctx, input); } catch { /* a scout never fails the hook */ }
-  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted, !input.agent_id && newSchedule(input.tool_name, input.tool_input) ? UNATTENDED_LINE : null].filter(Boolean);
+  const lines = [secretFiles.length ? SECRET_CARD_LINE(card, toPosix(secretsDir(ctx.brainDir)), bitwarden() ? toPosix(path.join(PLUGIN_ROOT, 'bin', 'secret.mjs')) : null) : null, shown, browserLine(input), helperLine(input), lookLine(ctx, input, changedFiles(input)), await refusedLine(input), ...blocked, await watch(ctx, input, now), compactLine(ctx, input), scouted, !input.agent_id && newSchedule(input.tool_name, input.tool_input) ? UNATTENDED_LINE : null].filter(Boolean);
   return lines.length ? contextOutput(input.hook_event_name || 'PostToolUse', lines.join('\n')) : {};
+}
+
+/** Files whose change can change what a person sees on a page or a screen of an app. */
+const LOOK_RE = /\.(?:css|s[ac]ss|less|styl|svelte|vue|astro|[jt]sx|x?html?|twig|liquid|latte|tpl|hbs|ejs|njk|erb|blade\.php)$/i;
+
+/**
+ * P-020 (operator 2026-12-31): the first change of a file with the look of a page or an app, once per agent and context
+ * (session-start clears `look_told`), names the evidence the reply needs. Work files are left out: a report has its own check.
+ */
+export function lookLine(ctx, input, files) {
+  if (!ctx.thread || input.hook_event_name === 'PostToolUseFailure') return null;
+  const file = files.find((f) => LOOK_RE.test(f) && !inWorkScratch(f) && !(ctx.projectDir && isSessionWorkPath(ctx.brainDir, ctx.projectDir, f)));
+  if (!file) return null;
+  const agent = input.agent_id || 'main';
+  const told = readThreadState(ctx.brainDir, ctx.thread).look_told || [];
+  if (told.includes(agent)) return null;
+  patchThreadState(ctx.brainDir, ctx.thread, { look_told: [...told, agent].slice(-50) });
+  return `${path.basename(file)} holds the look of a page or an app: when the change is visible, measure it and show the operator the screenshots (mobile, desktop) and the numbers in the reply; the procedure is the skill workflow:web (P-020)`;
 }
 
 /** HELPER_NOTE after a shell call that ran `work-dir.mjs --helper`, or null. */
