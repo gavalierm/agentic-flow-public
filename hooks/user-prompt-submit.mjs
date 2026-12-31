@@ -14,7 +14,7 @@ import { statusInfo, rulesHash, rulesSections, changedRules, missingRulesParts, 
 import { assembleRules } from '../scripts/rules.mjs';
 import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, isMainTopic, turnDiscussion, recentLine, OWED_PREFIX, OWED_LINE, unansweredOwed, ageText, supervisorOf, fromSupervisor, trustedStamp, mailSenders } from '../scripts/comms.mjs';
 import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
-import { setTimer, untilMet, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
+import { setTimer, untilMet, metLately, UNTIL_HOOK_TIMEOUT_MS, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
 import { PLUGIN_ROOT, toPosix, localTime, escapeRe, plainText as plain, withoutUrls } from '../scripts/util.mjs';
 import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
@@ -409,7 +409,7 @@ export async function run(input) {
   let untilLine = null;
   if (kind === 'continue' && timer?.until && state && !bellLost) {
     const dl = Date.parse(timer.deadline || '') || 0;
-    const met = untilMet(timer.until, ctx.projectDir || process.cwd());
+    const met = metLately(timer) || untilMet(timer.until, ctx.projectDir || process.cwd(), UNTIL_HOOK_TIMEOUT_MS);
     if (met === false && Date.now() < dl) {
       rearmed = setTimer(ctx.brainDir, ctx.thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - Date.now()), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms, standing: timer.standing });
       const next = threadTimers(readThreadState(ctx.brainDir, ctx.thread))[0] || rearmed;
@@ -417,7 +417,7 @@ export async function run(input) {
     }
     untilLine = rearmed ? `timer: its condition does not hold yet (${timer.until}), the next check is at ${localTime(rearmed.at)}${info.mail.count > 0 ? '; mail waits: handle it' : ''} (P-061)`
       : met ? `timer fired, its condition holds (${timer.until}): ${timer.then}; do it now (P-061)`
-        : met === null ? `timer fired, its condition could not run here (${timer.until}): check it yourself, then: ${timer.then} (P-061)`
+        : met === null ? `timer fired, its condition gave no answer here (it could not run or took too long: ${timer.until}): check it yourself, then: ${timer.then} (P-061)`
           : `timer deadline ${localTime(timer.deadline)} passed, its condition still does not hold (${timer.until}): ${timer.then}; decide now (P-061)`;
   }
   // A paused topic (snooze): its end rings the thread once; an operator prompt with work on it resumes it.

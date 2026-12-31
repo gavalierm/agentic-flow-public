@@ -315,15 +315,22 @@ export function bellContinuation(brainDir, thread, step = refusedCommand()) {
   return `; the continuation is set in ${BELL_CONTINUE_MS / 1000} s (a thread timer with this step): end the turn now with "**Stav:** čakám (na pokračovanie z handoveru)"; the next turn continues from handover, where P-047 does not lock, and runs the step there`;
 }
 
-/** The prompt hook runs the condition within its 15 s (hooks.json); a slower check counts as not met yet. */
-export const UNTIL_TIMEOUT_MS = 8000;
+/** A check may take this long in the wake job timer-check (a run of the job: 60 s). */
+export const UNTIL_TIMEOUT_MS = 40_000;
+/** The backup in the prompt hook has less: the hook itself has 15 s (hooks.json). */
+export const UNTIL_HOOK_TIMEOUT_MS = 8000;
+/** A condition the job saw hold is not checked again for this long: the ring that follows is for that result. */
+const MET_FRESH_MS = 10 * 60_000;
 
-/** The condition of a timer holds (exit 0): true, false (also on timeout), or null when it cannot run (no shell). */
-export function untilMet(cmd, cwd) {
-  const r = spawnSync('sh', ['-c', String(cmd)], { cwd, timeout: UNTIL_TIMEOUT_MS, killSignal: 'SIGKILL', stdio: 'ignore' });
-  if (r.error && r.error.code !== 'ETIMEDOUT') return null;
-  return r.status === 0;
+/** The condition of a timer holds (exit 0): true, false, or null when it gave no answer (no shell, over the time). A check
+ * over its time counted as "not met": a check that reads a limit in 8 to 11 s never rang, the thread stood 5 h (2026-12-31). */
+export function untilMet(cmd, cwd, timeout = UNTIL_TIMEOUT_MS) {
+  const r = spawnSync('sh', ['-c', String(cmd)], { cwd, timeout, killSignal: 'SIGKILL', stdio: 'ignore' });
+  return r.error ? null : r.status === 0;
 }
+
+/** The job timer-check has just seen the condition of this timer hold. */
+export const metLately = (timer, now = Date.now()) => now - (Date.parse(timer?.met_at || '') || 0) < MET_FRESH_MS;
 
 /** Remove the timers `which` selects (all without it); the removed entries, [] when none matched. */
 export function clearTimer(brainDir, thread, which = () => true) {
@@ -380,7 +387,9 @@ export function preRing(brainDir, thread, { now = Date.now(), cwd = process.cwd(
   if (bell && state.last_close.next !== timer.then && bell < Date.parse(timer.at) && now - bell < 5 * 60_000) return { action: 'none' };
   const dl = Date.parse(timer.deadline || '') || 0;
   if (now >= dl) return { action: 'ring', timer, reason: 'deadline' };
+  if (metLately(timer, now)) return { action: 'ring', timer, reason: 'met' };
   const met = run(timer.until, cwd);
+  if (met) updateThreadState(brainDir, thread, (cur) => ({ ...cur, ...timersPatch(threadTimers(cur).map((t) => (sameTimer(t, timer) ? { ...t, met_at: new Date(now).toISOString() } : t))) }));
   if (met !== false) return { action: 'ring', timer, reason: met ? 'met' : 'cannot-run' };
   // resume_behind: the turn record (resume_at) does not know the new time yet; the wake job clears the mark when it does.
   const moved = setTimer(brainDir, thread, { delayMs: Math.min(timer.every_ms || AUTO_TIMER_MS, dl - now), then: timer.then, reason: timer.reason || null, until: timer.until, deadline: timer.deadline, everyMs: timer.every_ms, standing: timer.standing, patch: { resume_behind: new Date(now).toISOString() } }, now);

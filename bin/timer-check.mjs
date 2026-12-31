@@ -17,10 +17,15 @@ delete process.env.T3CODE_THREAD_ID;
 
 const args = parseArgs(process.argv.slice(2));
 const now = typeof args.now === 'string' ? Date.parse(args.now) : Date.now();
+// A run has 60 s and one check up to 40 s (UNTIL_TIMEOUT_MS): after this time no new thread starts, the next run takes the
+// rest (the lead of the check is 150 s, a moved or met timer is not checked again).
+const START_MS = 12_000;
+const startedAt = Date.now();
 try {
   const idx = readTimerIndex();
   const gone = [];
   for (const [thread, entry] of Object.entries(idx.threads)) {
+    if (Date.now() - startedAt > START_MS) break;
     const state = readThreadState(entry.brain, thread);
     // No condition left: the thread leaves the index (timer.mjs registers it again).
     if (!threadTimers(state).some((t) => t.until)) { gone.push([thread, entry.since]); continue; }
@@ -34,7 +39,7 @@ try {
     // two timers due together, the second rang 1 s after the first was moved).
     const done = [];
     let r;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 20 && (!i || Date.now() - startedAt <= START_MS); i++) {
       r = preRing(entry.brain, thread, { now, cwd: entry.project || entry.brain, skip: (t) => done.some((d) => sameTimer(d.timer, t)) });
       if (r.action !== 'rearm') break;
       done.push(r);
@@ -51,8 +56,9 @@ try {
     const left = threadTimers(cur);
     r = { ...(done[done.length - 1] || { timer: left[0] || null }), resume: { next: left.length ? readThreadState(entry.brain, thread).last_close?.next || left[0].then : null, at: left.length ? resumeAtFor(left[0], now) : null } };
     const st = patchThreadState(entry.brain, thread, { last_close: { next: r.resume.next, resume_at: r.resume.at } });
-    // The same close the Stop hook sent, with the new time: discussion as that turn ended (Stop: state otázka).
-    const res = await recordTurn(ctx, 'closed', heldTopics(entry.brain, thread), { openedAt: st.turn_opened_at || null, next: r.resume.next, resumeAt: r.resume.at, discussion: st.last_end_state === 'otázka' });
+    // The same close the Stop hook sent, with the new time: the end of a turn closes the discussion (hooks/stop.mjs). With
+    // `Stav: otázka` this one opened it again and the mail of the thread waited for the operator for hours (2026-12-31).
+    const res = await recordTurn(ctx, 'closed', heldTopics(entry.brain, thread), { openedAt: st.turn_opened_at || null, next: r.resume.next, resumeAt: r.resume.at, discussion: false });
     const mail = res.ok ? (res.stale ? 'turn record newer, left' : 'turn record moved') : `turn record not moved (${res.error || 'mail off'}): the prompt hook checks it`;
     patchThreadState(entry.brain, thread, { resume_behind: null });
     if (behind) { process.stdout.write(`${thread}: a timer moved by a run that stopped: resume time set to ${r.resume.at || 'none'}; ${mail}\n`); continue; }
