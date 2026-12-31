@@ -203,9 +203,12 @@ export function parseTypeTriage(text, files, types = []) {
 }
 
 /** The list for the agent at done --topic of layout 3: one line per file, `?` for what the agent gives. */
-export function typeTriageListing(id, files, types, repo) {
+export function typeTriageListing(id, files, types, main) {
+  const outputs = main?.error
+    ? `no output can go to a repo here (${main.error})`
+    : `"<typ> <path>" for a finished output (it goes to vystupy/<typ>/ of the repo ${main.name} with the topic in its header; types there: ${types.join(', ') || 'none yet'}), "${NEW_TYPE}:<typ> <path>" for an output no type fits (the operator approves the new type in a dialog)`;
   return [
-    `triage: topic ${id} has ${files.length} file(s) outside tmp/ and is not closed (spec 5). Give every file one line in a file and run done.mjs --topic --verified "<observation>" --knowledge "<...>" --triage <file>: "<typ> <path>" for a finished output (it goes to ${repo ? `vystupy/<typ>/ of the repo ${repo}` : 'vystupy/<typ>/ of the main target repo'} with the topic in its header; types there: ${types.join(', ') || 'none yet'}), "${NEW_TYPE}:<typ> <path>" for an output no type fits (the operator approves the new type in a dialog), "${DROP} <path>" for the rest (an intermediate result, a log: it ends with the topic, git keeps it), "${UNCLEAR} <path>" when you cannot sort it (a question to the operator). Knowledge (fact, decision, procedure, rule) is no line here: write it with save first; a source from outside goes at once with save.mjs source.`,
+    `triage: topic ${id} has ${files.length} file(s) outside tmp/ and is not closed (spec 5). Give every file one line in a file and run done.mjs --topic --verified "<observation>" --knowledge "<...>" --triage <file>: ${outputs}, "${DROP} <path>" for the rest (an intermediate result, a log: it ends with the topic, git keeps it), "${UNCLEAR} <path>" when you cannot sort it (a question to the operator). Knowledge (fact, decision, procedure, rule) is no line here: write it with save first; a source from outside goes at once with save.mjs source.`,
     ...files.map((f) => `? ${f}`),
   ].join('\n');
 }

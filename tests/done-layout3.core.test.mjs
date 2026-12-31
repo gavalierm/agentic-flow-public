@@ -67,6 +67,23 @@ test('triage by type: the list first; an unknown type and a new type without the
   } finally { fx.cleanup(); }
 });
 
+// 2026-12-31: the main target repo was a plugin without a data version; every triage threw and the topic never closed.
+test('a target repo without a folder for outputs: the list and the lines that end work, an output is refused', () => {
+  const fx = domain3();
+  try {
+    gitq(fx.web, 'rm', '-q', '.brain/policy.json'); gitq(fx.web, 'commit', '-q', '-m', 'no data version'); gitq(fx.web, 'push', '-q');
+    fx.thread();
+    assert.equal(fx.run('topic.mjs', ['create', 't3', '--subject', 'Audit', '--class', 'ops']).status, 0);
+    assert.equal(fx.run('topic.mjs', ['repos', 't3', 'web']).status, 0);
+    result(fx, 't3', 'treti.md', '# Tretí\n');
+    assert.match(fx.run('done.mjs', DONE).out, /no output can go to a repo here \(the repo web has no folder for outputs/);
+    assert.match(fx.run('done.mjs', [...DONE, '--triage', listFile(fx, 'novy:audity treti.md\n')]).stderr, /has no folder for outputs/);
+    const r = fx.run('done.mjs', [...DONE, '--triage', listFile(fx, 'zanikne treti.md\n')]);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!fx.exists('topics/t3'));
+  } finally { fx.cleanup(); }
+});
+
 test('two target repos: merged in turn; a conflict in one leaves the topic open with "dokončiť zlúčenie <repo>", the other is merged; done again closes it', () => {
   const fx = domain3();
   try {

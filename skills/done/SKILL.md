@@ -10,7 +10,7 @@ Skript: `node ${CLAUDE_PLUGIN_ROOT}/bin/done.mjs` (iba držiteľ témy).
 
 Pokyn operátora „done“, „hotovo“, „uzavri to“ (aj `/workflow:done`) uzatvára v pracovnej téme **celú tému** (`--topic`), v téme `main` a vo vlákne bez témy jednotku práce. Bez `--topic` uzatváraš iba ty sám jednotku práce, po ktorej téma pokračuje.
 nie „tému neuzatváram, lebo ste o to nepožiadali“ po pokyne „done“, lebo operátor tým myslel celú tému (operátor 2026-11-03).
-nie „tému nechávam otvorenú, kým nepovieš done“ po nasadení práce, ktorú operátor potvrdil, lebo potvrdenie je pokyn na uzavretie: triáž a `done --topic` patria do toho istého ťahu („ak nieco nasadime a potvrdime ze to funguje tak vlakno/tema sa musi uzavriet“, operátor 2026-12-31). Potvrdenie pred nasadením platí tiež: po nasadení over živú verziu a uzavri. Keď práca ešte čaká na jeho skúšku, daj ju do Úloh pre operátora.
+nie „tému nechávam otvorenú, kým nepovieš done“ po nasadení práce, ktorú operátor potvrdil, lebo potvrdenie je pokyn na uzavretie: triáž a `done --topic` patria do toho istého ťahu („ak nieco nasadime a potvrdime ze to funguje tak vlakno/tema sa musi uzavriet“, operátor 2026-12-31). Potvrdenie pred nasadením platí tiež: po nasadení over živú verziu a uzavri. Prácu, ktorú si na živej verzii overil sám, uzavri tiež: na skúšku operátora čaká iba to, čo overiť nevieš (P-058).
 
 ## Jednotka práce (sám, téma pokračuje)
 1. Over výsledok jedným pozorovaním účinku (spusti, pozri živý stav, odpoveď služby) a zapíš ho do `--verified "<čo si videl>"`; bez neho skript odmietne. Výsledok bez účinku (text, návrh) zapíš `--verified "bez účinku: <čo>"`: vlastný text znova nečítaj, ten istý model ho posúdi rovnako.

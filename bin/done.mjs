@@ -672,7 +672,7 @@ function typeTriage(ctx, id, files, main, home) {
   }
   if (main?.dir && git(['remote', 'get-url', 'origin'], { cwd: main.dir }).ok) gitRemote(['fetch', '--quiet', 'origin'], { cwd: main.dir });
   const types = main?.dir ? outputTypes(main.dir) : [];
-  if (args.triage === undefined) return { listing: typeTriageListing(id, files, types, main?.name || null) };
+  if (args.triage === undefined) return { listing: typeTriageListing(id, files, types, main) };
   if (args.triage === true) fail('--triage needs the file with the list: --triage <file>');
   const bell = bellRefusal(ctx.brainDir, ctx.thread, 'done --topic --triage', { topic: id, step: 'done' }, { supervisor: true });
   if (bell) fail(bell);
@@ -686,7 +686,6 @@ function typeTriage(ctx, id, files, main, home) {
     const refusal = confirmRefusal(ctx.brainDir, ctx.thread, `done --topic --triage (new type ${plan.newTypes.join(', ')})`);
     if (refusal) fail(`${refusal}\nA new type of outputs is the operator's choice (spec 5.3): propose ${plan.newTypes.map((t) => `vystupy/${t}/`).join(', ')} in the dialog; nothing written, nothing moved, the topic stays open`);
   }
-  // Only a plan with outputs needs the target repo's outputs (a brain of data 2.1 has none; all lines "zanikne" failed there).
   const root = plan.outputs.length ? dataRel(main.dir, 'outputs') : null;
   const targets = new Map();
   const moves = [];
@@ -737,7 +736,11 @@ function doneTopic3(ctx, id, topic, knowledge) {
   const home = resultsHome(ctx, id);
   // A topic whose results lie in the repo of its project sorts them into the outputs of that repo, also when its record
   // names no target repo (the project it was created in).
-  const main = targets.main ? (mainDir ? { name: targets.main, dir: mainDir } : { name: targets.main, error: `target repo ${targets.main} is not on this machine` })
+  // A repo without the folder of outputs (no data version: an app, a plugin) is a target of code only: `error` says so, the
+  // triage then takes the lines that end (it threw on every triage, 2026-12-31).
+  const main = targets.main ? (!mainDir ? { name: targets.main, error: `target repo ${targets.main} is not on this machine` }
+    : hasData(mainDir, 'outputs') ? { name: targets.main, dir: mainDir }
+      : { name: targets.main, error: `the repo ${targets.main} has no folder for outputs (vystupy/); a finished output the repo needs goes there in a commit of your own` })
     : home.repo ? { name: home.repo.name, dir: home.repo.dir }
       : { error: `topic ${id} has no target repo (no repos in .tema.json, no default_repo in the policy of the domain brain, spec 4.5)` };
   const files = home.files();
