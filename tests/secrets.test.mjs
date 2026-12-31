@@ -21,6 +21,9 @@ test('findSecret: a key with its body and a token are secrets; a PEM header alon
   assert.equal(findSecret(`{"private_key": "${HEADER}\\n${body}\\n"}`), 'token', 'JSON-escaped newline');
   assert.equal(findSecret(`print(pk.startswith("${HEADER}"))`), null);
   assert.equal(findSecret('tok' + 'en = "<your-token-here>"\napi' + '_key: "${API_KEY}"\n'), null);
+  // report-2412d562 (2026-12-31): the name of a key is no value; a value of words stays one.
+  assert.equal(findSecret("agentTok" + "en: 'app:agent-token'"), null);
+  assert.equal(findSecret("tok" + "en: 'modry-velky-traktor'"), 'token value');
   // 2026-12-15: a Slovak slug is no sk- key (13 saved results of SEO data counted as a token).
   assert.equal(findSecret('/polovnicky-' + 'sk-trofi-bl-bielizen-panska-hneda/'), null);
   assert.equal(findSecret('s' + 'k-ant-api03-' + 'AbCdEf0123'.repeat(3)), 'token');

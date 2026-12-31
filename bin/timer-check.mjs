@@ -4,11 +4,13 @@
 // --until registers it) whose closed turn has a conditional timer due soon, preRing (scripts/waker.mjs) runs the
 // check: not met -> the timer moves and the turn record is closed again with the new resume_at, so no prompt reaches the
 // thread (a prompt the hook blocks is an error in T3 and starts a fresh session). The prompt hook keeps its check as a backup.
+// The same run rings a waiting steer or blocker into a running turn that waits for one long tool (scripts/steer.mjs).
 //   timer-check.mjs [--now <iso>]
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext, readThreadState, patchThreadState } from '../scripts/config.mjs';
 import { recordTurn } from '../scripts/comms.mjs';
 import { heldTopics } from '../scripts/topic.mjs';
+import { ringRunningTurns } from '../scripts/steer.mjs';
 import { preRing, readTimerIndex, updateTimerIndex, threadTimers, resumeAtFor, sameTimer, turnRunning } from '../scripts/waker.mjs';
 
 // Code without a thread id of its own: each turn record names its thread (ctx.thread), never an inherited one.
@@ -21,6 +23,8 @@ const now = typeof args.now === 'string' ? Date.parse(args.now) : Date.now();
 // rest (the lead of the check is 150 s, a moved or met timer is not checked again).
 const START_MS = 12_000;
 const startedAt = Date.now();
+// First, and in this process: a steer for a thread in one long tool waits for nothing else (scripts/steer.mjs).
+try { for (const line of await ringRunningTurns()) process.stdout.write(`${line}\n`); } catch (e) { process.stdout.write(`steer: ${e.message}\n`); }
 try {
   const idx = readTimerIndex();
   const gone = [];

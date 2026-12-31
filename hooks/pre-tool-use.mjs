@@ -1789,6 +1789,9 @@ function claudeMdWrite(ctx, absPaths) {
 /** Folders a secret may be written to: local/tajomstva/ of the project and of its brain (P-018; operator 2026-11-16). */
 const secretDirs = (ctx) => [secretsDir(ctx.projectDir), ctx.brainDir && secretsDir(ctx.brainDir)].filter(Boolean);
 
+/** The refusal of secretOutsideLocal, by its first words. */
+const SECRET_REFUSAL_RE = /^a secret \(/;
+
 /**
  * A secret written into the project outside local/tajomstva/ (P-018, P-052; Carol 2026-11-02: tokens stayed in scratch/;
  * operator 2026-11-16: one known folder for secrets, the rest of local/ holds workflow state, logs and the outbox).
@@ -2199,8 +2202,11 @@ export function run(input) {
   // A refusal that names save.mjs as the way (P-013 single writer) does not lock a call that runs save.mjs: it is the
   // way, not a bypass (alice 2026-11-08: a refused Edit of a repo record locked the save.mjs call the refusal named).
   const viaSave = (tool === 'Bash' || tool === 'PowerShell') && executedScripts(String(toolInput.command || '')).some((e) => /(^|[\\/])bin[\\/]save\.mjs$/.test(e.script));
+  // A refused secret closes its files to the secret, not to other work: only a call that carries a secret again is a way
+  // around it (report-2412d562, 2026-12-31: a corrected file stayed closed for the worker and its thread until the turn ended).
+  const carriesSecret = findSecret(Object.values(toolInput).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\n').replace(/\\+(?=["'])/g, '')); // quotes escaped for a shell or JSON
   const denials = turnDenials(state, input.transcript_path, cwd, anchors)
-    .filter((d) => !(viaSave && /\bsave\b|save\.mjs/.test(String(d.reason || ''))));
+    .filter((d) => !(viaSave && /\bsave\b|save\.mjs/.test(String(d.reason || ''))) && (carriesSecret || !SECRET_REFUSAL_RE.test(String(d.reason || ''))));
   const bypass = denials.length ? bypassOf({ tool, toolInput, cwd, anchors, denials, own: (p) => ownWork(ctx, p) }) : null;
   if (bypass) return permissionOutput('deny', bypassReason(bypass, cwd));
 
@@ -2299,7 +2305,7 @@ export function run(input) {
     // The refusal of a shown image is about the images only (report-aac01f34): the same run into a new folder is its way.
     if (/ image\(s\) this thread showed in T3 /.test(reasonText)) paths = shownTargets(state[SHOWN_FIELD], [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))]);
     // A secret refusal names local/tajomstva/ as its way: locking it closed the place it sends the secret to (report-123b3205).
-    if (/^a secret \(/.test(reasonText)) {
+    if (SECRET_REFUSAL_RE.test(reasonText)) {
       const locals = secretDirs(ctx);
       paths = paths.filter((p) => !locals.some((l) => isInside(l, path.resolve(cwd, p))));
     }

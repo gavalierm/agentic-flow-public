@@ -668,6 +668,9 @@ export function categoryLabel(item) {
   return category === 'reply' && INTERIM_REPLY_STATES.includes(item.reply_state) ? `reply ${item.reply_state}` : category;
 }
 
+/** Levels a running turn is told about (the watch line after a tool, the ring into the turn: scripts/steer.mjs). */
+export const WATCHED_LEVELS = ['blocker', 'steer'];
+
 /**
  * Waiting messages (status line P-023 e, prompt hooks), from the inbox of one `obligations` call (section 2: one request
  * per hook): items `{ id, level, reply_to, reply_state, code_answer, expired_at }` give the mechanical category of each

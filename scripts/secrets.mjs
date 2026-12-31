@@ -107,12 +107,15 @@ const TOKEN_RE = new RegExp([
 const ASSIGN_RE = /(password|passwd|token|secret|api[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']([^"'\s]{12,})["']/gi;
 const PLACEHOLDER_RE = /^(x+|\*+|\.+|…+|•+|<.*>|\$.*|\{.*\}|%.*|changeme|example.*|dummy.*|test.*|fake.*|your.*)$/i;
 
+/** `app:agent-token`, `matrix.bad.token`: lower-case words that end with the name of a secret are its key, not its value (report-2412d562). */
+const namesSecret = (value) => /^[a-z]+(?:[:._/-][a-z]+)+$/.test(value) && SECRET_NAME_RE.test(value);
+
 /** Kind of the first secret in text, or null. */
 export function findSecret(text) {
   const s = String(text || '');
   const t = TOKEN_RE.exec(s);
   if (t) return 'token';
-  for (const m of s.matchAll(ASSIGN_RE)) if (!PLACEHOLDER_RE.test(m[2])) return `${m[1].toLowerCase()} value`;
+  for (const m of s.matchAll(ASSIGN_RE)) if (!PLACEHOLDER_RE.test(m[2]) && !namesSecret(m[2])) return `${m[1].toLowerCase()} value`;
   return null;
 }
 

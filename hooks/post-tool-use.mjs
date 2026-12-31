@@ -13,7 +13,7 @@ import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
 import { approvedOptions } from '../scripts/consent.mjs';
 import { bufferAppend } from '../scripts/logs.mjs';
-import { mailCountAsync, recordWaitingOperator, categoryOf } from '../scripts/comms.mjs';
+import { mailCountAsync, recordWaitingOperator, categoryOf, WATCHED_LEVELS } from '../scripts/comms.mjs';
 import { mailboxTopics } from '../scripts/topic.mjs';
 import path from 'node:path';
 import { heldTopics, topicCopyPaths, taskCopyPaths } from '../scripts/topic.mjs';
@@ -37,7 +37,6 @@ import { HELPER_NOTE } from '../scripts/work-classes.mjs';
 export const HOOK_META = { event: 'PostToolUse|PostToolUseFailure', class: 'log+c', limit: '1 line (once per waiting message)', principles: ['P-018', 'P-030', 'P-028', 'P-003', 'P-041', 'P-042', 'P-061', 'P-021'] };
 
 export const WATCH_INTERVAL_MS = 15_000;
-export const WATCHED_LEVELS = ['blocker', 'steer'];
 
 /** curl -o /dev/null on Windows Git Bash with MSYS_NO_PATHCONV=1 exits 23 (it cannot write to a literal /dev/null) after a
  * correct status code: no failure (a project 2026-11-18, 12 entries in one day). */

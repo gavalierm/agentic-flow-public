@@ -12,7 +12,7 @@ import { namedPeopleLine } from '../scripts/people.mjs';
 import { deployedSkillName } from '../scripts/skills-sync.mjs';
 import { statusInfo, rulesHash, rulesSections, changedRules, missingRulesParts, rulesLostLine, BOOT_MARKERS } from '../scripts/boot.mjs';
 import { assembleRules } from '../scripts/rules.mjs';
-import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, isMainTopic, turnDiscussion, recentLine, OWED_PREFIX, OWED_LINE, unansweredOwed, ageText, supervisorOf, fromSupervisor, trustedStamp, mailSenders } from '../scripts/comms.mjs';
+import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, isMainTopic, turnDiscussion, recentLine, OWED_PREFIX, OWED_LINE, unansweredOwed, ageText, supervisorOf, fromSupervisor, trustedStamp, mailSenders, mailCountAsync } from '../scripts/comms.mjs';
 import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
 import { setTimer, untilMet, metLately, UNTIL_HOOK_TIMEOUT_MS, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
@@ -30,6 +30,8 @@ import { isReminder, REMIND_LINE } from '../scripts/remind.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, repeatedQuestions, ITEMS_FORM } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
+import { joinsRunningTurn } from '../scripts/steer.mjs';
+import { watchLine } from './post-tool-use.mjs';
 
 export const HOOK_META = { event: 'UserPromptSubmit', class: 'e+c', limit: '2 lines', principles: ['P-012', 'P-019', 'P-023', 'P-036', 'P-038', 'P-043', 'P-044', 'P-047', 'P-003', 'P-013', 'P-008'] };
 
@@ -287,6 +289,13 @@ export async function run(input) {
   // Mail model 2, first run (4b step 5): the local waits go to the mail, the local message state goes (once per brain).
   if (ctx.brainDir && ctx.thread) { try { migrateLocalMail(ctx); } catch { /* retried at the next prompt */ } }
   const prior = ctx.brainDir && ctx.thread ? readThreadState(ctx.brainDir, ctx.thread) : null;
+  // A bell inside a running turn (scripts/steer.mjs) starts no turn: its source, rights, start and record in the mail stay,
+  // only the waiting mail is named. Not proven to be inside = a turn of its own, with the closed rights of a bell (P-047).
+  if (kind === 'wake' && prior && joinsRunningTurn(ctx.thread, prior)) {
+    const now = await mailCountAsync(ctx, mailboxTopics(ctx));
+    const line = watchLine(now.items || [])?.line || 'no mail waits any more';
+    return contextOutput('UserPromptSubmit', `${line}; this bell came into your running turn: the task of the turn stays, a tool it moved to the background still runs`);
+  }
   // Who started this turn and when, before the mail is asked (a network call, the hook has 15 s): a hook killed after the
   // mail opened the turn left the state of the turn before. Its refusals stayed in force, its consents too, and a turn a
   // message started read as the operator's (audit 2026-11-22). The keys that grant something start closed; the write at

@@ -94,5 +94,8 @@ test('P-054: a refusal for sudo locks nothing, a refused write stays closed; a c
     fs.writeFileSync(code, 'x\n');
     assert.match(reason(edit(code, `const password = "${['Xk29fjQ8', 'sLw0Zr7T'].join('')}";`)), /^a secret /);
     assert.doesNotMatch(reason(edit(code, 'const password = process.env.P;')), /P-054/);
+    // report-2412d562: the refused secret closed the file to every other call too, also of the thread whose worker wrote it.
+    assert.doesNotMatch(reason(bash(fx, `python3 w.py ${code}`)), /P-054/);
+    assert.match(reason(bash(fx, `python3 w.py ${code} "password = \\"${['Xk29fjQ8', 'sLw0Zr7T'].join('')}\\""`)), /P-054/, 'the same secret by another way');
   } finally { fx.cleanup(); fs.rmSync(away, { recursive: true, force: true }); }
 });
