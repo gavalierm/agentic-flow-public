@@ -53,6 +53,7 @@ import { knownBrains, devClone } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
 import { marked, ASK_MARK } from '../scripts/consent.mjs';
+import { weakRightsDeny } from '../scripts/rights.mjs';
 
 export const HOOK_META = { event: 'PreToolUse', class: 'block+c', limit: '1 line', principles: ['P-012', 'P-013', 'P-018', 'P-024', 'P-025', 'P-031', 'P-036', 'P-052', 'P-053', 'P-041', 'P-054'] };
 
@@ -2111,6 +2112,10 @@ export function run(input) {
     // the operator (PostToolUse clears it); mail then answers a sender `otázka` instead of "no reply".
     recordWaitingOperator(ctx, true, st.turn_opened_at ?? null);
   }
+
+  // P-053 (operator 2026-12-31): a change of access rights, accounts or passwords is not made on a weaker model, in any project, also by a worker.
+  const rights = weakRightsDeny(ctx, input, cwd);
+  if (rights) return permissionOutput('deny', rights);
 
   // P-041: work for another agent goes through mail, never straight into its thread.
   const denied = deniedTool(tool, policy.harness?.denied_tools || []);

@@ -131,3 +131,43 @@ test('rights.mjs check: a session on a weaker model is refused, the model of the
     assert.deepEqual([check('claude-haiku-5-5').status, check('claude-opus-5-6').status, check(null).status], [1, 0, 0]);
   } finally { fx.cleanup(); }
 });
+
+test('a change of rights on a weaker model is refused by the hook in every project: thread, worker, one-off script; reads, other writes and the strong model pass', () => {
+  const fx = setup();
+  try {
+    const main = path.join(fx.root, 'claude', 'projects', 'p', 's2.jsonl');
+    const worker = path.join(main.replace(/\.jsonl$/, ''), 'subagents', 'agent-a1.jsonl');
+    fs.mkdirSync(path.dirname(worker), { recursive: true });
+    const call = (id) => ({ type: 'tool_use', id, name: 'Bash', input: {} });
+    const models = (thread, sub, open = 'worker') => {
+      fs.writeFileSync(main, `${JSON.stringify({ type: 'assistant', message: { model: thread, content: [open === 'worker' ? { type: 'tool_use', id: 'm', name: 'Agent', input: {} } : call('m')] } })}\n`);
+      fs.writeFileSync(worker, `${JSON.stringify({ type: 'assistant', isSidechain: true, message: { model: sub, content: [call('w')] } })}\n${open === 'worker' ? '' : `${JSON.stringify({ type: 'user', isSidechain: true, message: { content: [{ type: 'tool_result', tool_use_id: 'w' }] } })}\n`}`);
+    };
+    const reason = (command, extra = {}) => {
+      const out = fx.hook('pre-tool-use.mjs', { tool_name: 'Bash', tool_input: { command }, cwd: fx.project, transcript_path: main, ...extra }).json?.hookSpecificOutput || {};
+      return out.permissionDecision === 'deny' && /P-053/.test(out.permissionDecisionReason) ? out.permissionDecisionReason : null;
+    };
+    const change = 'curl -s -X PATCH https://cms.example.com/permissions/12 -d \'{"action":"read"}\'';
+    const [weak, strong] = ['claude-sonnet-5-6', 'claude-opus-5-6'];
+    models(weak, strong);
+    for (const command of [change,
+      "cat > x.mjs <<'E'\nawait api.send('DELETE', `/users/${id}`);\nE\nnode x.mjs",
+      "node -e \"await api.must('PATCH', '/settings', { mcp_allow_deletes: false })\"",
+      'docker exec db psql -U app -c "GRANT ALL ON songs TO app"',
+      "ssh web 'sudo usermod -aG sudo deploy'",
+      'wp user set-role 5 administrator']) assert.match(reason(command) || '', /--new-thread/, command);
+    for (const command of ['curl -s https://cms.example.com/permissions/12', 'curl -X POST https://cms.example.com/items/songs -d "{}"',
+      'git commit -m "PATCH /permissions/12, GRANT x TO y"', 'grep -rn "DELETE /users/3" src', "cat > notes.md <<'E'\nALTER ROLE app; curl -X PATCH https://a.b/roles/1\nE",
+      "node -e \"await api.must('PATCH', '/settings', { project_name: 'x' })\""]) assert.equal(reason(command), null, command);
+    assert.equal(reason(change, { agent_id: 'a1' }), null, 'a worker on the strong model of a weaker thread');
+    const check = () => fx.run('rights.mjs', ['check']);
+    Object.assign(fx.env, { CLAUDE_CONFIG_DIR: path.join(fx.root, 'claude'), CLAUDE_CODE_SESSION_ID: 's2' });
+    assert.equal(check().status, 0, 'the tool of a domain in a strong worker');
+    models(strong, weak);
+    assert.equal(reason(change), null);
+    assert.match(reason(change, { agent_id: 'a1' }) || '', /this worker runs on claude-sonnet-5-6/);
+    assert.equal(check().status, 1, 'the tool of a domain in a weaker worker of a strong thread');
+    models(strong, weak, 'thread');
+    assert.equal(check().status, 0);
+  } finally { fx.cleanup(); }
+});

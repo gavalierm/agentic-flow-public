@@ -128,6 +128,8 @@ function heredocs(command) {
   }
   return found;
 }
+/** The bodies of the terminated heredocs of a command, in order. */
+export const heredocBodies = (command) => heredocs(String(command)).map((d) => command.slice(d.bodyStart, d.bodyEnd));
 /**
  * Shell text the command runs on this machine: the quoted arguments of `bash -c`, `sudo sh -c`, `eval`, `su -c` and heredoc
  * bodies given to a shell. The write checks read it like the command itself (alice 2026-11-12: `bash -c 'echo x > /etc/x'`
@@ -316,13 +318,13 @@ export function sessionTranscript(sessionId, env = process.env) {
   return null;
 }
 
-/** The model of the last answer of the main agent in a transcript, or null. */
-export function sessionModel(transcriptPath) {
+/** The model of the last answer of the main agent in a transcript, or null; `agent`: the transcript of a subagent. */
+export function sessionModel(transcriptPath, { agent = false } = {}) {
   for (const line of (transcriptTail(transcriptPath) || '').split('\n').reverse()) {
     if (!line.includes('"assistant"')) continue;
     try {
       const m = JSON.parse(line);
-      if (m.type === 'assistant' && !m.isSidechain && /^[a-z]/.test(m.message?.model || '')) return m.message.model;
+      if (m.type === 'assistant' && (agent || !m.isSidechain) && /^[a-z]/.test(m.message?.model || '')) return m.message.model;
     } catch { /* the first line of the tail is cut */ }
   }
   return null;

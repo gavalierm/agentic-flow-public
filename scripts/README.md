@@ -42,6 +42,7 @@ Politika: `topics.continue_max` (predvolene 3) je strop zobudení pokračovaním
 | `target.mjs` | `targetBranch`, `targetProtected`, `contentTarget(repoDir, id)`, `targetRepos(ctx, topic)`, `defaultRepo(ctx)`, `defaultRepoName(policy)`, `contentWrite`, `mergeRequest` | cieľová vetva repa (`target_branch` v `.workflow.json`, predvolene `main`), `target_protected` → nekódový obsah do `topic/<t>--obsah`; cieľové repá témy (`repos` v `.tema.json`, inak repo `project` témy, inak `default_repo` politiky brainu domény); žiadosť o zlúčenie cez `gh` alebo presný príkaz |
 | `push-hook.mjs` | `installPushHook(dir)`, `pushFailureLines(dirs)`, `pushBranch(dir, branch)` | post-commit hook worktree témy a tasku (`core.hooksPath` iba toho worktree, ostatné hooky repa cez obal): push každého commitu `topic/*`; zlyhaný push ohlási PostToolUse jedným riadkom |
 | `topic.mjs` | `taskCopy`, `taskMerge`, `taskCopyPaths`, `topicCopyPaths`, `RESERVED_TASKS` | worktree `topic/<t>--<task>` z vetvy témy, zlúčenie po kontrole a zrušenie (meno `obsah` vyhradené) |
+| `rights.mjs` | `rightsWrite(tool, input, cwd)`, `callModel(input)`, `callingModels(transcript)`, `weakRightsDeny` | mení volanie práva, účty alebo heslá a ktorý model ho robí (P-053); volá ho PreToolUse a `bin/rights.mjs` |
 | | `takeoverLines(ctx, id)`, `pushedTopicBranches(ctx, topic)` | výpis prevzatia: Hotové a pushnuté vetvy `topic/<t>` a `topic/<t>--*` (4.2.3) |
 | | `topicRepoDir(ctx, id)` | repo kópie kódu podľa záznamu témy (`repo`): persona nájde kópiu témy zo svojho brainu |
 
