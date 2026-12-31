@@ -86,6 +86,17 @@ export function t3Account(provider, dirs, home = t3Home()) {
   return !provider || kind(account) === provider ? account : null;
 }
 
+/**
+ * The slug of a model family ("opus") on the T3 account `instance`: the model that T3 gives this name, its newest one
+ * (the list of models of the account, `caches/<instance>.json` beside userdata). The policy names only the family
+ * (operator 2026-12-31: a fixed claude-opus-5-5 started new threads on the old version). Without the list, or for a full
+ * slug, the name stays as it is: the provider reads a family name as its newest model too.
+ */
+export function latestModel(model, instance, home = t3Home()) {
+  const models = readJson(path.join(home, '..', 'caches', `${instance}.json`), null)?.models;
+  return (Array.isArray(models) && models.find((m) => m?.aliases?.includes?.(model))?.slug) || model;
+}
+
 /** The Claude accounts of T3 with a home folder of their own (`homePath`, CLAUDE_CONFIG_DIR of their threads): [{ id, name, dir }]. */
 export function claudeHomes({ env = process.env, settingsFile = path.join(t3Home(env), 'settings.json'), home = env.HOME || os.homedir() } = {}) {
   const instances = readJson(settingsFile, null)?.providerInstances;

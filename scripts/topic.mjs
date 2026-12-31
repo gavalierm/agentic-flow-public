@@ -26,7 +26,7 @@ import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
 import { topicTitle } from './thread-title.mjs';
 import { runCommand } from './spawn-target.mjs';
-import { t3Account } from './t3-projects.mjs';
+import { t3Account, latestModel } from './t3-projects.mjs';
 import { sensitiveContent } from './secrets.mjs';
 
 export function topicDir(brainDir, id) {
@@ -552,7 +552,9 @@ export function threadSelection(ctx, topic, t3Dir) {
   const sel = classThread(ctx, topic);
   if (!sel?.model) return sel;
   const account = t3Account(sel.provider, [t3ProjectDir(ctx.projectDir), ctx.projectDir, mainCheckout(ctx.projectDir)], t3Dir);
-  return account === null ? null : { ...sel, provider: account ?? sel.provider };
+  if (account === null) return null;
+  const provider = account ?? sel.provider;
+  return { ...sel, provider, model: latestModel(sel.model, provider, t3Dir) };
 }
 
 /**

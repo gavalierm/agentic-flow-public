@@ -45,6 +45,15 @@ test('the account is the default one of the project in T3, else the one of the m
   assert.deepEqual(flags(path.join(dir, 'wt')), on('second'));
 });
 
+// Operator 2026-12-31: the policy names the family; the thread runs on its newest model of the account.
+test('a model family becomes the newest model the account offers; without the list the family goes as it is', () => {
+  const caches = mk('caches');
+  fs.writeFileSync(path.join(caches, 'second.json'), JSON.stringify({ models: [{ slug: 'claude-opus-9-1', aliases: ['opus-9.1'] }, { slug: 'claude-opus-9-2', aliases: ['opus', 'opus-9.2'] }] }));
+  assert.equal(flags(own).model, 'claude-opus-9-2');
+  assert.equal(flags(plain).model, 'opus');
+  fs.rmSync(caches, { recursive: true });
+});
+
 test('an account of another provider: the whole default of T3; an account named by the policy stays; no T3: the class', () => {
   assert.deepEqual(flags(other), { line: '', model: null, effort: null });
   assert.deepEqual(flags(plain, { provider: 'second' }), on('second'));
