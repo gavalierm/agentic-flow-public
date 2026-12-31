@@ -150,8 +150,8 @@ function sendRing(ctx, c, { run = spawnSync, env = process.env } = {}) {
  * The delay of the one check after the rings of a sweep. T3 answers a send with exit 0 and starts a run; the provider can
  * fail that run at once ("could not find this conversation to resume", 1.5 to 2 s) and nobody learns it: the timer
  * stays, the mark blocks the next try for retry_days, and the next message to the thread starts a fresh session and
- * runs (report 2026-12-08: the alarms of 2026-11-29 and 2026-12-08 lost this way). The same rule for the rings of the
- * mail is in agentic-comms src/adapters/t3/index.mjs (another repo, no shared import).
+ * runs (report 2026-12-08: the alarms of 2026-11-29 and 2026-12-08 lost this way). The mail repeats its own rings
+ * longer (agentic-comms src/wake/index.mjs recheckRings; another repo, no shared import).
  */
 export const RING_RECHECK_MS = 6000;
 

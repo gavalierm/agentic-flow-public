@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { isInside, readJson } from './util.mjs';
+import { isInside, readJson, threadLink } from './util.mjs';
 import { t3Home } from './t3-clear.mjs';
 
 const readJsonText = (text) => { try { return JSON.parse(text); } catch { return null; } };
@@ -21,6 +21,16 @@ export function t3Query(read, home = t3Home()) {
     try { return read(db); } finally { db.close(); }
   } catch { return null; }
 }
+
+/** The name of a thread as the operator sees it in T3 (they may rename it), or null: no store, another machine, no such thread. */
+export function t3ThreadTitle(thread, home = t3Home()) {
+  if (!thread) return null;
+  const title = t3Query((db) => db.prepare('select title from orchestration_v2_projection_threads where thread_id = ? and deleted_at is null').get(String(thread))?.title, home);
+  return String(title || '').replace(/[\[\]\s]+/g, ' ').trim().slice(0, 100) || null;
+}
+
+/** Link to a thread under its name in T3, else under `label`; null when `thread` is no thread id. */
+export const namedThreadLink = (thread, label = null, home = t3Home()) => { const name = t3ThreadTitle(thread, home) || label; return name ? threadLink(name, thread) : null; };
 
 /** Rows of the projects T3 knows: [{ id, title, root, icon, favicon, model, scripts }] (icon and model, the default one of new threads: JSON text or null; scripts: their count; favicon: the path set on the project, not the one T3 found itself); null without a store or with another shape of it. */
 export function t3Projects(home = t3Home()) {

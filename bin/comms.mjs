@@ -30,7 +30,8 @@
 //   comms.mjs register [<topic>]                        idempotent registration of held topics in the mail service
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, fail, readStdin, localTime, toPosix, threadLink, passedLine } from '../scripts/util.mjs';
+import { parseArgs, fail, readStdin, localTime, toPosix, passedLine } from '../scripts/util.mjs';
+import { namedThreadLink } from '../scripts/t3-projects.mjs';
 import { knownBrains } from '../scripts/update.mjs';
 import { loadContext, inSubagent, readThreadState, patchThreadState, updateThreadState, dialogAnsweredInTurn, machineName, sameMachine, sameName } from '../scripts/config.mjs';
 import { sessionTranscript, dialogApproval, keepLift } from '../scripts/bypass.mjs';
@@ -44,6 +45,7 @@ import { brainName, brainIdOrNull } from '../scripts/brain-id.mjs';
 import { readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { validWaker, TIMER_CMD } from '../scripts/waker.mjs';
 import { bellHold } from '../scripts/wake-job.mjs';
+import { workersOf } from '../scripts/project-workers.mjs';
 import { STATES } from '../scripts/protocol.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { LAYOUT, dataPath } from '../scripts/layout.mjs';
@@ -146,7 +148,7 @@ function listItems(ctx) {
 const senderMachine = (m) => { const on = m.thread_machine || m.from_machine; return on ? ` on ${sameMachine(on) ? 'this machine' : on}` : ''; };
 
 function header(m) {
-  const from = `${m.sender || '?'}${m.from_project && m.from_topic ? ` (${m.from_project}/${m.from_topic})` : ''}${m.thread_id ? ` thread ${m.thread_id}` : ''}${senderMachine(m)}`;
+  const from = `${m.sender || '?'}${m.from_project && m.from_topic ? ` (${m.from_project}/${m.from_topic})` : ''}${m.thread_id ? ` thread ${namedThreadLink(m.thread_id) || m.thread_id}` : ''}${senderMachine(m)}`;
   const to = m.to_thread ? `to thread ${m.to_thread}` : `to ${m.project}/${m.topic}`;
   const status = m.status && m.status !== 'picked' ? ` | ${m.status}${m.resolution ? `/${m.resolution}` : ''}` : '';
   return `${m.id} | ${m.level}${m.level_raised_from ? ` (raised from ${m.level_raised_from})` : ''} | from ${from} | ${to}${m.reply_to ? ` | reply_to ${m.reply_to} | state ${replyStateOf(m)}${m.wait_for ? ` (na ${m.wait_for})` : ''}` : ''}${m.cancels ? ` | cancels ${m.cancels}` : ''}${status} | ${m.created_at}`;
@@ -544,9 +546,12 @@ function cmdSend(ctx) {
     out(`comms unavailable: message queued in <brain>/local/outbox and sent with the next successful call (${destination})`);
   } else {
     const sentLevel = data.level || level;
+    const toThread = namedThreadLink(threadTo ? threadTo[1] : recipientHolder(ctx, topicAddr, data));
     // replayed: the same send was made in this turn already (onceArgs); the mail answers with the first message.
-    out(`${data.replayed ? 'already sent (the same send was made in this turn, nothing is sent a second time): ' : 'sent '}${data.id} (${sentLevel}) -> ${destination}${resolvedNote(data)}${fromNote(ctx, from)}${data.status === 'held' ? `; topic not registered: held, operator notice ${data.notice_id} (new topic? / redirect, P-045)` : ''}`);
+    out(`${data.replayed ? 'already sent (the same send was made in this turn, nothing is sent a second time): ' : 'sent '}${data.id} (${sentLevel}) -> ${destination}${resolvedNote(data)}${toThread ? `; its thread: ${toThread}` : ''}${fromNote(ctx, from)}${data.status === 'held' ? `; topic not registered: held, operator notice ${data.notice_id} (new topic? / redirect, P-045)` : ''}`);
   }
+  const workers = data.status === 'held' && topicAddr ? workersOf(ctx, topicAddr) : [];
+  if (workers.length) out(`who works there: ${workers.join('; ')}. Withdraw this message (comms withdraw --id ${data.id}) and send it to the right one of them`);
   // The server takes the message but nobody can pick it up now (persona without a main thread): say so at sending, not
   // 30 min later from the no-reply bell (5 of 5 such messages expired unread, audit M5 2026-11-11).
   // A released topic (mail v2.0.42, report-3d563902): the mail names the topics its last holder thread holds now.
@@ -556,7 +561,7 @@ function cmdSend(ctx) {
   // him now (operator 2026-11-21: a turn ended "čakám na odpoveď vlákna", the recipient had waited 50 min for the
   // operator's answer, and the operator took it for gone). The link has the form of the bell's (wake threadLink).
   const dialog = data.recipient_dialog;
-  const dialogLink = dialog ? threadLink(destination, dialog.thread) : null;
+  const dialogLink = dialog ? namedThreadLink(dialog.thread, destination) : null;
   if (dialog) out(`recipient waits for its operator: its thread has an open question to the operator${dialog.since ? ` since ${localTime(dialog.since)}` : ''} and takes this mail only after the answer; say so to the operator in your reply${dialogLink ? `, with the link ${dialogLink}` : ` (thread ${dialog.thread})`}; do not wait for this mail with your work (P-061)`);
   const finalLevel = data.level || level;
   // P-061, 1e: the wait for the answer is the mail's (wait_due_at): it rings this thread at its check, also when the message
@@ -564,7 +569,7 @@ function cmdSend(ctx) {
   const check = data.wait_due_at && !data.warning ? `; without ${finalLevel === 'assist' ? 'a pickup' : 'an answer'} the mail rings you at ${localTime(data.wait_due_at)}` : '';
   if (forward && data.id && data.status !== 'held') {
     // The link when the recipient's thread is known here (the mail's dialog note, or the holder in a brain of this machine).
-    const link = dialogLink || threadLink(destination, recipientHolder(ctx, topicAddr, data));
+    const link = dialogLink || namedThreadLink(recipientHolder(ctx, topicAddr, data), destination);
     out(`forwarded: ${passedLine(link || `témy ${destination} (its thread is not known here: name the topic)`)}${check}`);
   } else if (finalLevel === 'assist' && data.id && !data.queued) out(`assist sent: continue other work; the final reply wakes you${check} (P-042)`);
   if (finalLevel === 'blocker') out(`blocker sent: continue with work that does not need the answer (or your recommended assumption, say it); the reply wakes you${check}; a message never stops the work (P-061)`);

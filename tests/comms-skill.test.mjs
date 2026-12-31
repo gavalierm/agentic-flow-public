@@ -192,6 +192,11 @@ test('send --forward hands a request over for good: an assist with the hand-over
     let r = fx.run('comms.mjs', ['send', '--forward', '--level', 'blocker', '--to', 'project-b/beta', '--text', 'x']);
     assert.equal(r.status, 1, r.out); assert.match(r.out, /--forward is an assist/);
     // Operator 2026-12-28: a thread of another machine is not seen by the operator who asks: refused, nothing sent.
+    // report-f9ebf02a, 2026-12-31: a topic nobody has names the threads of that project, so the sender does not guess.
+    const pins = path.join(fx.root, 'pins.json');
+    fs.writeFileSync(pins, JSON.stringify({ brains: { [fx.brainB]: {} } }));
+    r = fx.run('comms.mjs', ['send', '--level', 'assist', '--to', `${path.basename(fx.brainB)}/nope`, '--text', 'x'], { env: { WORKFLOW_PIN_FILE: pins } });
+    assert.match(r.stdout, /who works there: \S+\/beta \[[^\]]+\]\(t3-thread:\/\/v1\/b2\)/, r.out);
     r = fx.run('comms.mjs', ['send', '--forward', '--to', 'project-b/beta', '--text', 'oprav XY na webe'], { env: { WORKFLOW_MACHINE_ID: 'elsewhere' } });
     assert.equal(r.status, 1, r.out); assert.match(r.out, /--forward refused: the thread of project-b\/beta runs on .*Start a thread here.*nothing sent/);
     r = fx.run('comms.mjs', ['send', '--forward', '--to', 'project-b/beta', '--text', 'oprav XY na webe']);
