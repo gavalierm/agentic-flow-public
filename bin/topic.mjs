@@ -14,6 +14,8 @@
 //                        to another machine: flush logs, send outbox, handover, release, push (P-040)
 //           main [--force --operator-approved]   persona main thread (topic main, P-045)
 //           thread <id> --requested-by operator|supervisor [--task ".."] [--mode operator|auto] [--for-thread <id>]
+//                        [--report <project>/<topic>] (also create --new-thread) only when that topic needs the result
+//                        for its own next step; without it the new thread reports to the operator only
 //                        new T3 thread for a free topic (P-036, spec 3.4)
 //           pause <id> [--until <ISO | <n>d | <n>h>] [--reason ".."]   snooze: no bells until resumed or until
 //           resume <id>
@@ -75,9 +77,9 @@ try {
   const foreign = foreignProjectCwd(ctx, args.project);
   if (foreign) fail(foreign);
   if (cmd === 'create') {
-    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--rights] [--here | --new-thread --requested-by operator|supervisor]\n${CLASS_HELP}\n${RIGHTS_HELP}`);
+    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--rights] [--here | --new-thread --requested-by operator|supervisor [--report <topic that needs the result>]]\n${CLASS_HELP}\n${RIGHTS_HELP}`);
     // The class decides the kind (D-0021): web and code get a code copy, ops and discussion do not.
-    const res = createTopic(ctx, { id, subject: args.subject, title: typeof args.title === 'string' ? args.title : null, here: !!args.here, class: args.class, kind: typeof args.kind === 'string' ? args.kind : null, mode: args.mode, claim: !args['no-claim'], copy: !args['no-copy'], forThread: args['for-thread'] || null, task: args.task || null, rights: !!args.rights, explicitProject: !!args.project, requestedBy: str(args['requested-by']),
+    const res = createTopic(ctx, { id, subject: args.subject, title: typeof args.title === 'string' ? args.title : null, here: !!args.here, class: args.class, kind: typeof args.kind === 'string' ? args.kind : null, mode: args.mode, claim: !args['no-claim'], copy: !args['no-copy'], forThread: args['for-thread'] || null, task: args.task || null, rights: !!args.rights, explicitProject: !!args.project, requestedBy: str(args['requested-by']), report: args.report,
       // Layout 2 (D-0044): topic create from a thread is a topic the operator gave; from code without a thread it is technical.
       assignedBy: ctx.thread ? 'operator' : 'technical',
       origin: args.project ? originContext(ctx) : ctx,
@@ -97,7 +99,7 @@ try {
     if (res.claim && !res.claim.ok) process.exit(1);
   } else if (cmd === 'thread') {
     if (!id) fail('usage: topic.mjs thread <id> --requested-by operator|supervisor [--task ".."] [--rights] [--mode operator|auto] [--for-thread <id started by t3_thread_launch>]');
-    const res = startThreadForTopic(ctx, id, { task: args.task || null, rights: !!args.rights, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']) });
+    const res = startThreadForTopic(ctx, id, { task: args.task || null, rights: !!args.rights, mode: args.mode, forThread: typeof args['for-thread'] === 'string' ? args['for-thread'] : null, requestedBy: str(args['requested-by']), report: args.report });
     if (!res.ok) fail(res.reason);
     out(`thread ${res.thread} ${args['for-thread'] ? 'assigned' : `started with title ${id} on ${res.model}`}; it holds the topic${res.claim.pushed ? ', pushed' : ''}`);
     const link = threadLink(topicTitle(readTopic(ctx.brainDir, id) || { id }), res.thread);

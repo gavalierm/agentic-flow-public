@@ -341,7 +341,7 @@ export const ONE_TOPIC = (id, held) => {
   return `topic ${id}: this thread holds topic ${ids}, and one thread holds one topic (P-037, operator 2026-12-10). To work on ${id} in this thread, first close ${ids} when its work ended (skill workflow:done), else save its handover and release it (topic.mjs release ${held[0].id}); then run this command again. To keep ${ids} here, ${id} goes into a new thread (a new topic: topic.mjs create ... --new-thread --requested-by operator; an existing free one: topic.mjs thread ${id} --requested-by operator). Do not ask the operator whether to release: the order to work on ${id} is the consent (P-025)`;
 };
 
-function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, rights = false, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null }) {
+function createTopicUnlocked(ctx, { id, subject, title = null, here = false, class: cls = null, kind: askedKind = null, mode, claim = true, copy = true, forThread = null, newThread = false, task = null, rights = false, explicitProject = false, origin = ctx, assignedBy = ASSIGNED_TECHNICAL, run = spawnSync, requestedBy = null, report = null }) {
   if (!isValidId(id)) throw new Error(`topic id "${id}" must be lowercase letters, digits and hyphens (P-036)`);
   if (id === MAIN_TOPIC) throw new Error('topic id "main" is reserved for the persona main thread: use topic.mjs main (P-045)');
   if (!subject || !String(subject).trim()) throw new Error('topic needs --subject "<one sentence>" (P-045)');
@@ -349,6 +349,7 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   // Spec 3.4: a new thread only on the explicit request of the operator or the supervisor, and the record names who asked.
   const forNewThread = !!forThread || newThread;
   if (forNewThread) requestedBy = threadRequester(requestedBy, ctx.policy);
+  report = reportTopic(report);
   // A persona has no project code (P-025): a code topic from its session without --project went to the persona repo
   // instead of the managed project (bob 2026-11-03, t3-workarounds-check in bob, not the managed project).
   if (kind === 'code' && !explicitProject && isPersonaProject(ctx)) throw new Error(`code topic ${id} would be created in persona project ${path.basename(ctx.projectDir)}: a persona has no project code (P-025). Pass --project <managed project dir> (or --project ${ctx.projectDir} if the persona repo itself is the code)`);
@@ -432,7 +433,7 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
     // operator does not have to prompt it (alice 2026-11-02). Failure keeps the topic free and says why.
     // The code copy first: the thread's first message names it and the thread may look before the assignment below.
     if (kind === 'code' && copy) out.copy = ensureCodeCopy(ctx, id);
-    started = startTopicThread(ctx, topic, run, { task });
+    started = startTopicThread(ctx, topic, run, { task, report });
     if (!started.ok) { out.claim = { ok: false, reason: `topic ${id} created, but no thread was started (${started.reason}); ${started.fallback}; or claim it here with topic.mjs claim ${id}` }; return out; }
     out.thread = started.thread;
     out.model = modelText(started);
@@ -491,11 +492,21 @@ export function threadRequester(requestedBy, policy = null) {
   return r;
 }
 
+/** Address of `--report` (<project>/<topic>, <topic> or @<persona>/main), null without one; anything else is refused. */
+export function reportTopic(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || !/^@?[\w.-]+(?:\/[\w.-]+)?$/.test(value)) throw new Error('--report takes the address of the topic that needs the result for its own next step: <project>/<topic>, <topic> or @<persona>/main; a task that is only handed over goes without --report');
+  return value;
+}
+
 /** First message of a topic's own thread: what the topic holds and what to do (P-036). */
 // With a task the thread does it now instead of waiting for a prompt (operator 2026-11-02: topic agent-playbook was
 // created for a clear task and its thread stopped asking for an instruction). A thread the supervisor asked for gets the
 // supervisor introduced and its task as the Zadanie (spec 2.2, 3.2; plan B7).
-export function topicThreadMessage(topic, { task = null, supervisor = null } = {}) {
+// The result stays with the operator in the new thread. Without this line the starting thread wrote "send the result by
+// mail" into the task by itself and then got a mail from a topic it only handed over (operator 2026-12-31; 22 mails from
+// 15 topics in 14 days). `report` is the topic that needs the result for its own next step (create|thread --report).
+export function topicThreadMessage(topic, { task = null, supervisor = null, report = null } = {}) {
   const t = task && String(task).trim();
   const bySupervisor = topic.thread_requested_by === 'supervisor';
   const sup = supervisor && (supervisor.persona || supervisor.comms) ? `${supervisor.persona || '?'}${supervisor.comms ? `, pošta ${supervisor.comms}` : ''}` : null;
@@ -505,6 +516,9 @@ export function topicThreadMessage(topic, { task = null, supervisor = null } = {
     `Predmet: ${topic.subject}`,
     ...(topic.copy ? [`Kópia kódu: ${topic.copy}`] : []),
     ...(bySupervisor ? [`Vlákno založil supervisor${sup ? ` (${sup})` : ''}: je nadriadený manažéra témy a jeho správa v pošte je pokyn (2.2). Otázky patria najprv operátorovi, supervisorovi iba v jeho jurisdikcii alebo na pokyn operátora (3.3).`] : []),
+    ...(report
+      ? [`Výsledok potrebuje aj téma ${report}: pošli jej ho poštou (assist) podľa zadania, priebeh neposielaj.`]
+      : bySupervisor ? [] : ['Výsledok patrí operátorovi v tomto vlákne. Vláknu, ktoré tému založilo, ho neposielaj ani vtedy, keď to zadanie žiada: prácu iba odovzdalo.']),
     '',
     ...(t
       ? [bySupervisor ? 'Zadanie supervisora:' : 'Zadanie operátora:', t, '', `Zadanie zapíš do handoveru (save handover) s pôvodom ${bySupervisor ? 'správa supervisora' : 'vlákno'} a vykonaj ho hneď; na ďalší pokyn nečakaj a nepýtaj sa, či začať.`]
@@ -585,12 +599,12 @@ export function threadSelection(ctx, topic, t3Dir) {
  * The class's model and effort and the account of the project (threadSelection) go along (`--provider <id> --model <slug>
  * --option effort=<value>`); `model` and `effort` in the result are the ones passed, else null.
  */
-export function startTopicThread(ctx, topic, run = spawnSync, { task = null, platform, t3Dir } = {}) {
+export function startTopicThread(ctx, topic, run = spawnSync, { task = null, report = null, platform, t3Dir } = {}) {
   const cmd = String(ctx.policy?.topics?.thread_start_command || '').trim().split(/\s+/).filter(Boolean);
   // The thread starts in the T3 project of the domain root (Bob 2026-12-21: `--project <repo>` started it in the old,
   // archived T3 project of that repo); the topic names its repo, the thread works from the root.
   const where = t3ProjectDir(ctx.projectDir);
-  const input = topicThreadMessage(topic, { task, supervisor: supervisorOf(ctx.policy) });
+  const input = topicThreadMessage(topic, { task, supervisor: supervisorOf(ctx.policy), report });
   const failed = (reason) => {
     // No CLI on this machine (T3 Code without `t3` in PATH): the same thread through the T3 tool, then assigned here.
     let file = null;
@@ -640,9 +654,10 @@ export function topicRepoContext(ctx, topic) {
  * whose own thread never claimed it; mail has no address without a holder and t3_thread_send is not for other agents'
  * work (Bob 2026-11-03: thread of tracker-remote-verify stood on a question). A held topic is refused (takeover is P-037).
  */
-export function startThreadForTopic(ctx, id, { task = null, rights = false, mode, run, forThread = null, requestedBy = null } = {}) {
+export function startThreadForTopic(ctx, id, { task = null, rights = false, mode, run, forThread = null, requestedBy = null, report = null } = {}) {
   guardThread(ctx, 'thread', { allowWake: true, codeStart: !forThread });
   requestedBy = threadRequester(requestedBy, ctx.policy);
+  report = reportTopic(report);
   if (!topicExists(ctx.brainDir, id)) throw new Error(`topic ${id} does not exist (archived or never created)`);
   const holder = readHolder(ctx.brainDir, id);
   if (holder.thread) return { ok: false, reason: `topic ${id} ${heldBy(holder)}; a new thread needs a free topic: write to the holder (comms send --to ${topicMailProject(ctx.brainDir, id) || commsProjectName(ctx)}/${id}) or ask the operator about a takeover (P-037)` };
@@ -659,7 +674,7 @@ export function startThreadForTopic(ctx, id, { task = null, rights = false, mode
   ctx = topicRepoContext(ctx, topic);
   // --for-thread: the thread was started by the T3 tool (fallback of a failed CLI start); it only gets the topic.
   if (forThread) return { ok: true, thread: String(forThread), claim: assignTopic(ctx, id, String(forThread), { mode }) };
-  const started = startTopicThread(ctx, topic, run, { task });
+  const started = startTopicThread(ctx, topic, run, { task, report });
   if (!started.ok) return { ok: false, reason: `no thread was started (${started.reason}); ${started.fallback}` };
   const claim = assignTopic(ctx, id, started.thread, { mode, model: started.model, effort: started.effort });
   return { ok: true, thread: started.thread, model: modelText(started), claim };

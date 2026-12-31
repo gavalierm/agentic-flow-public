@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { startTopicThread } from '../scripts/topic.mjs';
+import { startTopicThread, topicThreadMessage, reportTopic } from '../scripts/topic.mjs';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'account-')));
 const mk = (n) => { const d = path.join(dir, n); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -58,4 +58,14 @@ test('a topic of a domain repo: the thread starts in the T3 project of the domai
   assert.equal(r.ok, true);
   assert.equal(args[args.length - 2], dom);
   assert.match(args.join(' '), /--provider second --model opus/);
+});
+
+test('the new thread reports to the operator only; --report names the topic that needs the result (operator 2026-11-30, again 2026-12-31)', () => {
+  const topic = { id: 'a', kind: 'code', subject: 's', thread_requested_by: 'operator' };
+  const plainTask = topicThreadMessage(topic, { task: 'Výsledok pošli poštou.' });
+  assert.match(plainTask, /Vláknu, ktoré tému založilo, ho neposielaj/);
+  const reported = topicThreadMessage(topic, { task: 't', report: 'alice/dashboard' });
+  assert.match(reported, /téma alice\/dashboard: pošli jej ho poštou/);
+  assert.doesNotMatch(reported, /neposielaj ani vtedy/);
+  assert.throws(() => reportTopic(true), /--report takes the address/);
 });
