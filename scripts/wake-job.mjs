@@ -10,7 +10,7 @@ import path from 'node:path';
 import { commsSettings, machineMailFile } from './comms.mjs';
 import { JOB_NAME } from './issue-watch.mjs';
 import { overviewIntervalMs } from './overview.mjs';
-import { PLUGIN_ROOT, readJson, toPosix } from './util.mjs';
+import { PLUGIN_ROOT, readJson, toPosix, localTime } from './util.mjs';
 import { machineName } from './config.mjs';
 
 const DEFAULT_INTERVAL_S = 900;
@@ -43,6 +43,23 @@ export function wakeFile(ctx, env = process.env) {
   // a wake for it runs with --config and reads its `wake.jobs`, never wake.json.
   const configMode = !!cfgPath && fs.existsSync(cfgPath) && ((!named && !dataDirSet) || (cfg.wake && typeof cfg.wake === 'object'));
   return { file: path.join(path.resolve(dataDir), 'wake.json'), instance, configFile: configMode ? cfgPath : null, config: configMode ? cfg : null };
+}
+
+/** State of the wake module of this machine (its held bells and queued rings), or null. */
+export function wakeStateOf(ctx, file = wakeFile(ctx).file) {
+  return readJson(path.join(path.dirname(file), 'client', 'wake', 'wake-state.json'), null);
+}
+
+const HOLD_WHY = { discussion: 'the recipient talks with its operator', running: "the recipient's turn runs", queued: 'an earlier bell waits for its turn', limit: 'too many bells between the two topics in an hour' };
+/**
+ * Why a message sent to a thread of this machine has rung nobody yet, or null. The sender saw only `pending`, and the
+ * operator had to notice that the recipient stands still (fclaude-stavba, 2026-12-31).
+ */
+export function bellHold(ctx, id) {
+  let held = null;
+  try { held = wakeStateOf(ctx)?.held?.[id]; } catch { /* no mail set here */ }
+  if (!held) return null;
+  return `no bell yet: ${HOLD_WHY[held.held_reason] || HOLD_WHY.discussion}${held.free_at ? `, it rings at ${localTime(held.free_at)}` : ''}`;
 }
 
 /** Script path of a job command (`"<node>" "<script>"` or plain words): the first word ending .mjs/.js, else the second. */

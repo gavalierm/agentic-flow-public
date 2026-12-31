@@ -109,7 +109,7 @@ export function stripHeredocs(command, keep = null) {
   return out + command.slice(pos);
 }
 /** The terminated heredocs of a command: head (text before `<<` on its line), line (`<<` to the end of the line), body bounds. */
-function heredocs(command) {
+export function heredocs(command) {
   const re = /(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([^\s'"<>|;&()\\]+))[^\n]*\n/g;
   const found = [];
   let m;

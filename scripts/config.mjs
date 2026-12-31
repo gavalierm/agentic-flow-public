@@ -258,7 +258,7 @@ export function resolveBrain(projectDir) {
       source = WORKFLOW_CONFIG;
     }
   }
-  if (!cfg || typeof cfg.brain !== 'string') return domainRootBrain(projectDir);
+  if (!cfg || typeof cfg.brain !== 'string') return domainRootBrain(projectDir) || domainRepoBrain(projectDir);
   if (path.isAbsolute(cfg.brain) || /^[A-Za-z]:[\\/]/.test(cfg.brain)) {
     return { error: `absolute brain path is not allowed in ${source} (P-024)`, brainRel: cfg.brain, source };
   }
@@ -275,6 +275,19 @@ export function resolveBrain(projectDir) {
 function domainRootBrain(dir) {
   const brain = domainRootBrainDir(dir);
   return brain ? { brainRel: toPosix(path.relative(dir, brain)), brain, source: DOMAIN_MARKER, domainRoot: true } : null;
+}
+
+/**
+ * The brain of a repo of a domain that has no WORKFLOW_CONFIG of its own (made by git, or the file is in its .gitignore):
+ * the brain its domain names. The domain listed such a repo and `topic create --project <repo>` found no brain for it
+ * (2026-12-31, 4 repos in 3 domains). The brain folder itself is no project (null, as before).
+ */
+function domainRepoBrain(dir) {
+  const git = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
+  if (!git) return null;
+  const main = git.isDirectory() ? path.resolve(dir) : mainCheckout(dir);
+  const brain = domainRootBrainDir(path.dirname(main));
+  return brain && path.resolve(brain) !== main ? { brainRel: toPosix(path.relative(main, brain)), brain, source: DOMAIN_MARKER } : null;
 }
 
 /** Ensure <project>/.workflow.json exists with a relative brain path (P-024). Returns { brainInfo, written }. */

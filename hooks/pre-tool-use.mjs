@@ -10,7 +10,7 @@ import { dialogAnsweredInTurn, loadContext, loadPolicy, allowOutside, machineRoo
 import { shownTargets, shownDeny, SHOWN_FIELD } from '../scripts/shown-images.mjs';
 import { git, isInside, toPosix, PLUGIN_ROOT, machineConfigDir, realPathLoose, escapeRe } from '../scripts/util.mjs';
 import { readDrift } from '../scripts/drift.mjs';
-import { parse, programIndex } from '../scripts/shell-parse.mjs';
+import { parse, programIndex, pieces } from '../scripts/shell-parse.mjs';
 import { findRelatesTo } from '../scripts/find.mjs';
 import { SUBAGENT_ALLOWED, recordWaitingOperator, isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { knowledgeDirOf, knowledgeLabel } from '../scripts/repo-knowledge.mjs';
@@ -50,7 +50,7 @@ import { foreignAccount } from '../scripts/t3-projects.mjs';
 import { renameGate } from '../scripts/thread-title.mjs';
 import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
 import { knownBrains, devClone } from '../scripts/update.mjs';
-import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
+import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, heredocs, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
 import { marked, ASK_MARK } from '../scripts/consent.mjs';
 import { weakRightsDeny } from '../scripts/rights.mjs';
@@ -338,7 +338,7 @@ export function wideGrep(command, cwd = process.cwd(), env = process.env) {
   let base = cwd;
   const abs = (t) => path.resolve(base, t.replace(/^~(?=$|\/)/, home));
   const wide = (d) => d === root || root.startsWith(d.endsWith(path.sep) ? d : d + path.sep) || (path.dirname(d) === root && fs.existsSync(path.join(d, DOMAIN_MARKER)));
-  for (const seg of parse(String(command))) {
+  for (const seg of parse(expandAssigned(command))) {
     const words = seg.words;
     const i = skipWrappers(words, programIndex(words));
     const prog = String(words[i]?.text || '').split('/').pop();
@@ -579,15 +579,54 @@ const UNMASK = Object.fromEntries(Object.entries(MASK).map(([k, v]) => [v, k]));
 
 /**
  * `NAME=value` set earlier in the command expanded in later `$NAME` / `${NAME}` (`T=~/repo; cd $T && cat > f`: the
- * target is ~/repo/f, not a file in the session dir; alice 2026-11-03). Values with substitutions stay unexpanded.
+ * target is ~/repo/f, not a file in the session dir; alice 2026-11-03), and `$_` as the last word of the command before
+ * (`mkdir -p dl; cd $_`). Only what the shell itself assigns counts: a heredoc body, a quoted text and an argument are data
+ * (report-885f1f6f, 2026-12-31: `T=sys.argv[1]` in a python heredoc moved every later `$T/…` into the root of the brain). A
+ * value only the shell knows (a substitution, `read`, a loop variable) makes the name unknown; it never keeps an older value. A
+ * counter (`i=$((i+1))`) does: `> /etc/x$i` stays a write into /etc.
  */
+const HIDE = { ';': MASK[';'], '&': MASK['&'], '|': MASK['|'], '\n': '\u0006' };
+const SHOWN = Object.fromEntries(Object.entries(HIDE).map(([k, v]) => [v, k]));
+const ASSIGN_LEAD = new Set(['if', 'then', 'else', 'do', '{', '!', 'export', 'readonly', 'local', 'declare', 'typeset']);
+const ASSIGN_RE = /^([A-Za-z_]\w*)\+?=/;
 export function expandAssigned(command) {
-  const vars = {};
-  return command.split(/(\s*(?:&&|\|\||;|\n)\s*)/).map((part) => {
-    const out = part.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (m, x, y) => vars[x || y] ?? m);
-    for (const m of out.matchAll(/(?:^|\s)(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"$`]*"|'[^']*'|[^\s;&|$`'"()<>]+)(?=\s|$)/g)) vars[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
-    return out;
+  const text = String(command);
+  if (!text.includes('$')) return text;
+  const bodies = [];
+  let shell = '';
+  let pos = 0;
+  for (const d of heredocs(text)) {
+    shell += text.slice(pos, d.bodyStart) + '\u0007' + bodies.length + '\u0007';
+    bodies.push(text.slice(d.bodyStart, d.endAt));
+    pos = d.endAt;
+  }
+  shell = pieces(shell + text.slice(pos)).map(([kind, t]) => (kind === 'comment' ? '' : kind === 'quote' ? t.replace(/[;&|\n]/g, (c) => HIDE[c]) : t)).join('');
+  const vars = new Map();
+  const usesLast = /\$(?:_\b|\{_\})/.test(shell);
+  const fill = (t) => t.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (m, x, y) => vars.get(x || y) ?? m);
+  const out = shell.split(/(\s*(?:&&|\|\||;|\n)\s*)/).map((part, i) => {
+    if (i % 2 || !part.trim() || part.startsWith('\u0007')) return part;
+    const filled = pieces(part).map(([kind, t]) => (kind === 'quote' && t[0] === "'" ? t : fill(t))).join('');
+    for (const m of filled.matchAll(/(?:^|\s)(?:for|select|read)\s+([^<>|]*)/g)) for (const w of m[1].split(/\s+in\s/)[0].split(/\s+/)) vars.delete(w);
+    if (!usesLast && !filled.includes('=')) return filled;
+    const segs = parse(filled).filter((seg) => !seg.sub);
+    const words = segs[0]?.words || [];
+    let lead = 0;
+    while (ASSIGN_LEAD.has(words[lead]?.text) || (lead && /^-\w+$/.test(words[lead]?.text))) lead++;
+    const set = words.slice(lead);
+    // `T=x prog` sets T for that program only.
+    const assigns = segs.length === 1 && set.length > 0 && set.every((w) => ASSIGN_RE.test(w.raw));
+    for (const w of assigns ? set : []) {
+      const [head, name] = ASSIGN_RE.exec(w.raw);
+      const value = w.text.slice(head.length);
+      if (value && !head.includes('+') && !/[$`()<>\u0002-\u0004\u0006]/.test(value)) vars.set(name, value);
+      else if (!value.startsWith('$((')) vars.delete(name);
+    }
+    const last = segs.length === 1 && !assigns ? words.at(-1) : null;
+    if (last && !last.dynamic) vars.set('_', last.text); else vars.delete('_');
+    return filled;
   }).join('');
+  return out.replace(/[\u0002-\u0004\u0006]/g, (c) => SHOWN[c]).replace(/\u0007(\d+)\u0007/g, (m, n) => bodies[n]);
 }
 
 /**
@@ -660,28 +699,17 @@ export function mktempTemplate(args) {
 
 /** Comments removed (`# note > file`, an apostrophe in a comment no longer pairs with a later quote): `#` at the start of a word outside quotes. */
 export function stripComments(cmd) {
-  let out = '', q = null, i = 0;
-  while (i < cmd.length) {
-    const c = cmd[i];
-    if (q) {
-      out += c;
-      if (c === '\\' && q !== "'") { out += cmd[i + 1] ?? ''; i += 2; continue; }
-      if (c === (q === '"' ? '"' : "'")) q = null;
-      i++; continue;
-    }
-    if (c === '\\') { out += c + (cmd[i + 1] ?? ''); i += 2; continue; }
-    if (c === "'" || c === '"') { q = c; out += c; i++; continue; }
-    if (c === '#' && (i === 0 || /[\s;&|(]/.test(cmd[i - 1]))) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
-    out += c; i++;
-  }
-  return out;
+  return pieces(cmd).map(([kind, t]) => (kind === 'comment' ? '' : t)).join('');
 }
 
 /** Heredoc bodies removed, operators and spaces inside quotes masked, so only real shell syntax is parsed. */
 export function maskShell(command) {
   let cmd = expandAssigned(expandTemp(String(command)));
   cmd = stripHeredocs(cmd);
-  return stripComments(cmd).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (q) => q.replace(/[>;&| ]/g, (c) => MASK[c]));
+  // A substitution of one plain command is one word too: `cp a "$D"/x-$(date -u +%F).csv` was read as a copy to `+%F).csv`
+  // in the session folder (2026-12-31). One with an operator or a redirect stays open: what it runs is read as commands.
+  return pieces(cmd).map(([kind, t]) => (kind === 'comment' ? '' : kind === 'quote' ? t.replace(/[>;&| ]/g, (c) => MASK[c]) : t)).join('')
+    .replace(/\$\([^();&|<>\n]*\)|`[^`;&|<>\n]*`/g, (q) => q.replace(/ /g, MASK[' ']));
 }
 export const unmask = (s) => s.replace(/[\u0001-\u0005]/g, (c) => UNMASK[c]).replace(/^['"]|['"]$/g, '');
 
@@ -948,12 +976,8 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     const v = (typeof w === 'string' ? w : w && !w.dynamic ? w.text : '').replace(/[\u0001-\u0005]/g, (c) => UNMASK[c]) || null;
     if (v && v !== '-' && !/^\/dev\//.test(v) && !/^[&(]/.test(v)) found.push({ path: abs(v), sure });
   };
-  // `$_` = the last word of the command before (`mkdir -p dl; cd $_`).
-  let prior = null;
   for (const seg of parse(expandAssigned(expandTemp(String(command))))) {
     const words = seg.words;
-    const last = prior;
-    prior = words[words.length - 1] || null;
     let lead = programIndex(words);
     // programIndex stops at the options of sudo/env (`sudo -u root cp a b`): the wrapper chain is walked from there.
     if (lead > 0 && words[lead]?.text.startsWith('-') && /^(sudo|env)$/.test(words[lead - 1].text)) lead--;
@@ -969,7 +993,7 @@ export function shellWriteTargets(command, cwd = process.cwd(), env = process.en
     if (!prog) continue;
     // After `cd` into a folder only the shell knows (`cd "$DIR/x"`), a folder git makes there is unknown too: read against
     // the session folder, `cd "$W/clone" && git init` was a git init in the root of a persona's brain (carol 2026-11-29).
-    if (prog === 'cd') { const d = words[lead + 1]?.text === '$_' && last && !last.dynamic ? last : words[lead + 1]; if (d?.dynamic) baseKnown = false; else if (d) { baseKnown = baseKnown || rooted(d.text); base = abs(d.text); } continue; }
+    if (prog === 'cd') { const d = words[lead + 1]; if (d?.dynamic) baseKnown = false; else if (d) { baseKnown = baseKnown || rooted(d.text); base = abs(d.text); } continue; }
     const rest = words.slice(lead + 1);
     const positional = [];
     for (let i = 0; i < rest.length; i++) {

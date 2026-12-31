@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// topic.mjs create <id> --subject "..." [--title "<2-5 words>"] --class web|code|ops|discussion [--task "<task>"] [--no-claim] [--no-copy] [--here]
+// topic.mjs create <id> --subject "..." [--title "<2-5 words>"] --class web|code|ops|discussion [--task "<task>"] [--no-claim] [--no-copy] [--here] [--repo <repo of the domain the topic changes>]
 //                        [--new-thread | --for-thread <new thread id>] --requested-by operator|supervisor   a new thread only
 //                        on the explicit request of the operator or the supervisor, recorded in topic.json (spec 3.4)
 //                        --rights (create, thread): work on access rights, accounts or passwords, on the strongest model
@@ -32,7 +32,7 @@
 //                        of that project (a repo moved to another domain): record, holder, files, tmp/ and mail go along
 //           copy <id> [--operator-approved]   code copy (branch topic/<id>); a discussion topic gets one only after the
 //                        operator approved its implementation (D-0020), recorded in topics/<id>/topic.json; done merges it
-import { parseArgs, fail, localTime, gitToplevel, threadLink, passedLine } from '../scripts/util.mjs';
+import { parseArgs, fail, unknownOptions, localTime, gitToplevel, threadLink, passedLine } from '../scripts/util.mjs';
 import { loadContext, foreignProjectCwd, resolveDomain, sameName } from '../scripts/config.mjs';
 import { domainRepos } from '../scripts/repo-knowledge.mjs';
 import os from 'node:os';
@@ -41,6 +41,7 @@ import { createTopic, replaceLines, setTopicMode, setTopicStanding, setTopicRepo
 import { refreshResults } from '../scripts/target.mjs';
 import { topicTitle } from '../scripts/thread-title.mjs';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { topicLine } from '../scripts/index.mjs';
 import { snapshotTopic } from '../scripts/snapshot.mjs';
 
@@ -72,13 +73,23 @@ function projectArg(value) {
   fail(`--project ${value}: expected the name of a repo in the domain or a path to it; ${value} is neither a folder under ${process.cwd()} nor a repo of the ${where}${repos.length ? ` (repos: ${repos.map((r) => r.name).join(', ')})` : ''}`);
 }
 
+// An option no command here reads did nothing and the command ran without it.
+const unknown = unknownOptions(args, fileURLToPath(import.meta.url));
+if (unknown.length) fail(`topic.mjs ${cmd || ''}: unknown option ${unknown.map((k) => `--${k}`).join(', ')}; nothing done (usage: topic.mjs ${cmd || '<command>'} --help)`);
+
 try {
+  // create --repo <repo>: the repo the topic changes, as in task-copy, move and repos. It was dropped without a word and the
+  // code copy came from the repo of --project (2026-12-31); --project of another repo gives only the domain then.
+  if (cmd === 'create' && args.repo !== undefined) {
+    if (!str(args.repo)) fail('topic.mjs create: --repo needs the name of a repo in the domain; nothing created');
+    args.project = args.repo;
+  }
   if (args.project) args.project = projectArg(args.project);
   const ctx = loadContext({ project: args.project });
   const foreign = foreignProjectCwd(ctx, args.project);
   if (foreign) fail(foreign);
   if (cmd === 'create') {
-    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--rights] [--here | --new-thread --requested-by operator|supervisor [--report <topic that needs the result>]]\n${CLASS_HELP}\n${RIGHTS_HELP}`);
+    if (!id) fail(`usage: topic.mjs create <id> --subject "..." [--title "<2-5 words, the thread title>"] --class web|code|ops|discussion [--task "..."] [--rights] [--repo <repo of the domain>] [--here | --new-thread --requested-by operator|supervisor [--report <topic that needs the result>]]\n${CLASS_HELP}\n${RIGHTS_HELP}`);
     // The class decides the kind (D-0021): web and code get a code copy, ops and discussion do not.
     const res = createTopic(ctx, { id, subject: args.subject, title: typeof args.title === 'string' ? args.title : null, here: !!args.here, class: args.class, kind: typeof args.kind === 'string' ? args.kind : null, mode: args.mode, claim: !args['no-claim'], copy: !args['no-copy'], forThread: args['for-thread'] || null, task: args.task || null, rights: !!args.rights, explicitProject: !!args.project, requestedBy: str(args['requested-by']), report: args.report,
       // Layout 2 (D-0044): topic create from a thread is a topic the operator gave; from code without a thread it is technical.

@@ -19,16 +19,42 @@ function closeParen(s, i) {
     const c = s[i];
     if (c === '\\') { i += 2; continue; }
     if (c === "'") { const j = s.indexOf("'", i + 1); i = j < 0 ? s.length : j + 1; continue; }
-    if (c === '"') {
-      i++;
-      while (i < s.length && s[i] !== '"') i += s[i] === '\\' ? 2 : 1;
-      i++; continue;
-    }
+    if (c === '"') { i = closeQuote(s, i + 1); continue; }
     if (c === '(') depth++;
     else if (c === ')' && --depth === 0) return i + 1;
     i++;
   }
   return s.length;
+}
+
+/** Index after the closing " (i points just after the opening one); a $( ) inside has quotes of its own: "$(grep "x" f)". */
+function closeQuote(s, i) {
+  while (i < s.length && s[i] !== '"') i = s[i] === '\\' ? i + 2 : s[i] === '$' && s[i + 1] === '(' ? closeParen(s, i + 2) : i + 1;
+  return i + 1;
+}
+
+/**
+ * The text cut into [kind, piece]: 'quote' (a whole quoted string with its quotes), 'comment' (# to the end of the line)
+ * and 'plain'. An unpaired quote is plain text. Heredoc bodies are the caller's: take them out first.
+ */
+export function pieces(text) {
+  const s = String(text);
+  const out = [];
+  let from = 0;
+  const cut = (kind, a, b) => { if (a > from) out.push(['plain', s.slice(from, a)]); out.push([kind, s.slice(a, b)]); from = b; };
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c === "'" || c === '"') {
+      const end = c === '"' ? closeQuote(s, i + 1) : s.indexOf("'", i + 1) + 1 || s.length + 1;
+      if (end > s.length) { i++; continue; }
+      cut('quote', i, end); i = end; continue;
+    }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(s[i - 1]))) { const j = s.indexOf('\n', i); const end = j < 0 ? s.length : j; cut('comment', i, end); i = end; continue; }
+    i++;
+  }
+  if (from < s.length) out.push(['plain', s.slice(from)]);
+  return out;
 }
 
 export function parse(command, { sub = false } = {}) {

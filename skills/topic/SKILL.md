@@ -1,7 +1,7 @@
 ---
 name: topic
 description: Použi, keď operátor začína novú samostatnú prácu alebo diskusiu (založ tému), keď treba tému zabrať, uvoľniť, vypísať stav, alebo založiť kópiu kódu pre kódovú tému.
-argument-hint: "create <id> --subject \"...\" --class web|code|ops|discussion [--rights] [--task \"...\"] [--new-thread --requested-by operator|supervisor [--report <topic>]] | main | claim <id> [--mode operator|auto] | thread <id> --requested-by operator|supervisor [--task \"...\"] | mode <id> discussion|off | repos <id> <repo>... | release <id> | handoff <id> --task \"...\" --done \"...\" --next \"...\" | pause <id> [--until <ISO|<n>d|<n>h>] [--reason \"...\"] | resume <id> | copy <id> [--operator-approved] | list | status"
+argument-hint: "create <id> --subject \"...\" --class web|code|ops|discussion [--repo <repo>] [--rights] [--task \"...\"] [--new-thread --requested-by operator|supervisor [--report <topic>]] | main | claim <id> [--mode operator|auto] | thread <id> --requested-by operator|supervisor [--task \"...\"] | mode <id> discussion|off | repos <id> <repo>... | release <id> | handoff <id> --task \"...\" --done \"...\" --next \"...\" | pause <id> [--until <ISO|<n>d|<n>h>] [--reason \"...\"] | resume <id> | copy <id> [--operator-approved] | list | status"
 ---
 
 # topic – téma ako jednotka práce (P-036, P-037, P-045)

@@ -53,6 +53,14 @@ test('P-013/P-054: cd $_ goes to the folder of the command before; a refused bra
     const dl = path.join(fx.project, 'scratch', 'dl');
     const ok = bash(fx, `cd ${fx.brain}; mkdir -p ${dl}; cd $_; curl -sL -o a.png https://example.com/a.png`);
     assert.notEqual(decision(ok), 'deny', reason(ok));
+    // report-885f1f6f, 2026-12-31: every reader knows `$_`, and an assignment in a heredoc or a quoted text is not the shell's.
+    for (const cmd of [
+      `cd ${fx.brain}; mkdir -p ${dl} && cd $_ && cat > a.md <<'EOF'\nx\nEOF`,
+      `T=${dl}; cd ${fx.brain}; python3 -I - "$T" <<'EOF'\nT=sys.argv[1]\nEOF\necho x > $T/b.txt`,
+      `D=${dl}; cd ${fx.brain}; cp ${src} $D/c-$(date -u +%Y%m%d).php`,
+    ]) { const r = bash(fx, cmd); assert.notEqual(decision(r), 'deny', `${cmd}\n${reason(r)}`); }
+    // Nested quotes and a counter hide no write.
+    for (const cmd of [`echo "$(echo "a b")" && B=${fx.brain}/memory && echo x > $B/q.md`, `i=0; for u in a; do i=$((i+1)); echo x > ${fx.brain}/memory/n$i.md; done`]) assert.match(reason(bash(fx, cmd)), /shell write into brain/, cmd);
     const bad = bash(fx, `cat ${src}; echo x > ${path.join(fx.brain, 'memory', 'new.md')}`);
     assert.match(reason(bad), /shell write into brain/);
     const read = bash(fx, `sed -n 1,5p ${src}`);

@@ -67,3 +67,24 @@ test('a topic of two repos: the worker gets the copy of the main repo, --repo th
     fx.cleanup();
   }
 });
+
+// A domain 2026-12-31: a repo without .workflow.json had no brain, and create dropped --repo: the copy came from another repo.
+test('create --repo: the copy is of that repo, also one without its own config; an unknown option creates nothing', () => {
+  const fx = setup();
+  try {
+    fs.writeFileSync(path.join(fx.root, '.agentic-domain'), '{"brain":"brain"}');
+    fx.git(fx.root, 'clone', '-q', 'project', 'appka');
+    fs.rmSync(path.join(fx.root, 'appka', '.workflow.json'), { force: true });
+    const at = { cwd: fx.root, env: { CLAUDE_PROJECT_DIR: fx.root } };
+    const create = (...a) => fx.run('topic.mjs', ['create', 'gama', '--subject', 'Gama', '--class', 'code', ...a], at);
+    const typo = create('--repo', 'appka', '--repoo', 'x');
+    assert.notEqual(typo.status, 0);
+    assert.match(typo.out, /unknown option --repoo; nothing done/);
+    const r = create('--project', 'project', '--repo', 'appka');
+    assert.equal(r.status, 0, r.out);
+    assert.equal(JSON.parse(fx.read('topics/gama/topic.json')).repo, 'appka');
+    assert.equal(fx.git(path.join(fx.root, '.worktrees', 'appka', 'gama'), 'branch', '--show-current'), 'topic/gama');
+  } finally {
+    fx.cleanup();
+  }
+});

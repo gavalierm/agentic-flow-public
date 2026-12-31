@@ -43,6 +43,7 @@ import { readTopic, mailboxTopics, heldTopics, heldBy, topicMailProject } from '
 import { brainName, brainIdOrNull } from '../scripts/brain-id.mjs';
 import { readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { validWaker, TIMER_CMD } from '../scripts/waker.mjs';
+import { bellHold } from '../scripts/wake-job.mjs';
 import { STATES } from '../scripts/protocol.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { LAYOUT, dataPath } from '../scripts/layout.mjs';
@@ -180,7 +181,8 @@ function cmdStatus(ctx) {
   const waiting = owed.filter((w) => w.status === 'waiting');
   if (picked.length) out(`owed, picked without an answer${off}: ${picked.map((w) => `${w.id} ${w.level} from ${fromOf(w)}`).join(', ')}`);
   if (waiting.length) out(`owed, final reply due${off}: ${waiting.map((w) => `${w.id} ${w.level} from ${fromOf(w)} (${w.answer_state})`).join(', ')}`);
-  for (const a of d.awaiting || []) out(`awaiting${off}: ${a.id} ${a.level} -> ${a.to} | ${a.status}${a.answer_state ? ` | answer ${a.answer_state}` : a.code_answer ? ` | ${a.code_answer} (set by the mail)` : ''}${a.wait_due_at ? ` | next check ${localTime(a.wait_due_at)}` : ''}`);
+  const hold = (a) => { const why = a.status === 'pending' ? bellHold(ctx, a.id) : null; return why ? ` (${why})` : ''; };
+  for (const a of d.awaiting || []) out(`awaiting${off}: ${a.id} ${a.level} -> ${a.to} | ${a.status}${hold(a)}${a.answer_state ? ` | answer ${a.answer_state}` : a.code_answer ? ` | ${a.code_answer} (set by the mail)` : ''}${a.wait_due_at ? ` | next check ${localTime(a.wait_due_at)}` : ''}`);
   if (!picked.length && !waiting.length && !(d.awaiting || []).length) out(`obligations${off}: nothing owed, nothing awaited`);
 }
 

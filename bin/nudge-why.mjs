@@ -14,7 +14,7 @@ import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { deployedSkillName } from '../scripts/skills-sync.mjs';
 import { mailCount, mailProjectName } from '../scripts/comms.mjs';
 import { heldTopics } from '../scripts/topic.mjs';
-import { wakeFile } from '../scripts/wake-job.mjs';
+import { wakeFile, wakeStateOf } from '../scripts/wake-job.mjs';
 import { parseDelay } from '../scripts/waker.mjs';
 import { diagnose, format, readTranscript } from '../scripts/nudge-why.mjs';
 
@@ -79,7 +79,7 @@ try {
   const dataDir = wf ? path.dirname(wf.file) : null;
   const enc = encodeURIComponent(String(thread)).replace(/\*/g, '%2A');
   const turn = dataDir ? readJson(path.join(dataDir, 'turns', `${enc}.json`), null) : null;
-  const wakeState = dataDir ? readJson(path.join(dataDir, 'client', 'wake', 'wake-state.json'), null) : null;
+  const wakeState = wf ? wakeStateOf(ctx, wf.file) : null;
   const log = str(args['wake-log']) ? fs.readFileSync(args['wake-log'], 'utf8') : wf?.instance && !args['no-journal'] ? wakeLog(wf.instance, since) : '';
   const transcriptFile = str(args.transcript) || findTranscript([ctx.projectDir, process.cwd()], thread);
   const transcript = readTranscript(transcriptFile);
