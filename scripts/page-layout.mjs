@@ -1,6 +1,6 @@
 // Layout of a web page measured at the usual window sizes, before the operator sees a preview (operator 2026-12-24: "si
 // neostatoval screenshoty, su tam CTA ktore sa prekryvaju"): overlapping text and buttons, controls covered by something
-// else, text cut off, a page that scrolls sideways. The geometry is measured in the page itself, not in the picture; what it
+// else, text cut off or run out of its box, a page that scrolls sideways. The geometry is measured in the page itself, not in the picture; what it
 // cannot judge (text on a photo, empty places, the look) is for the eye: two sheets of screenshots show it in two reads.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,8 +36,12 @@ function measure() {
     let b = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     let by = null;
     let slides = false;
+    // An absolute part is clipped only from its containing block up: a static `overflow: hidden` between them lets it out.
+    let free = false;
     for (let n = e; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
       const s = css(n);
+      if (free && s.position === 'static' && s.transform === 'none' && s.filter === 'none') continue;
+      free = s.position === 'absolute';
       if (s.display === 'inline' || (s.overflowX === 'visible' && s.overflowY === 'visible')) { if (s.position === 'fixed') break; continue; }
       const p = n.getBoundingClientRect();
       const c = { left: Math.max(b.left, p.left), top: Math.max(b.top, p.top), right: Math.min(b.right, p.right), bottom: Math.min(b.bottom, p.bottom) };
@@ -48,6 +52,26 @@ function measure() {
       b = c;
     }
     return { ...b, w: b.right - b.left, h: b.bottom - b.top, by, slides };
+  };
+  // A box whose edge is seen: a border, a shadow, or a background other than the one behind it.
+  const behind = (n) => { for (let p = n.parentElement; p; p = p.parentElement) { const c = css(p).backgroundColor; if (!/^transparent$|, 0\)$/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+  const edges = new Map();
+  const edged = (n) => {
+    if (!edges.has(n)) { const s = css(n); edges.set(n, s.display !== 'inline' && (['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(s[`border${k}Width`]) > 0 && !/^transparent$|, 0\)$/.test(s[`border${k}Color`])) || s.boxShadow !== 'none' || (!/^transparent$|, 0\)$/.test(s.backgroundColor) && s.backgroundColor !== behind(n)))); }
+    return edges.get(n);
+  };
+  // The box that a text of its own flow runs out of, at the bottom or on the right: nothing clips it, so it is neither cut
+  // nor over another text, and the eye sees it hang under the panel (report-141d2d8a). A part placed out of the flow (a
+  // badge on a corner, an open menu) leaves the boxes around it by design.
+  const runsOut = (e, g) => {
+    for (let n = e; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const s = css(n);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') return null;
+      const b = n.getBoundingClientRect();
+      if (edged(n) && ((g.bottom > b.bottom + MIN && n.scrollHeight > n.clientHeight + MIN) || (g.right > b.right + MIN && n.scrollWidth > n.clientWidth + MIN))) return n;
+      if (['absolute', 'fixed'].includes(s.position)) return null;
+    }
+    return null;
   };
   const items = [];
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -66,6 +90,9 @@ function measure() {
         const cut = Math.max(0, (r.height - size * 0.8) / 2);
         const g = { left: r.left, right: r.right, top: r.top + cut, bottom: r.bottom - cut };
         const v = clip(e, g);
+        // Also a text that a scrolled part around the box shows only after scrolling: the box ends above it all the same.
+        const box = v.slides || (v.w > 2 && v.h > 2) ? runsOut(e, g) : null;
+        if (box) out.add(`runs out of its box: ${label(e)} out of ${label(box).split(' "')[0]}`);
         if (v.w <= 2 || v.h <= 2) continue;
         if (v.by && !v.slides && (v.w < g.right - g.left - MIN || v.h < g.bottom - g.top - MIN)) out.add(`text cut off: ${label(e)} by ${label(v.by).split(' "')[0]}`);
         if (!v.slides && !layer(e) && (r.right > W + 2 || r.left < -2)) out.add(`text outside the window: ${label(e)}`);

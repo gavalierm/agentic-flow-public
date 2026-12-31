@@ -275,3 +275,19 @@ test('an edit that widens a skill (a new description or a new text file) is judg
     assert.match(r.out, judged, 'a new text file');
   } finally { fx.cleanup(); }
 });
+
+test('a new skill too narrow for its craft is refused before the write and before an approval is asked; --recurring and a part of a set pass (operator 2026-12-31)', () => {
+  const fx = setup();
+  try {
+    const policy = path.join(fx.brain, 'policy.json');
+    fs.writeFileSync(policy, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(policy, 'utf8')), skills: { approver: 'Jana', approver_machine: ['jana-pc'] } }, null, 2)}\n`);
+    fx.git(fx.brain, 'commit', '-qam', 'approver', '--no-verify');
+    const env = { WORKFLOW_MACHINE_ID: 'other-pc', WORKFLOW_OVERLAP_JUDGE: 'on', WORKFLOW_OVERLAP_JUDGE_CMD: `node -e "let s='';process.stdin.on('data',(d)=>s+=d).on('end',()=>console.log(JSON.stringify({overlaps:[],...(/scope: a skill/.test(s)?{scope:'slice',scope_why:'jeden sviatok',wider:'grafika'}:{})})))"` };
+    const save = (...extra) => fx.run('save.mjs', ['skill', 'prianie-novy-rok', '--origin', 'error', '--description', 'Použi, keď robíš novoročné prianie.', '--content', '1. Krátke zadanie.\n', ...extra], { env });
+    const narrow = save();
+    assert.notEqual(narrow.status, 0);
+    assert.match(narrow.out, /too narrow \(jeden sviatok\).*here grafika/);
+    assert.doesNotMatch(narrow.out, /approval of Jana/);
+    assert.match(save('--recurring', 'vlani aj tento rok, iný postup ako grafika').out, /approval of Jana/);
+  } finally { fx.cleanup(); }
+});

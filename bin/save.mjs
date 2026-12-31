@@ -78,7 +78,7 @@ import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote
 import { resultsActive, tmpOwner, readBindings, stalePages, resultsHome, writeRepoResults } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
 import { decisionCheckLine, judgeDecision, taskOnlyRefusal, validDecision } from '../scripts/decision-overlap.mjs';
-import { skillCheckLine, workflowSkills } from '../scripts/skill-overlap.mjs';
+import { judgeSkill, narrowRefusal, skillCheckLine, skillsIn, workflowSkills } from '../scripts/skill-overlap.mjs';
 import { resolvedItemsLine, newDoneText } from '../scripts/item-overlap.mjs';
 import { checkOn, CHECK_MS, CHECK_SCRIPT } from '../scripts/record-check.mjs';
 import { noteConflicts } from '../scripts/conflicts.mjs';
@@ -1172,6 +1172,25 @@ const fixNote = (fix) => (fix ? `; fix ${fix.kind} without approval (${fix.reaso
 /** The line the agent passes to the operator after a fix saved without approval. */
 const fixLine = (name) => (args.fix !== undefined ? `tell the operator in your reply: skill ${name} saved without approval as a fix (${args.fix}): ${String(args.reason).trim()} (${FIX_RULE})` : '');
 /**
+ * The judge on a new skill before its write and before anybody is asked for an approval (scripts/skill-overlap.mjs): refuses
+ * one that is too narrow for its craft (not a part of a set, not with --recurring) and returns its verdict for skillCheckLine.
+ */
+function judgeNewSkill(ctx, name, body, { part = false } = {}) {
+  if (args.recurring !== undefined && (typeof args.recurring !== 'string' || args.recurring.trim().length < 10)) fail('--recurring needs the reason: when the situation came before and what differs from the craft');
+  let verdict = null;
+  try { verdict = judgeSkill(ctx, comparedSkills(ctx), { name, description: args.description, body }, { scope: !part && args.recurring === undefined }); } catch { return null; /* no judge, no gate */ }
+  const refusal = narrowRefusal(verdict, name);
+  if (refusal) fail(refusal);
+  return verdict;
+}
+/** What a new skill is compared with: the skills of the brain, of the repos this session works with, and of the workflow. */
+function comparedSkills(ctx) {
+  const repos = skillSources(ctx).flatMap((x) => skillsIn(dataPath(x.dir, 'skills')));
+  const all = [...readSkills(ctx.brainDir).map((x) => ({ id: x.skillName, description: x.data.description })), ...repos, ...workflowSkills()];
+  return [...new Map(all.map((x) => [x.id, x])).values()];
+}
+
+/**
  * Brain policy skills.approver (mail 20261130T220530669Z: the operator of a project named one person who creates and
  * approves skills, and P-003 and P-005 made the agent create them alone): a new skill, every change of its text and of
  * what it runs are saved only with their yes. `before` is the saved text, null for a new skill. A script is what the skill
@@ -1338,6 +1357,7 @@ function saveSkill(ctx) {
   let oldText = null;
   // An edit that widens the skill (a new description or a new text file) is judged as a new skill is (below).
   let widened = null;
+  let judged = null;
   if (hit) {
     basis = editBasis(hit.skillName);
     rel = hit.path;
@@ -1382,6 +1402,7 @@ function saveSkill(ctx) {
     rel = dataRel(ctx.brainDir, 'skills', AGENTIC_OWNER, name, 'SKILL.md');
     const data = { name, description: args.description, origin, aliases: asList(args.aliases), ...(partOf ? { part_of: partOf } : {}), ...(openFiles?.length ? { open_files: openFiles } : {}), created: today() };
     ops.push({ path: rel, content: serializeFrontmatter(data, String(args.content)) });
+    judged = judgeNewSkill(ctx, name, withDocs(String(args.content), pendingDocs), { part: Boolean(partOf) });
     approval = requireSkillApproval(ctx, name, null, withDocs(ops[0].content, pendingDocs));
   }
   // Scripts of the skill (P-030 "skill with a script"): copied next to SKILL.md; skills-sync deploys the whole directory.
@@ -1429,8 +1450,7 @@ function saveSkill(ctx) {
   // a new text file, and the agent took its form instead of workflow:proposal (operator 2026-12-17).
   if ((!hit || widened) && res.committed) {
     try {
-      const existing = [...readSkills(ctx.brainDir).map((x) => ({ id: x.skillName, description: x.data.description })), ...workflowSkills()];
-      const line = skillCheckLine(ctx, existing, hit ? { name: hit.skillName, ...widened } : { name, description: args.description, body: String(args.content) });
+      const line = hit ? skillCheckLine(judgeSkill(ctx, comparedSkills(ctx), { name: hit.skillName, ...widened }), hit.skillName) : skillCheckLine(judged, name);
       if (line) out(line);
     } catch { /* a hint never fails the save */ }
   }
@@ -1501,6 +1521,7 @@ function saveRepoSkill(ctx, repo, name) {
   }
   const oldText = hit ? readText(path.resolve(ctx.brainDir, hit.path), '') : null;
   const fullText = withDocs(text, skillDocs(dirAbs, { pending: pendingDocs, removed: removeList }));
+  const judged = hit ? null : judgeNewSkill(ctx, name, withDocs(String(args.content), pendingDocs));
   const approval = requireSkillApproval(ctx, name, hit ? withDocs(oldText, skillDocs(dirAbs)) : null, fullText, { ...changedScripts(files, removeList, dirAbs), files: () => editedFiles(dirAbs, oldText, text, files, removeList) });
   const ops = [{ path: rel, content: text }];
   const scripts = [];
@@ -1530,6 +1551,7 @@ function saveRepoSkill(ctx, repo, name) {
   const notDeployed = deploySkills(ctx) || staleScripts(ctx.projectDir, name, ops, scripts.filter((b) => !SKILL_DOC.test(b)));
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (hit && fixLine(name)) out(fixLine(name));
+  if (skillCheckLine(judged, name)) out(skillCheckLine(judged, name));
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (repo and deployed copy)`);
   if (rotation.line) out(rotation.line);
   out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);

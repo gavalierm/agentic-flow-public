@@ -9,7 +9,7 @@
 //       and prints "<url> -> <file> (<n> chars)", so a batch does not fill the context
 //   browser.mjs shot <url> <file.png> [--full] [--width <px>] [--height <px>]
 //   browser.mjs layout <url|file.html> [<url> ...] --out <new dir> [--at <css selector of the changed part>] [--profile <service>]
-//       a page of your own before the operator sees it: overlaps, covered buttons, cut-off text and sideways scroll at 9 window
+//       a page of your own before the operator sees it: overlaps, covered buttons, cut-off text, text run out of its box and sideways scroll at 9 window
 //       sizes, and sheets of screenshots (mobile, desktop; the whole page without --at); exit 1 with a finding (scripts/page-layout.mjs, skill web)
 //   browser.mjs run [--profile <service>] <script.mjs> [args ...]
 //       the script is `export default async ({ browser, page, puppeteer, args }) => result`; the browser is started
