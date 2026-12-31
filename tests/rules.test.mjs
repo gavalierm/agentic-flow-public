@@ -9,6 +9,8 @@ import path from 'node:path';
 import { assembleRules } from '../scripts/rules.mjs';
 import { loadPolicy } from '../scripts/config.mjs';
 
+process.env.WORKFLOW_INSTALL_CONFIG = '/nonexistent-machine-dir/config.json'; // never the real installation
+
 function tmpBrain() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-rules-'));
   fs.mkdirSync(path.join(dir, 'exceptions'));

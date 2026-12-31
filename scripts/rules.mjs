@@ -5,6 +5,7 @@ import path from 'node:path';
 import { PLUGIN_ROOT, listFiles, readText } from './util.mjs';
 import { parseFrontmatter } from './frontmatter.mjs';
 import { byTag } from './authors.mjs';
+import { serverPersona } from './secrets.mjs';
 import { LAYOUT, dataPath, dataRel } from './layout.mjs';
 
 export function splitBlocks(text) {
@@ -27,6 +28,18 @@ const projectRules = (root) => `Pravidlá projektu (brain \`${root ? dataRel(roo
 const ruleFiles = (dir) => listFiles(dir, (f) => f.endsWith('.md') && path.basename(f) !== 'README.md', { recursive: false });
 
 /**
+ * Who runs the servers of this installation, as a sentence of P-058 (operator 2026-12-31: "agent mi dáva úlohy ohľadom
+ * Cloudflare, pritom má Bob"). The core rule says "not what an agent can do", but nothing in the context of a thread named
+ * that agent: it wrote "I have no access to Cloudflare, it is your step". A rule and not a line of the start: a running
+ * thread gets it as a changed section. Null without `server_persona` and in the brain of that persona.
+ */
+export function serverRule(brainDir, env = process.env) {
+  const name = serverPersona(env);
+  if (!name || (brainDir && path.basename(brainDir).toLowerCase().replace(/^agent-/, '') === name)) return null;
+  return `Servery, hosting, Cloudflare a DNS spravuje agent @${name}: krok aj prístup žiadaj poštou od neho (\`comms send --to @${name}/main\`), nie od operátora; operátorovi ho daj, až keď odpovie, že ho urobiť nemôže.`;
+}
+
+/**
  * `layers` (loadContext): in a domain the rules of every layer of ruleLayers; without layers, or outside a domain, the
  * rules of brainDir.
  *
@@ -45,6 +58,11 @@ export function assembleRules({ brainDir = null, policy, coreDir = path.join(PLU
   }
   // Chars of the workflow rules alone, before a project layer changes them: the project budget counts only what a project adds.
   const coreChars = [...preambles.length ? [preambles.join('\n\n')] : [], ...blocks.map((b) => b.text.trimEnd())].join('\n\n').length + 1;
+  // The fact of this machine is no text of the core nor of a project: it counts in no budget.
+  const server = serverRule(brainDir);
+  const target = server && blocks.find((b) => b.id === 'P-058');
+  if (target) target.text = `${target.text.trimEnd()} ${server}\n`;
+  const machineChars = target ? server.length + 1 : 0;
   // Project rules: one record per file in rules/ of each layer (written by `save rule`, P-024, P-039, D-0025).
   const ruleSections = ruleLayers(brainDir, layers).map(({ dir, root, own, heading }) => ({
     heading,
@@ -72,7 +90,7 @@ export function assembleRules({ brainDir = null, policy, coreDir = path.join(PLU
   if (lines > limits.rules_lines) overLimit.push(`rules ${lines} lines > ${limits.rules_lines}`);
   // Two budgets (report-9f221972): the workflow rules filled the one shared limit, so a project with one rule of 726 chars
   // was told to condense its rules and could save none. A project can shorten only what it added.
-  const projectChars = chars - coreChars;
+  const projectChars = chars - coreChars - machineChars;
   const projectLimit = limits.project_rules_chars;
   if (coreChars > limits.rules_chars) overLimit.push(`workflow rules ${coreChars} chars > ${limits.rules_chars}`);
   if (projectChars > projectLimit) overLimit.push(`project rules ${projectChars} chars > ${projectLimit}`);

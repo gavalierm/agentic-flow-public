@@ -3,6 +3,7 @@
 // the write boundary refused the agent's rm. The risk it guards: the hook removes files, so only a path of the T3 form that
 // this thread got is ever removed or opened for the agent.
 import { test } from 'node:test';
+import { serverRule } from '../scripts/rules.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,6 +93,11 @@ test('request_secret for a server access goes to the server persona first; witho
     const config = path.join(fx.root, 'install.json');
     fs.writeFileSync(config, '{"server_persona":"sysop"}');
     const env = { WORKFLOW_INSTALL_CONFIG: config };
+    // Operator 2026-12-31: a step in Cloudflare went to the operator, the thread did not know who runs it.
+    const rule = (brain, e) => serverRule(brain, e);
+    assert.match(rule(fx.brain, env), /@sysop\/main/);
+    assert.deepEqual([rule(fx.brain, { WORKFLOW_INSTALL_CONFIG: '/nonexistent/x.json' }), rule('/x/agent-sysop', env)], [null, null], 'not set, or its own brain');
+    assert.match(fx.run('rules.mjs', [], { env }).out, /### P-058[^#]*agent @sysop/);
     const card = (label, reason, e = env) => fx.hook('pre-tool-use.mjs', { tool_name: 'mcp__t3-code__request_secret', tool_input: { label, reason } }, { env: e });
     const no = card('Cloudflare API token', 'wrangler deploy');
     assert.equal(decision(no), 'deny');
