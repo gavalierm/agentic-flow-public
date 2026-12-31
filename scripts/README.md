@@ -28,6 +28,7 @@ Exporty pre hook Stop, zobudenie pokračovaním a prehľad:
 | `topic.mjs` | `isDiscussionMode(topic)` | režim `discussion` podľa poľa `mode`, nikdy podľa `class` ani `kind` |
 | | `setTopicMode(ctx, id, mode)`, `DISCUSSION_NEXT_REFUSAL` | `topic.mjs mode`; odmietnutie kroku v režime diskusie (`save handover`, `topic handoff`) |
 
+Pripomienka otázok a úloh pre operátora (`remind.mjs`, P-058): hook Stop ju nastaví ako stály časovač vlákna, `topics.remind_days` (predvolene 1, 3, 7 dní; `[]` vypne).
 Politika: `topics.continue_max` (predvolene 3) je strop zobudení pokračovaním bez postupu (10.2; číta ho `topic-turn.mjs`).
 
 ## Zámok, vlastný klon, worktree taskov (spec 3.7, 4.1, 4.2)

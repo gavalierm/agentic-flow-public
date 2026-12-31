@@ -124,7 +124,7 @@ export function replyEndLine(state, held, { now = Date.now(), isMain = () => fal
   const facts = held.map((t) => topicFacts(t, alarms, { turnEnd: now, now, itemsOnly: isMain(t) }));
   if (!facts.length || facts.some((f) => f.questions === null || f.tasks === null)) return null;
   const line = brainDir ? itemsLine(brainDir, held) : null;
-  const parts = [line ? ITEMS_FORM(line, repeatedQuestions(held, !state?.turn_started_at || state.progress_at === state.turn_started_at)) : null];
+  const parts = [line ? ITEMS_FORM(line, repeatedQuestions(held, !state?.turn_started_at || state.turn_own === true)) : null];
   const waits = facts.some((f) => f.next.length) || alarms.timers.length || alarms.background.length;
   const stateText = summaryState(facts) === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
     : waits ? '"**Stav:** čakám (na <what>)" (a next step, a timer or a background task)'

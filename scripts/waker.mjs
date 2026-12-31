@@ -281,8 +281,8 @@ export function recordWaker(brainDir, thread, waker) {
 /** Add a thread timer: the wake module rings the thread at `at` with the step `then` (via the closed turn, P-061). Other
  * timers stay, none is lost (2026-11-13); it replaces only its own earlier entry (the same step). No timer is bound to a
  * message: the mail rings for an answer (1e, P-072). */
-export function setTimer(brainDir, thread, { delayMs, then, reason = null, until = null, deadline = null, everyMs = null, standing = false, minMs = TIMER_MIN_MS, patch = null }, now = Date.now()) {
-  const ms = Math.min(Math.max(delayMs, minMs), TIMER_MAX_MS);
+export function setTimer(brainDir, thread, { delayMs, then, reason = null, until = null, deadline = null, everyMs = null, standing = false, minMs = TIMER_MIN_MS, maxMs = TIMER_MAX_MS, patch = null }, now = Date.now()) {
+  const ms = Math.min(Math.max(delayMs, minMs), maxMs);
   // A condition (--until): the prompt hook runs it at `at` and rings the model only when it holds or `deadline` passed.
   const cond = until ? { until: String(until).slice(0, 300), deadline, every_ms: everyMs || ms, ...(standing ? { standing: true } : {}) } : {};
   const setAt = new Date(now).toISOString();

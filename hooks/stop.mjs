@@ -45,6 +45,7 @@ import { handoverQuestions, handoverTasks, handoverNextStep, sectionItems, isWai
 import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
+import { armReminder, operatorItems } from '../scripts/remind.mjs';
 import { threadAlarms, topicFacts, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
 import { replySentences, validWaker, clearTimer, threadTimers, waitTimers, standingClose, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, transcriptTurnTexts, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
@@ -427,6 +428,7 @@ export async function run(input) {
   // A worker or a command in the background still uses its files, also when the reply ends with a question (report-4b089e82).
   tidyWork(ctx, work, { waiting: factsState === WAITING || reply.state === WAITING || taskRuns(before.wakers, now), now, signals });
   queue();
+  armReminder(ctx, readThreadState(ctx.brainDir, ctx.thread), { items: operatorItems(held.filter((t) => !lost.has(t.id)), reply), own: before.turn_own === true }, now);
   const st = readThreadState(ctx.brainDir, ctx.thread);
   // The earliest timer, also one already due: it came due while this turn ran, so the closed turn carries it and wake rings
   // it at once (pilot nudge-why 2026-11-14).

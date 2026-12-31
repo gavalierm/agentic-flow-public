@@ -26,6 +26,7 @@ import { listTopics, heldTopics, mailboxTopics, topicPromptPatch } from '../scri
 import { closeTrigger, closeTurnLine, startSweep } from '../scripts/auto-close.mjs';
 import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
+import { isReminder, REMIND_LINE } from '../scripts/remind.mjs';
 import { verifyLocks, LOCK_LOST_LINE, countContinue, continueMax, STUCK_LINE, operatorItemsLine, itemsLine, repeatedQuestions, ITEMS_FORM } from '../scripts/topic-turn.mjs';
 import { staleSessionCatchUp } from '../scripts/t3-stale-session.mjs';
 import { brainIdOrNull } from '../scripts/brain-id.mjs';
@@ -441,8 +442,10 @@ export async function run(input) {
   // The timer of an auto close marks its turn: no dialog (PreToolUse, Stop) and its rules after the step of the timer.
   const autoClose = kind === 'continue' && !rearmed && !bellLost ? [timer, ...alsoDue].map(closeTrigger).find(Boolean) || null : null;
   if (autoClose) extras.unshift(closeTurnLine(autoClose));
+  const reminder = kind === 'continue' && !rearmed && !bellLost && isReminder(timer);
   if (bellLost) { /* the lock-lost line ends the turn */ }
   else if (snoozeEnded) extras.unshift(`pause of topic ${paused.id} ended: run topic.mjs resume ${paused.id}, then continue from handover (P-026)`);
+  else if (reminder) extras.unshift(REMIND_LINE + alsoDue.map((t) => `; timer also fired (set ${localTime(t.set_at)}): ${t.then}`).join(''));
   else if (kind === 'continue' && timer) extras.unshift(`${untilLine || `timer fired (set ${localTime(timer.set_at)}): ${timer.then}; do it now, the work never stops (P-061)`}${alsoDue.map((t) => `; timer also fired (set ${localTime(t.set_at)}): ${t.then}`).join('')}`);
   else if (stuck.length) { /* the stuck line leads the turn */ }
   else if (kind === 'continue' && paused && !(info.held || []).some((t) => !isMainTopic(t) && t.state !== 'paused' && t.next)) { protocolOnly = true; extras.unshift(`topic ${paused.id} is still paused${paused.paused_until ? ` until ${paused.paused_until}` : ''}: nothing to do, end the turn with only "**Stav:** čakám (na koniec pauzy témy ${paused.id})" (P-061)`); }
@@ -551,7 +554,7 @@ export async function run(input) {
   // so what a background agent's hook or the wake job wrote meanwhile stays. The lists (timers, wakers, queued signals,
   // the operator's prompts) are changed from their current value: a signal queued after the read stays for the next prompt.
   const shown = Array.isArray(state?.pending_signals) ? state.pending_signals : [];
-  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, ...(progress.progress_at ? { turn_share: false } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
+  if (state) updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, ...split.patch, ...keepTimer(cur), ...progress, ...taskSpent(cur), ...(upd?.patch || {}), ...operatorPrompts(cur), turn_started_at: startedAt, turn_own: !!progress.progress_at, topic_gate: gate ? startedAt : null, ...(title?.patch || {}), turn_source: turnSource, turn_supervisor: supervisorMail, discussion, ...(progress.progress_at ? { turn_share: false } : {}), turn_protocol_only: protocolOnly, turn_auto_close: autoClose, pending_signals: [...(quietBell ? pending : []), ...(cur.pending_signals || []).filter((l) => !shown.includes(l))], mail_signaled: messageBell ? signaled : info.mail.count, mail_held_signaled: heldKey, mail_cursor: cursor, turn_opened_at: openedAt, last_status: info.line, rules_hash: hash, rules_sections: sections, rules_start: state.rules_start && cur.rules_start?.at === state.rules_start.at ? null : cur.rules_start ?? null }));
   // The two background jobs of the machine start with the turn, not at its end: a thread that is settled right after its
   // reply takes the processes of its session with it. In one brain the sweep never finished that way and its stamp held the
   // next one for 6 h, 77 finished topics stayed open (2026-12-28). Both are detached and run at most once in some hours.

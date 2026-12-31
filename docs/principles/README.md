@@ -113,6 +113,7 @@ Hodnoty určil agent (operátor delegoval rozhodnutie, 2026-10-31). Sú to vých
 | Prah opakovania odvodenia | 2 výskyty | P-006 | druhé odvodenie už je plytvanie |
 | Výsledok subagenta | bez pevného limitu; dĺžku podľa povahy tasku určí zadanie (SubagentStop vynúti iba „Failures“) | P-027 | záver so zdrojmi, nie obsah |
 | Limit zobudení | 6 za hodinu na dvojicu tém, stop pri 2 rovnakých správach za sebou | P-043 | slučku prezradí skôr opakovanie než počet |
+| Pripomienky otázok a úloh pre operátora (`topics.remind_days`) | 1, 3 a 7 dní | P-058 | potom už iba board a prehľad |
 | Zobudenia pokračovaním bez postupu (`topics.continue_max`) | 3 | P-026 | potom zaseknutie: kroky idú do Otvorených otázok (spec 10.2) |
 | Prehľad supervisora (`overview.interval_min`) | 30 min | P-037 | skript bez agenta zobudí supervisora iba pri novom náleze (zaseknutie, nečinný zámok, téma na uzavretie) |
 | Nečinná téma v prehľade (`overview.idle_days`) | 30 dní | P-037 | zámok nečinný kratšie a téma hotovo kratšie od posledného pushu stavu (práca počet vynuluje) nie sú nálezy prehľadu; prevzatie zo stroja bez aktivity riadi `topics.stale_machine_hours` (operátor 2026-11-19) |

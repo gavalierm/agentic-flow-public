@@ -17,10 +17,13 @@
 //   timer.mjs show                                                      every timer of this thread, earliest first, numbered
 //   timer.mjs cancel <n>|--all                                           cancel timer n of show or all of this thread; each
 //                                                                       cancelled step is printed
+//   timer.mjs unsettled <thread>                                        exit 1 when the operator settled the thread in T3, else 0:
+//                                                                       the condition of the reminder (scripts/remind.mjs)
 //   timer.mjs clear [<n>]                                                the same as cancel <n> | --all (without n)
 import { parseArgs, fail, localTime } from '../scripts/util.mjs';
 import { loadContext, readThreadState } from '../scripts/config.mjs';
 import { commsSettings } from '../scripts/comms.mjs';
+import { t3ThreadState } from '../scripts/thread-title.mjs';
 import { parseDelay, setTimer, clearTimer, threadTimers, sameTimer, registerTimerThread, TIMER_MIN_MS, TIMER_MAX_MS, UNTIL_TIMEOUT_MS } from '../scripts/waker.mjs';
 import { run as guard } from '../hooks/pre-tool-use.mjs';
 
@@ -32,6 +35,7 @@ const out = (s) => process.stdout.write(`${s}\n`);
 const line = (t) => `timer${t.standing ? ' (standing)' : ''}: ${localTime(t.at)}; then: ${t.then}${t.until ? `; until: ${t.until} (deadline ${localTime(t.deadline)})` : ''}${t.for ? ` (reply window of ${t.for})` : ''}`;
 const str = (v) => (v === true || v === undefined ? '' : String(v).trim());
 try {
+  if (cmd === 'unsettled') process.exit(t3ThreadState(loadContext({ project: args.project, requireBrain: false }).policy, String(args._[1] || ''), { timeout: 6000 }).settledAt ? 1 : 0);
   const ctx = loadContext({ project: args.project });
   if (!ctx.brainDir || !ctx.thread) fail('timer needs a brain and a stable thread id (thread <id> in the status line)');
   if (cmd === 'set') {
