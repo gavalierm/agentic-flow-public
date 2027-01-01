@@ -183,7 +183,7 @@ export function heldSecrets(roots, state = {}, reply = null) {
     if (v.length >= 6) out.add(v);
   }
   // git runs only for a value the reply holds (the rare hit); the value goes by stdin, never on the command line.
-  const tracked = (v) => roots.filter(Boolean).some((root) => spawnSync('git', ['-C', root, 'grep', '-qF', '-f', '-'], { input: `${v}\n` }).status === 0);
+  const tracked = (v) => roots.filter(Boolean).some((root) => spawnSync('git', ['-C', root, 'grep', '-qF', '-f', '-'], { windowsHide: true, input: `${v}\n` }).status === 0);
   return [...out].filter((v) => !(reply && reply.includes(v) && tracked(v)));
 }
 

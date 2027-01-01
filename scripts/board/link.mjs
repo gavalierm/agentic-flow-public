@@ -97,7 +97,8 @@ export function pageRequest(pathname) {
   return { file: file.replace(/^\/(?=[A-Za-z]:\/)/, ''), sig: m[1] };
 }
 /**
- * The page links of this machine's board in a text: [{ link, file, signed }]. `signed` false: the signature is of another
+ * The page links of this machine's board in a text: [{ link, file, part, signed }]; `part`: the query and the anchor of the
+ * link, which are no part of the file, as the server reads it (report-1693e708: a right link with #part was called a 403). `signed` false: the signature is of another
  * file (Alice 2026-12-23: the agent took the address of one page and changed its path to another; the board answered 403).
  */
 export function pageLinksIn(text, env = process.env) {
@@ -107,9 +108,10 @@ export function pageLinksIn(text, env = process.env) {
   const port = Number(have.port) || BOARD_PORT;
   const bases = [publicUrl(have.url), `http://${BOARD_HOST}:${port}`, `http://localhost:${port}`].filter(Boolean).map(escapeRe);
   const found = new Map();
-  for (const m of String(text).matchAll(new RegExp(`(?:${bases.join('|')})(/page/[\\w-]{22}/[^\\s)<>"\\]]+)`, 'g'))) {
-    const req = pageRequest(m[1]);
-    if (req && !found.has(m[0])) found.set(m[0], { link: m[0], file: req.file, signed: req.sig === pageSig(req.file, have.token) });
+  for (const m of String(text).matchAll(new RegExp(`(?:${bases.join('|')})/page/[\\w-]{22}/[^\\s)<>"\\]]+`, 'g'))) {
+    const { pathname, search, hash } = new URL(m[0]);
+    const req = pageRequest(pathname);
+    if (req && !found.has(m[0])) found.set(m[0], { link: m[0], file: req.file, part: search + hash, signed: req.sig === pageSig(req.file, have.token) });
   }
   return [...found.values()];
 }
@@ -152,9 +154,10 @@ export const outsideLine = (file, list) => `the page ${file} loads from outside 
  * `board.mjs page` got its outside line there, so a signed link is not checked again (a mockup would cost a round a reply).
  */
 export function forgedPageLinks(text, { env = process.env, read } = {}) {
-  return pageLinksIn(text, env).filter((l) => !l.signed).flatMap(({ link, file }) => {
+  return pageLinksIn(text, env).filter((l) => !l.signed).flatMap(({ link, file, part }) => {
+    const right = pageLink(file, env);
     const out = fileOutsideLoads(file, read);
-    return [`the link ${link} opens no page (403): the board signs each page apart, so the address of one page with the path of another is refused; never write a page address yourself, the one of ${file} is ${pageLink(file, env) || `printed by node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${file}`}`, ...(out.length ? [outsideLine(file, out)] : [])];
+    return [`the link ${link} opens no page (403): the board signs each page apart, so the address of one page with the path of another is refused; never write a page address yourself, the one of ${file} is ${right ? right + part : `printed by node ${toPosix(path.join(PLUGIN_ROOT, 'bin', 'board.mjs'))} page ${file}`}`, ...(out.length ? [outsideLine(file, out)] : [])];
   });
 }
 /**

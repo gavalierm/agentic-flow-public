@@ -10,8 +10,8 @@
 //                                                                       a model turn, and rings the step only when it exits 0
 //                                                                       or the deadline passed (22 of 44 timer turns only saw
 //                                                                       the same state, audit 2026-11-11)
-//                                                                       --standing (with --until): a watch, not a wait: it stays
-//                                                                       after the operator's messages and gives no "čakám"
+//                                                                       --standing (with --until): a watch, not a wait: it
+//                                                                       gives no "čakám"
 //                                                                       over 30m without a condition needs --blind (a step bound
 //                                                                       to the clock itself)
 //   timer.mjs show                                                      every timer of this thread, earliest first, numbered

@@ -54,6 +54,20 @@ function joined(rest, options) {
   return null;
 }
 
+/** The options of `question` the answer chose, or null when the operator typed an answer instead (alone or next to a choice). */
+function chosenOptions(question, answer) {
+  const options = optionsOf(question);
+  const a = flat(answer);
+  const one = options.find((o) => flat(o.label) === a);
+  return one ? [one] : (question.multiSelect && joined(a, options)) || null;
+}
+
+/** The operator typed the answer instead of choosing an option: they write in the thread now (P-061). */
+export const typedAnswer = (question, answer) => Boolean(flat(answer)) && optionsOf(question).length > 0 && !chosenOptions(question, answer);
+
+/** The dialog asks for a consent (P-018): its `metadata.source` names an approving option. */
+export const asksConsent = (toolInput) => Boolean(namedConsent(toolInput?.metadata?.source)?.labels.length);
+
 /**
  * The chosen options by which `answer` approves `question` ({ question, options, multiSelect }, its options read by
  * withConsent), else []. Every chosen option is an approving one; a question whose every option approves approves nothing
@@ -61,9 +75,7 @@ function joined(rest, options) {
  */
 export function approvedOptions(question, answer) {
   const options = optionsOf(question);
-  const a = flat(answer);
-  if (!a || !options.length || options.every((o) => o.consent)) return [];
-  const one = options.find((o) => flat(o.label) === a);
-  const chosen = one ? [one] : (question.multiSelect && joined(a, options)) || [];
+  if (!flat(answer) || !options.length || options.every((o) => o.consent)) return [];
+  const chosen = chosenOptions(question, answer) || [];
   return chosen.every((o) => o.consent) ? chosen : [];
 }

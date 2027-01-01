@@ -121,7 +121,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     if (scanning) return;
     scanning = true;
     let out = '';
-    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'board', 'scan.mjs'), ...(board.root ? ['--root', board.root] : [])], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'board', 'scan.mjs'), ...(board.root ? ['--root', board.root] : [])], { windowsHide: true, env, stdio: ['ignore', 'pipe', 'ignore'] });
     child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
     child.on('error', () => { scanning = false; });
     child.on('close', () => {
@@ -138,7 +138,7 @@ export function createBoardServer({ root = null, env = process.env, token, port 
     lastPull = Date.now();
     const dirs = board.brains().map((b) => b.dir);
     if (!dirs.length) { pulling = false; return; }
-    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'board', 'pull.mjs'), ...dirs], { env, stdio: ['ignore', 'ignore', 'ignore'] });
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'board', 'pull.mjs'), ...dirs], { windowsHide: true, env, stdio: ['ignore', 'ignore', 'ignore'] });
     child.on('error', () => { pulling = false; });
     child.on('close', () => { pulling = false; if (board.refresh()) send('state', versions()); });
   };

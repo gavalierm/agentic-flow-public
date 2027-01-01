@@ -64,7 +64,7 @@ function folders(root) {
   return [...new Set([L.materialy, L.topics, L.decisions, L.docs].filter(Boolean).map((p) => p.split('/')[0]))];
 }
 
-const run = (root, args, input) => spawnSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, input, maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+const run = (root, args, input) => spawnSync('git', ['-c', 'core.quotepath=false', ...args], { windowsHide: true, cwd: root, input, maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 
 /** Staged files (stage 0) of the repository: [{ path, sha }], or null when git cannot list them. */
 function stagedFiles(root) {
@@ -239,7 +239,7 @@ export function refreshIndex(root, env = {}) {
   const text = renderIndex(rows);
   const file = path.join(root, INDEX_FILE);
   let staged = null;
-  const show = spawnSync('git', ['show', `:${INDEX_FILE}`], { cwd: root, encoding: 'utf8' });
+  const show = spawnSync('git', ['show', `:${INDEX_FILE}`], { windowsHide: true, cwd: root, encoding: 'utf8' });
   if (show.status === 0) staged = show.stdout;
   // No listed file yet (a write of .brain/ only): no empty INDEX.md; it comes with the first file of zdroje/, temy/, vystupy/.
   if (!rows.length && staged === null) return false;
@@ -405,7 +405,7 @@ export function formatDeployIgnores(list) {
 export function indexProblem(root) {
   const expected = buildIndex(root);
   if (expected === null) return null;
-  const head = spawnSync('git', ['show', `HEAD:${INDEX_FILE}`], { cwd: root, encoding: 'utf8' });
+  const head = spawnSync('git', ['show', `HEAD:${INDEX_FILE}`], { windowsHide: true, cwd: root, encoding: 'utf8' });
   if (head.status !== 0) return indexRows(root).length ? 'missing' : null;
   return head.stdout === expected ? null : 'stale';
 }
@@ -418,7 +418,7 @@ export function commitIndexAfterMerge(root, { env = {}, message = 'regenerate IN
   if (!hasDataIndex(root)) return false;
   const changed = refreshIndex(root, env);
   if (!changed) return false;
-  const head = spawnSync('git', ['diff', '--cached', '--quiet', 'HEAD', '--', INDEX_FILE], { cwd: root });
+  const head = spawnSync('git', ['diff', '--cached', '--quiet', 'HEAD', '--', INDEX_FILE], { windowsHide: true, cwd: root });
   if (head.status === 0) return false;
   const c = git(['commit', '--quiet', '-m', message, '--', INDEX_FILE], { cwd: root, env });
   if (!c.ok) throw new Error(`commit of ${INDEX_FILE} failed: ${String(c.stderr || c.stdout).trim().split('\n')[0]}`);
@@ -432,7 +432,7 @@ export function commitIndexAfterMerge(root, { env = {}, message = 'regenerate IN
  */
 export function mergeWithIndex(dir, mergeArgs, env = {}) {
   const g = (args) => {
-    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' } });
+    const r = spawnSync('git', args, { windowsHide: true, cwd: dir, encoding: 'utf8', env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' } });
     return { ok: r.status === 0, stdout: String(r.stdout || '').trim(), stderr: String(r.stderr || '').trim() };
   };
   const merge = g(['merge', ...mergeArgs]);

@@ -6,6 +6,7 @@
 // domain and the machine files of the workflow closed where allow_outside would open them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setup } from './helpers.mjs';
@@ -169,5 +170,20 @@ test('a change of rights on a weaker model is refused by the hook in every proje
     assert.equal(check().status, 1, 'the tool of a domain in a weaker worker of a strong thread');
     models(strong, weak, 'thread');
     assert.equal(check().status, 0);
+    // report-88b9db58: calls side by side. The first one is open while the second has its result; or it runs before its
+    // message is in the transcript (the worker's last line is then the result of an earlier call).
+    const line = (type, content) => `${JSON.stringify({ type, isSidechain: true, message: { id: 'm2', model: strong, content } })}\n`;
+    const result = (id) => line('user', [{ type: 'tool_result', tool_use_id: id }]);
+    models(weak, strong);
+    fs.writeFileSync(worker, line('assistant', [call('w1')]) + line('assistant', [call('w2')]) + result('w2'));
+    assert.equal(check().status, 0, 'the first of two calls');
+    for (const [thread, sub, code] of [[weak, strong, 0], [strong, weak, 1]]) {
+      models(thread, sub);
+      fs.appendFileSync(worker, result('w'));
+      const late = JSON.stringify({ type: 'assistant', isSidechain: true, message: { id: 'm3', model: sub, content: [call('w3')] } });
+      const writer = spawn(process.execPath, ['-e', `setTimeout(() => require('fs').appendFileSync(${JSON.stringify(worker)}, ${JSON.stringify(`${late}\n`)}), 1200)`], { stdio: 'ignore' });
+      assert.equal(check().status, code, `the call of a worker on ${sub} comes late into the transcript`);
+      writer.kill();
+    }
   } finally { fx.cleanup(); }
 });

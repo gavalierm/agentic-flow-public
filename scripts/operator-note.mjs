@@ -31,7 +31,7 @@ export async function readIdentity(env = process.env) {
     const me = token ? await gh(env.WORKFLOW_GITHUB_API || DEFAULT_API_URL, token, 'GET', '/user', null, {}, { timeoutMs: 10000 }) : null;
     operator = me?.status === 200 && me.json.login ? me.json.login : null;
   } catch { /* no token on this machine */ }
-  const w = spawnSync(env.WORKFLOW_GH_CLI || 'gh', ['api', 'user', '-q', '.login'], { encoding: 'utf8', timeout: 10000, env });
+  const w = spawnSync(env.WORKFLOW_GH_CLI || 'gh', ['api', 'user', '-q', '.login'], { windowsHide: true, encoding: 'utf8', timeout: 10000, env });
   const writer = w.status === 0 && w.stdout.trim() ? w.stdout.trim() : null;
   const identity = { operator, writer, at: new Date().toISOString() };
   try { fs.mkdirSync(path.dirname(identityFile(env)), { recursive: true }); fs.writeFileSync(identityFile(env), `${JSON.stringify(identity, null, 2)}\n`); } catch { /* read again next time */ }
@@ -42,7 +42,7 @@ export async function readIdentity(env = process.env) {
 export function identity(env = process.env) {
   const cur = readJson(identityFile(env), null);
   if (cur && Date.now() - Date.parse(cur.at) < IDENTITY_TTL_MS) return cur;
-  const r = spawnSync(process.execPath, [SELF, '--identity'], { encoding: 'utf8', timeout: 25000, env });
+  const r = spawnSync(process.execPath, [SELF, '--identity'], { windowsHide: true, encoding: 'utf8', timeout: 25000, env });
   try { return JSON.parse(r.stdout); } catch { return cur || { operator: null, writer: null }; }
 }
 

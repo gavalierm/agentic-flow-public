@@ -142,7 +142,7 @@ function cmdSql(cfg) {
   // t is created first, then external access (other files, http) is switched off for the user's query; it cannot be switched back on
   const sql = `CREATE TABLE t AS SELECT * FROM read_csv_auto(${q(abs)}, delim=${q(delim)}, header=${header ? 'true' : 'false'}); SET enable_external_access=false; ${query}`;
   // argument array, no shell; in-memory database, results as CSV
-  const res = spawnSync(hasTool('duckdb'), [':memory:', '-csv', '-c', sql], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  const res = spawnSync(hasTool('duckdb'), [':memory:', '-csv', '-c', sql], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   if (res.error) fail(`duckdb zlyhal: ${res.error.message}`);
   process.stdout.write(res.stdout || '');
   if (res.status !== 0) { process.stderr.write(res.stderr || ''); process.exitCode = res.status || 1; }

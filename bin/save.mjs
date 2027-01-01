@@ -66,14 +66,14 @@ import { splitNote } from '../scripts/brain-checks.mjs';
 import { writeHandover, HANDOVER_FIELDS } from '../scripts/handover-write.mjs';
 import { readTopic, heldTopics } from '../scripts/topic.mjs';
 import { dataPath, dataRel, layoutOf, hasData, layoutRefusal, topicHome, topicWorkLabel } from '../scripts/layout.mjs';
-import { hasTypeTriage, targetRepoDir, mainTargetRepo, targetRepos, targetProtected, contentWrite, contentWhere } from '../scripts/target.mjs';
+import { hasTypeTriage, targetRepoDir, mainTargetRepo, targetRepos, targetProtected, targetBranch, contentWrite, contentWhere } from '../scripts/target.mjs';
 import { oversized, maxBytes, materialyDir, sourceAddOp, sourceAddDirOps, resultAddOp, recordBigFileOp } from '../scripts/materialy.mjs';
 import { hasDataIndex, sourcesFileRel, sourcesWith } from '../scripts/data-index.mjs';
 import { workflowSkillNames, PROJECT_SKILLS_DIR, syncBrainSkills, deployedSkillName, PART_GUIDE } from '../scripts/skills-sync.mjs';
-import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, scopeSigns, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic } from '../scripts/repo-knowledge.mjs';
+import { skillSources, PROJECT_KNOWLEDGE, domainRepos, knowledgeDirs, repoByName, sessionRepo, singleRepoOf, scopeSigns, nextRepoDecisionId, repoWrite, formatRepoWrite, heldRepoTopic, repoPublic, cloneDecisionIds } from '../scripts/repo-knowledge.mjs';
 import { isInside, nowIso, escapeRe } from '../scripts/util.mjs';
 import { fieldsOp } from '../scripts/topic-files.mjs';
-import { originUrl } from '../scripts/own-clone.mjs';
+import { originUrl, fastForwardCheckout } from '../scripts/own-clone.mjs';
 import { NOTE_STATES, newNote, readNotes, similarNotes, appendedNote, statedNote, BOARD_CHANNEL, ALL, postProblem } from '../scripts/notes.mjs';
 import { resultsActive, tmpOwner, readBindings, stalePages, resultsHome, writeRepoResults } from '../scripts/results.mjs';
 import { uncitedDecisions, uncitedLine, boundSkills, boundLine, skillException, exceptionRefusal } from '../scripts/skill-decisions.mjs';
@@ -576,7 +576,14 @@ function decisionMatch(ctx, repo, id) {
   return find(ctx.brainDir, key, ctx.domain).find((m) => m.kind === 'decision' && m.repo === repo && (!m.topic || m.topic === held)) || null;
 }
 /** decisionMatch, which fails when the store has no such decision. */
-const decisionHit = (ctx, repo, id) => decisionMatch(ctx, repo, id) || fail(`decision ${id} not found${repo ? ` in repo ${repo}` : ''}`);
+const decisionHit = (ctx, repo, id) => decisionMatch(ctx, repo, id) || fail(`decision ${id} not found${repo ? ` in repo ${repo}${behindNote(ctx, repo, id)}` : ''}`);
+/** Why a decision origin holds is not found: the checkout could not follow (fastForwardCheckout says what blocks it). */
+function behindNote(ctx, repo, id) {
+  const { dir } = repoByName(ctx.domain, repo, ctx.brainDir);
+  if (!cloneDecisionIds(dir).includes(decisionKey(repo, id))) return '';
+  const note = fastForwardCheckout(dir, targetBranch(dir));
+  return `: it is saved on origin, ${note || 'and the checkout is updated now: run the command again'}`;
+}
 
 /**
  * A bare D-NNNN that a replacing save takes from the brain, in a thread whose new records go into repo `own`
@@ -1797,7 +1804,7 @@ function saveDocs(ctx) {
   // materialy/ like docs/ (D-0011). A file is committed byte for byte (PDF, image); only .md is read as text for its checks.
   const docs = dataRel(ctx.brainDir, 'docs');
   const materialy = dataRel(ctx.brainDir, 'materialy');
-  const st = spawnSync('git', ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '--', docs, materialy], { cwd: ctx.brainDir, encoding: 'utf8' });
+  const st = spawnSync('git', ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall', '--', docs, materialy], { windowsHide: true, cwd: ctx.brainDir, encoding: 'utf8' });
   const rels = st.stdout.split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
   if (!rels.length) { out(`unchanged: ${docs}/, ${materialy}/ (nothing to commit)`); return; }
   const read = (rel) => fs.readFileSync(path.join(ctx.brainDir, rel), rel.endsWith('.md') ? 'utf8' : undefined);

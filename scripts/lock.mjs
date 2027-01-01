@@ -40,7 +40,7 @@ function startedAt(pid) {
     } else {
       const r = process.platform === 'win32'
         ? spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${Number(pid)}).StartTime.ToUniversalTime().ToString('o')`], { encoding: 'utf8', timeout: 8000, windowsHide: true })
-        : spawnSync('ps', ['-p', String(Number(pid)), '-o', 'lstart='], { encoding: 'utf8', timeout: 8000 });
+        : spawnSync('ps', ['-p', String(Number(pid)), '-o', 'lstart='], { windowsHide: true, encoding: 'utf8', timeout: 8000 });
       const t = Date.parse(String(r.stdout || '').trim());
       at = Number.isNaN(t) ? null : t;
     }

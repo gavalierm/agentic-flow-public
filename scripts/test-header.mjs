@@ -68,7 +68,7 @@ export function header(text) {
  * follows renames (a rename does not renew a test) and stops at a removal (a file added again is a new file).
  */
 export function commitDays(dir) {
-  const r = spawnSync('git', ['-C', dir, 'log', '-M', '--format=%x00%cs', '--name-status', '--relative', '--', '.'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', dir, 'log', '-M', '--format=%x00%cs', '--name-status', '--relative', '--', '.'], { windowsHide: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const added = {};
   const changed = {};
   if (r.status !== 0) return { added, changed };

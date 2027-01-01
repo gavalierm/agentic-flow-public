@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse, programIndex } from './shell-parse.mjs';
-import { runsText, heredocBodies, transcriptTail, awaitTranscriptToolUse, sessionModel } from './bypass.mjs';
+import { runsText, heredocBodies, transcriptTail, awaitTranscriptToolUse, pollSync, sessionModel } from './bypass.mjs';
 import { weakForRights } from './topic.mjs';
 import { inWorkScratch } from './own-files.mjs';
 import { isInside } from './util.mjs';
@@ -169,32 +169,44 @@ export function callModel(input) {
   return sessionModel(file, { agent: !!input.agent_id });
 }
 
-/** Does the last tool call of a transcript run a shell and wait for its result? */
-function shellPending(file) {
-  let last = null;
+/**
+ * What the last message of a transcript waits for: `shell`: one of its shell calls has no result yet (a message may hold more
+ * calls that run side by side); `writing`: the agent works on its next message, no call is open and the last one was not its end.
+ */
+function lastMessage(file) {
+  let id;
+  let open = new Map();
+  let ended = false;
   for (const line of (transcriptTail(file) || '').split('\n')) {
-    if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) continue;
-    let content;
-    try { content = JSON.parse(line).message?.content; } catch { continue; }
-    for (const c of Array.isArray(content) ? content : []) {
-      if (c?.type === 'tool_use') last = c;
-      else if (c?.type === 'tool_result' && c.tool_use_id === last?.id) last = null;
+    let m;
+    try { m = JSON.parse(line); } catch { continue; } // the first line of the tail is cut
+    if (!['assistant', 'user'].includes(m.type) || !m.message) continue;
+    if (m.type === 'assistant' && m.message.id !== id) { id = m.message.id; open = new Map(); }
+    ended = m.type === 'assistant' && !!m.message.stop_reason && m.message.stop_reason !== 'tool_use';
+    for (const c of Array.isArray(m.message.content) ? m.message.content : []) {
+      if (c?.type === 'tool_use') open.set(c.id, c.name);
+      else if (c?.type === 'tool_result') open.delete(c.tool_use_id);
     }
   }
-  return !!last && (last.name === 'Bash' || last.name === 'PowerShell');
+  return { shell: [...open.values()].some((n) => n === 'Bash' || n === 'PowerShell'), writing: !open.size && !ended };
 }
 
 /**
  * The models that may be the caller of a process a session started: the process knows its session, not the worker it runs
- * in. Those with a shell call open now; none (a background run): the model of the session.
+ * in. Those with a shell call open now; none (a background run): the model of the session. The harness starts a call before
+ * the message that holds it is whole and in the transcript (2.6 s before, measured 2027-01-01, report-88b9db58), so while no
+ * shell call is open and a worker writes a message, the caller may be that worker: wait for its call, at most `waitMs`.
  */
-export function callingModels(transcript, since = Date.now() - 3600000) {
+export function callingModels(transcript, { since = Date.now() - 3600000, waitMs = 15000 } = {}) {
   if (!transcript) return [];
   const dir = path.join(transcript.replace(/\.jsonl$/, ''), 'subagents');
-  let workers = [];
-  try {
-    workers = fs.readdirSync(dir, { recursive: true }).map((x) => path.join(dir, String(x))).filter((f) => /[\\/]agent-[^\\/]+\.jsonl$/.test(f) && fs.statSync(f).mtimeMs > since);
-  } catch { /* no workers */ }
-  const open = [...workers.filter(shellPending).map((f) => sessionModel(f, { agent: true })), shellPending(transcript) ? sessionModel(transcript) : null].filter(Boolean);
-  return open.length ? open : [sessionModel(transcript)].filter(Boolean);
+  const open = pollSync(() => {
+    let workers = [];
+    try {
+      workers = fs.readdirSync(dir, { recursive: true }).map((x) => path.join(dir, String(x))).filter((f) => /[\\/]agent-[^\\/]+\.jsonl$/.test(f) && fs.statSync(f).mtimeMs > since).map((file) => ({ file, ...lastMessage(file) }));
+    } catch { /* no workers */ }
+    const models = [...workers.filter((w) => w.shell).map((w) => sessionModel(w.file, { agent: true })), lastMessage(transcript).shell ? sessionModel(transcript) : null].filter(Boolean);
+    return models.length || !workers.some((w) => w.writing) ? models : null;
+  }, waitMs);
+  return open?.length ? open : [sessionModel(transcript)].filter(Boolean);
 }

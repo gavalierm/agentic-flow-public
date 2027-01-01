@@ -107,7 +107,7 @@ function repoStore(brainDir, id, repo) {
     has: (n) => tree.has(n) || inBrain(n),
     read(n) {
       if (!tree.has(n)) return inBrain(n) ? brain.read(n) : null;
-      const r = spawnSync('git', ['cat-file', 'blob', tree.get(n)], { cwd, maxBuffer: 1024 * 1024 * 1024 });
+      const r = spawnSync('git', ['cat-file', 'blob', tree.get(n)], { windowsHide: true, cwd, maxBuffer: 1024 * 1024 * 1024 });
       return r.status === 0 ? r.stdout : null;
     },
     same: (n, buf) => (tree.has(n) ? tree.get(n) === blobSha(buf) : inBrain(n) && brain.same(n, buf)),

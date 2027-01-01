@@ -42,7 +42,7 @@ async function answers(cfg) {
 }
 /** Starts the board in the background and waits until it answers; fails when it does not. */
 async function startBoard(cfg) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--port', String(cfg.port), ...(root ? ['--root', root] : [])], { windowsHide: true, detached: true, stdio: 'ignore' });
   child.unref();
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 100));
@@ -72,14 +72,17 @@ try {
     process.stdout.write(`${link(boardConfig())}\n`);
     process.exit(0);
   } else if (cmd === 'page') {
-    const file = path.resolve(String(args._[1] || ''));
-    if (!/\.html?$/i.test(file) || !fs.existsSync(file)) fail('usage: board.mjs page <page.html> (an existing HTML file)');
+    // `<page.html>#part`: the anchor goes to the end of the address, unless a file has that very name.
+    const given = String(args._[1] || '');
+    const part = fs.existsSync(given) ? '' : /#[^/\\]*$/.exec(given)?.[0] || '';
+    const file = path.resolve(given.slice(0, given.length - part.length));
+    if (!/\.html?$/i.test(file) || !fs.existsSync(file)) fail('usage: board.mjs page <page.html>[#<part>] (an existing HTML file)');
     // A board with a public address is kept running by a service; another one may run the version before an update.
     if (!cfg.url && !pageLink(file)) {
       if ((await answers(cfg)) && alive(cfg.pid)) { process.kill(cfg.pid, 'SIGTERM'); for (let i = 0; i < 30 && alive(cfg.pid); i++) await new Promise((r) => setTimeout(r, 100)); }
       await startBoard(cfg);
     }
-    process.stdout.write(`${pageLink(file) || fail('board: no address of the page; see `board.mjs url`')}\n`);
+    process.stdout.write(`${pageLink(file) || fail('board: no address of the page; see `board.mjs url`')}${part}\n`);
     const out = fileOutsideLoads(file);
     if (out.length) process.stdout.write(`note: ${outsideLine(file, out)}\n`);
     process.exit(0);

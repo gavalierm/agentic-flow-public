@@ -142,7 +142,7 @@ export async function probe(stem, { root = DEFAULT_ROOT, roots = null, apiUrl, t
 function runAdapter(projectDir, brainRel) {
   const args = [path.join(PLUGIN_ROOT, 'bin', 'adapter.mjs'), 'claude-code', '--project', projectDir];
   if (brainRel) args.push('--brain', brainRel);
-  const r = spawnSync(process.execPath, args, { cwd: projectDir, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, args, { windowsHide: true, cwd: projectDir, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`adapter failed: ${(r.stderr || r.stdout).trim()}`);
   return (r.stdout || '').trim();
 }

@@ -15,13 +15,16 @@ const BAD = `<!doctype html><style>body{margin:0;font:18px sans-serif}.h{positio
 const GOOD = `<!doctype html><style>body{margin:0;font:18px/1 sans-serif}header{position:sticky;top:0;background:#fff}.card{position:relative;padding:20px;border:1px solid}.card a::after{content:"";position:absolute;inset:0}.acc{height:0;overflow:hidden}h1{line-height:.9;font-size:60px}.flip{position:relative;height:20px;overflow:hidden}.flip div{position:absolute;top:0;animation:f 15s infinite}.flip p{margin:0;height:20px}header a{display:inline-block;padding:16px}button{min-width:48px;height:48px}.ico{position:relative;width:20px;min-width:0;height:20px;margin:20px;padding:0}.ico::after{content:'';position:absolute;inset:-14px}@keyframes f{to{top:-60px}}</style><div class=flip><div><p>One</p><p>Two</p><p>Three</p></div></div>
 <header><a href=#>Menu</a> <a href=#1>Shop</a> <a href=#2>About us</a></header><h1>A big heading of more lines of text</h1><div class=card><h2>Card</h2><p>Text <a href=#x>the whole card is one link that wraps in a small window</a></p></div><div class=acc><p>Closed</p></div><p>Below it</p><button>OK</button><br><button class=ico aria-label=Close>x</button>`;
 
+// report-b9ff2404: the loading screen of an app lay over the page while it was measured.
+const SLOW = `<!doctype html><style>body{margin:0;font:18px sans-serif}button{min-width:48px;height:48px}#load{position:absolute;inset:0;background:#123;color:#fff}</style><h1>Band</h1><button>Follow</button><div id=load>Connecting</div><script>setTimeout(()=>load.remove(),2500)</script>`;
+
 test('layout: finds overlap, covered button, cut-off text and sideways scroll; no finding on a sound page', { skip: !findBrowser().path && 'no browser on this machine' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-'));
   try {
-    for (const [n, html] of Object.entries({ bad: BAD, good: GOOD })) fs.writeFileSync(path.join(dir, `${n}.html`), html);
-    const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin/browser.mjs'), 'layout', path.join(dir, 'bad.html'), path.join(dir, 'good.html'), '--out', path.join(dir, 'out')], { encoding: 'utf8' });
+    for (const [n, html] of Object.entries({ bad: BAD, good: GOOD, slow: SLOW })) fs.writeFileSync(path.join(dir, `${n}.html`), html);
+    const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin/browser.mjs'), 'layout', path.join(dir, 'bad.html'), path.join(dir, 'good.html'), path.join(dir, 'slow.html'), '--out', path.join(dir, 'out')], { encoding: 'utf8' });
     assert.equal(r.status, 1, r.stderr);
-    const [bad, good] = r.stdout.split(/^## /m).slice(1);
+    const [bad, good, slow] = r.stdout.split(/^## /m).slice(1);
     assert.match(bad, /overlap: a\.a "Call us now today" x a\.b "Second"/);
     assert.match(bad, /overlap: .*"A sentence".*"Customer"/);
     assert.match(bad, /covered: button "Covered" by i/);
@@ -34,7 +37,8 @@ test('layout: finds overlap, covered button, cut-off text and sideways scroll; n
     assert.match(bad, /the page jumps while it loads: [^\n]*\n/);
     assert.match(good, /layout shift while loading: 0\.0/);
     assert.match(good, /no findings at 9 window sizes/);
-    assert.equal(fs.readdirSync(path.join(dir, 'out')).length, 4);
+    assert.match(slow, /no findings at 9 window sizes/);
+    assert.equal(fs.readdirSync(path.join(dir, 'out')).length, 6);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -42,7 +42,7 @@ function coreTests(dir) {
 function runTests(root, files, timeoutMs) {
   // NODE_TEST_CONTEXT of an outer test run (a save run by a test) would make this run a child that reports no TAP.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], { cwd: root, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 << 20 });
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], { windowsHide: true, cwd: root, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 << 20 });
   if (r.error || r.signal) return null;
   const real = fs.realpathSync(root);
   const failed = new Map();

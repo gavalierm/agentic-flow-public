@@ -313,6 +313,25 @@ test('memory --repo: written in the own clone and pushed to the origin of the re
     d = dec('Five', ['--supersedes', 'D-0003']);
     assert.equal(d.status, 0, d.out); assert.match(d.stdout, /links moved to srv\/D-0005: .*d-0004-four\.md/);
     assert.match(fx.git(origin, 'show', 'main:vystupy/rozhodnutia/d-0004-four.md'), /relates_to: \[D-0005\]/);
+    // report-2a437e2f: work in progress of somebody else in the checkout stays, and the record just saved is found there.
+    fs.writeFileSync(path.join(fx.srv, 'work.txt'), 'saved\n');
+    fx.git(fx.srv, 'add', 'work.txt'); fx.git(fx.srv, 'commit', '-q', '--no-verify', '-m', 'work'); fx.git(fx.srv, 'push', '-q', 'origin', 'main');
+    fs.writeFileSync(path.join(fx.srv, 'work.txt'), 'in progress\n');
+    assert.equal(dec('Six').status, 0);
+    d = fx.run('save.mjs', ['decision', '--supersede', 'D-0005', '--by', 'D-0006', '--repo', 'srv']);
+    assert.equal(d.status, 0, d.out);
+    assert.ok(!decisions().some((f) => f.includes('d-0005')));
+    assert.equal(fs.readFileSync(path.join(fx.srv, 'work.txt'), 'utf8'), 'in progress\n');
+    assert.equal(fx.git(fx.srv, 'status', '--porcelain').trim(), 'M work.txt');
+    // A change in a file of the update itself: nothing moves, and the command says which file blocks it.
+    const four = path.join(fx.srv, 'vystupy', 'rozhodnutia', 'd-0004-four.md');
+    fs.appendFileSync(four, 'mine\n');
+    d = dec('Seven', ['--supersedes', 'D-0006']);
+    assert.equal(d.status, 0, d.out);
+    assert.match(d.out, /not updated \(uncommitted changes in files the update also changes: .*d-0004-four\.md/);
+    assert.match(fs.readFileSync(four, 'utf8'), /mine\n$/);
+    d = fx.run('save.mjs', ['decision', '--relink', 'D-0007', '--relates-to', 'D-0004', '--repo', 'srv']);
+    assert.equal(d.status, 1); assert.match(d.stderr, /D-0007 not found in repo srv: it is saved on origin, checkout .*d-0004-four\.md/);
   } finally { fx.cleanup(); }
 });
 

@@ -41,8 +41,8 @@ export function askJudge(ctx, prompt, ids, { timeout = 120_000, spawn = spawnSyn
   const custom = process.env.WORKFLOW_OVERLAP_JUDGE_CMD;
   const model = ctx?.policy?.subagents?.default_model || 'haiku';
   const res = custom
-    ? spawn('sh', ['-c', custom], { input: prompt, encoding: 'utf8', timeout })
-    : spawn('claude', modelArgs(model, '--json-schema', JSON.stringify(schema)), { input: prompt, encoding: 'utf8', timeout, cwd: '/' });
+    ? spawn('sh', ['-c', custom], { windowsHide: true, input: prompt, encoding: 'utf8', timeout })
+    : spawn('claude', modelArgs(model, '--json-schema', JSON.stringify(schema)), { windowsHide: true, input: prompt, encoding: 'utf8', timeout, cwd: '/' });
   if (res.error) return { ok: false, cause: res.error.code === 'ETIMEDOUT' ? `judge timed out after ${Math.round(timeout / 1000)} s` : `judge did not run: ${res.error.message}` };
   if (res.status !== 0 || !res.stdout) return { ok: false, cause: `judge exit ${res.status}${res.stderr ? `: ${oneLine(res.stderr, 120)}` : ''}` };
   try {

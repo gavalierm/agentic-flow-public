@@ -114,7 +114,7 @@ export function repoKind(dir) {
 
 /** Files git tracks: [{ rel, mode }] (mode 160000 is a nested repository, a gitlink). */
 export function trackedFiles(dir) {
-  const r = spawnSync('git', [...GIT_PATHS, 'ls-files', '-s', '-z'], { cwd: dir, encoding: 'utf8' });
+  const r = spawnSync('git', [...GIT_PATHS, 'ls-files', '-s', '-z'], { windowsHide: true, cwd: dir, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`${dir}: not a git repository (${(r.stderr || '').trim()})`);
   return r.stdout.split('\0').filter(Boolean).map((line) => {
     const tab = line.indexOf('\t');
@@ -646,7 +646,7 @@ function gitignoreText(dir) {
 
 /** Problems of consolidate report (references, links, sources) of the session whose brain is `dir`, or null when it cannot run. */
 export function consolidateProblems(dir, { project = null, cwd = process.cwd() } = {}) {
-  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'consolidate.mjs'), 'report', '--json', ...(project ? ['--project', project] : [])], { cwd, encoding: 'utf8', env: process.env });
+  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'consolidate.mjs'), 'report', '--json', ...(project ? ['--project', project] : [])], { windowsHide: true, cwd, encoding: 'utf8', env: process.env });
   if (r.status !== 0) return { error: firstLine(r.stderr || r.stdout) };
   let rep;
   try { rep = JSON.parse(r.stdout); } catch { return { error: 'consolidate report: no JSON' }; }
@@ -655,7 +655,7 @@ export function consolidateProblems(dir, { project = null, cwd = process.cwd() }
 }
 
 function sessionBrainIs(dir, { project, cwd }) {
-  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'brain.mjs'), 'status', ...(project ? ['--project', project] : [])], { cwd, encoding: 'utf8', env: process.env });
+  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'brain.mjs'), 'status', ...(project ? ['--project', project] : [])], { windowsHide: true, cwd, encoding: 'utf8', env: process.env });
   const m = /^brain (.+)$/m.exec(r.stdout || '');
   if (!m) return false;
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
@@ -759,7 +759,7 @@ function settleStopped(dir, { project, cwd }) {
   let brainSha = null;
   const into = note.brain ? rows.filter((r) => r.status === STATUS.toBrain && !fs.existsSync(path.join(note.brain, r.to))) : [];
   if (into.length) {
-    const blob = (rel) => { const r = spawnSync('git', ['show', `${note.head}:${rel}`], { cwd: dir, maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error(`${rel} is not in ${note.head.slice(0, 7)}`); return r.stdout.includes(0) ? r.stdout : r.stdout.toString('utf8'); };
+    const blob = (rel) => { const r = spawnSync('git', ['show', `${note.head}:${rel}`], { windowsHide: true, cwd: dir, maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error(`${rel} is not in ${note.head.slice(0, 7)}`); return r.stdout.includes(0) ? r.stdout : r.stdout.toString('utf8'); };
     try {
       brainSha = commitBrain(note.brain, [], new Map(into.map((r) => [r.to, blob(r.from)])), `${COMMIT_SUBJECT}: ${into.length} file(s) of ${path.basename(dir)} into ${L2.topics}/ of the brain (migrate.mjs, D-0048)`);
     } catch (err) {
@@ -1018,7 +1018,7 @@ export function regenerateAdapter(dir) {
   const cfg = readJson(path.join(dir, '.workflow.json'), null);
   if (!cfg || !cfg.brain) return null;
   // WORKFLOW_NO_PUSH: a persona's adapter commits into the brain it moved and pushed the move before its check.
-  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'adapter.mjs'), 'claude-code', '--brain', cfg.brain], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_PROJECT_DIR: dir, WORKFLOW_NO_PUSH: '1' } });
+  const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin', 'adapter.mjs'), 'claude-code', '--brain', cfg.brain], { windowsHide: true, cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_PROJECT_DIR: dir, WORKFLOW_NO_PUSH: '1' } });
   return { ok: r.status === 0, out: firstLine(r.status === 0 ? r.stdout : r.stderr || r.stdout) };
 }
 
@@ -1327,7 +1327,7 @@ export function fixCrossRefs(dir, rows = readRecord(dir)?.rows || []) {
     const own = new Set(files);
     const isOwn = (p) => { const bare = p.replace(/\/$/, ''); return own.has(bare) || files.some((f) => f.startsWith(`${bare}/`)); };
     // Not git(): it trims the output and the first entry ` M file` would lose its first character.
-    const st = spawnSync('git', [...GIT_PATHS, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: other, encoding: 'utf8' });
+    const st = spawnSync('git', [...GIT_PATHS, 'status', '--porcelain', '-z', '--untracked-files=no'], { windowsHide: true, cwd: other, encoding: 'utf8' });
     const dirty = new Set((st.stdout || '').split('\0').filter(Boolean).map((l) => l.slice(3)));
     for (const rel of files.sort()) {
       if (!REF_EXT.has(path.posix.extname(rel).toLowerCase()) || rel === RECORD_REL || inTopicArchive(rel)) continue;
@@ -1359,7 +1359,7 @@ export function fixCrossRefs(dir, rows = readRecord(dir)?.rows || []) {
         try {
           res.sha = underFixNote(other, paths, () => {
             for (const [rel, next] of texts) fs.writeFileSync(path.join(other, rel), next);
-            const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} rewrite references to moved paths of ${name} (migrate --check --fix)`, '--', ...paths], { cwd: other, encoding: 'utf8', env: { ...process.env, ...brainScriptEnv() } });
+            const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} rewrite references to moved paths of ${name} (migrate --check --fix)`, '--', ...paths], { windowsHide: true, cwd: other, encoding: 'utf8', env: { ...process.env, ...brainScriptEnv() } });
             if (c.status !== 0) throw new Error(`commit failed: ${firstLine(c.stderr || c.stdout)}`);
             return git(['rev-parse', '--short', 'HEAD'], { cwd: other }).stdout;
           });
@@ -1438,7 +1438,7 @@ export function fixDeployIgnores(dir) {
   const env = brainScriptEnv();
   return underFixNote(dir, gaps.map((g) => g.file), () => {
     const added = refreshDeployIgnores(dir, env);
-    const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} add internal data to deploy ignores (migrate --check --fix)`, '--', ...added.map((x) => x.file)], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+    const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} add internal data to deploy ignores (migrate --check --fix)`, '--', ...added.map((x) => x.file)], { windowsHide: true, cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
     if (c.status !== 0) throw new Error(`commit of the deploy ignore files failed: ${firstLine(c.stderr || c.stdout)}; the files are as they were`);
     return { added, sha: git(['rev-parse', '--short', 'HEAD'], { cwd: dir }).stdout };
   });

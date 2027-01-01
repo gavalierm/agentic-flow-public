@@ -46,8 +46,8 @@ import { t3ServerVersion, versionAtLeast } from '../scripts/t3-clear.mjs';
 import { summaryState, WAITING, DONE, QUESTION } from '../scripts/topic-state.mjs';
 import { snapshotThisTurn } from '../scripts/snapshot.mjs';
 import { armReminder, operatorItems } from '../scripts/remind.mjs';
-import { threadAlarms, topicFacts, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
-import { replySentences, validWaker, clearTimer, threadTimers, waitTimers, standingClose, timersPatch, sameTimer, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
+import { threadAlarms, topicFacts, withoutSchedules, turnUpdate, stuckNow, verifyLocks, LOCK_LOST_LINE, CONTINUE_RESUME_MS } from '../scripts/topic-turn.mjs';
+import { replySentences, validWaker, threadTimers, waitTimers, standingClose, finishedTasks, withoutFinished, taskRuns, taskScans, resumeAtFor } from '../scripts/waker.mjs';
 import { transcriptTail, transcriptTurnTexts, TRANSCRIPT_TAIL } from '../scripts/bypass.mjs';
 import { topicHome, topicWorkDir, hasScratch, DOMAIN_MARKER } from '../scripts/layout.mjs';
 import { brainName } from '../scripts/brain-id.mjs';
@@ -318,13 +318,10 @@ export async function run(input) {
       return live.length !== (st.wakers || []).length ? { ...st, wakers: live } : null;
     });
   }
-  // A timer outlives an operator prompt (audit 2026-11-11) and is spent when that turn ends without "čakám"; only that timer
-  // (the earliest), later ones of the thread stay; a standing timer is no wait and stays.
-  const waited = waitTimers(before)[0] || null;
-  const spent = !!waited && before.turn_source === 'operator' && !(before.turn_started_at && waited.set_at >= before.turn_started_at) && !!reply.state && reply.state !== WAITING; // no state line: the timer stays
-  const alarmState = spent ? { ...before, ...timersPatch(threadTimers(before).filter((t) => !sameTimer(t, waited))) } : before;
+  // A timer is a fact: it ends when it rings or is cancelled, never by the state line of a reply. "hotovo" after a question
+  // of the operator took the timer of a promised check without a word (report-d2358ae5); the prompt hook names a waiting timer.
   const now = Date.now();
-  const alarms = threadAlarms(alarmState, mail, now);
+  const alarms = threadAlarms(before, mail, now);
   // The handover the reply carries is written first: the checks below compare the reply with it (replyHandovers).
   const carried = typeof msg === 'string' ? replyHandovers(reply, held) : { writes: new Map() };
   // The second attempt of a turn repeats nothing: the first one read the turn already.
@@ -342,7 +339,7 @@ export async function run(input) {
   // continuation and its record gets no turn state (P-045): the work files, results and continuation below stay on `work`.
   const facts = held.map((topic) => ({ topic, facts: topicFacts(topic, alarms, { turnEnd: now, now, itemsOnly: isMainTopic(topic) }) }));
   // No held topic: the items of the reply are the facts (an alarm first, as with a topic).
-  const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || alarms.background.length || alarms.awaiting.length ? WAITING : (reply.questions?.length || reply.tasks?.length ? QUESTION : DONE));
+  const factsState = facts.length ? summaryState(facts.map((f) => f.facts)) : (alarms.timers.length || withoutSchedules(alarms).background.length || alarms.awaiting.length ? WAITING : (reply.questions?.length || reply.tasks?.length ? QUESTION : DONE));
   endState = factsState;
   const turnSource = before.turn_source || 'operator';
   // A harness that sends no reply text (field missing) cannot be checked; the second attempt of a turn passes (10.3).
@@ -383,7 +380,6 @@ export async function run(input) {
   }
   // Operator 2026-12-30: a secret of this machine is also in Bitwarden when it is connected, whoever wrote the file.
   if (bitwarden()) { try { syncLater(ctx.brainDir, [ctx.brainDir, ...await secretRoots(ctx)]); } catch (err) { console.error(`secrets not sent to Bitwarden: ${err.code || err.message}`); } }
-  if (spent) clearTimer(ctx.brainDir, ctx.thread, (t) => sameTimer(t, waited));
   // Spec 10.2: the state and the alarm time of each held topic, from the facts (not from the state line), only when they
   // changed; after the pull the lock decides (4.2.4): a topic this thread lost is not written and gets no continuation.
   const updates = facts.filter((f) => !isMainTopic(f.topic)).map((f) => ({ id: f.topic.id, patch: turnUpdate(ctx, f.topic, f.facts, before) })).filter((u) => u.patch);

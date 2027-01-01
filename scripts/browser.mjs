@@ -112,7 +112,7 @@ export function allBrowsers(env = process.env, platform = process.platform) {
 }
 
 const driverVersion = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', DRIVER.name, 'package.json'), 'utf8')).version; } catch { return null; } };
-const npm = (args, dir) => spawnSync('npm', args, { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
+const npm = (args, dir) => spawnSync('npm', args, { windowsHide: true, cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
 
 /**
  * The driver in the cache folder at the pinned version; installed once (about 2 s, 33 MB, no browser download). Serial
@@ -173,6 +173,23 @@ export function loadPuppeteer(env = process.env) {
 }
 
 /**
+ * Starts the first browser of this machine that starts. A file that is there may still not run (a broken download, a policy
+ * of the system: `spawn UNKNOWN` of the harness's shell on Windows, report-9572d91c), while another browser is installed.
+ * No page was read yet, so the next one is always safe to take.
+ */
+async function launch({ puppeteer, launchOptions }, options) {
+  const failed = [];
+  for (const { path: executablePath } of allBrowsers()) {
+    try {
+      const browser = await puppeteer.launch({ ...launchOptions, ...options, executablePath });
+      if (failed.length) process.stderr.write(`browser.mjs: did not start: ${failed.join('; ')}; used ${executablePath}\n`);
+      return browser;
+    } catch (err) { failed.push(`${executablePath} (${String(err.message).split('\n')[0]})`); }
+  }
+  throw new Error(`no browser of this machine starts: ${failed.join('; ')}; node <plugin>/bin/browser.mjs install-browser downloads chrome-headless-shell`);
+}
+
+/**
  * Runs work(browser, puppeteer) with a started browser and closes it. dir: a profile folder (profileDir), whose cookies
  * stay between runs. One run of a profile at a time (serial): chrome-headless-shell does not lock its profile, and two
  * runs at once both wrote cookies.json, the later one over the login of the earlier (measured 2026-12-14). A run of a big
@@ -181,7 +198,7 @@ export function loadPuppeteer(env = process.env) {
 export async function withProfile(work, dir = null, { waitMs = 15 * 60 * 1000 } = {}) {
   const start = async () => {
     const loaded = loadPuppeteer();
-    const browser = await loaded.puppeteer.launch(dir ? { ...loaded.launchOptions, userDataDir: dir } : loaded.launchOptions);
+    const browser = await launch(loaded, dir ? { userDataDir: dir } : {});
     try {
       const kept = dir ? savedCookies(dir) : [];
       if (kept.length) await browser.setCookie(...kept);

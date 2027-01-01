@@ -82,8 +82,8 @@ const pushed = (brainDir) => { try { fs.rmSync(pushMarkPath(brainDir), { force: 
 
 /**
  * The push of a write the caller need not wait for (save of memory, rule or skill: one exchange with GitHub is about 2 s,
- * and a thread that holds a topic made two, operator 2026-12-20). A detached process syncs the clone (brainSync under the
- * lock, so the next write waits for it); a sync that does not push leaves a task for the agent (leaveSyncTasks), and the
+ * and a thread that holds a topic made two, operator 2026-12-20). A detached process syncs the clone (brainPush: only its
+ * rebase holds the lock, so the next write does not wait for the network); a sync that does not push leaves a task for the agent (leaveSyncTasks), and the
  * end of the turn pushes in the foreground whatever is still marked (hooks/stop.mjs). WORKFLOW_PUSH_FOREGROUND=1: in place.
  */
 export function pushLater(brainDir) {
@@ -509,6 +509,45 @@ export function brainSync(brainDir, opts = {}) {
 }
 
 /**
+ * The sync of the background push (push-later.mjs): the exchanges with origin run without the brain lock, only the rebase
+ * holds it. Under one lock for the whole sync, a push that origin refused again and again (another machine wrote every
+ * 10 to 30 s) kept every writer of this machine waiting for minutes, and the end of a turn ran out of its time before its
+ * commit: the handover of the reply was lost (report-da0d5f64, doma-pc 2027-01-01). What goes out is a commit named by
+ * its id, so a write made meanwhile changes nothing; it goes out in the next round. Returns what brainSync returns.
+ */
+export function brainPush(brainDir, { attempts = 6 } = {}) {
+  // The first push of a branch sets its upstream too: the whole sync.
+  if (!hasRemote(brainDir) || !git(['rev-parse', '--verify', '--quiet', `origin/${currentBranch(brainDir)}`], { cwd: brainDir }).ok) return brainSync(brainDir);
+  // Under the lock no rebase is under way: HEAD is a commit to send. The mark goes only when nothing is left to send.
+  const look = () => withBrainLock(brainDir, () => {
+    const left = leftRebase(brainDir);
+    const unpushed = left ? 0 : unpushedCount(brainDir);
+    if (!left && !unpushed) pushed(brainDir);
+    return { left, unpushed, branch: currentBranch(brainDir), sha: git(['rev-parse', 'HEAD'], { cwd: brainDir }).stdout };
+  });
+  const notices = [];
+  let refused = '';
+  const end = (r) => ({ pushed: false, conflict: null, error: null, remoteAhead: false, ...r, notices: [...notices, ...(r.notices || [])] });
+  let at = look();
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (at.left) return end({ unpushed: 0, error: at.left });
+    if (!at.unpushed) return end({ unpushed: 0, pushed: true });
+    const push = gitRemote(['push', '--quiet', 'origin', `${at.sha}:refs/heads/${at.branch}`], { cwd: brainDir });
+    if (!push.ok) {
+      if (!PUSH_REFUSED.test(push.stderr)) return end({ unpushed: at.unpushed, error: withDiagnosis(`push failed: ${firstLine(push.stderr)}`, push.stderr) });
+      refused = push.stderr;
+      const fetch = gitRemote(['fetch', '--quiet', 'origin'], { cwd: brainDir });
+      if (!fetch.ok) return end({ unpushed: at.unpushed, error: withDiagnosis(`fetch failed: ${firstLine(fetch.stderr)}`, fetch.stderr) });
+      const res = brainSync(brainDir, { local: true });
+      if (res.conflict || res.error) return end(res);
+      notices.push(...res.notices);
+    }
+    at = look();
+  }
+  return at.unpushed ? end({ unpushed: at.unpushed, error: refusedText(refused) }) : end({ unpushed: 0, pushed: true });
+}
+
+/**
  * The sync with its note: a rebase found later in this repo is the workflow's own (recoverWrite). Every caller has it
  * (brainPull at the session start had none: a hook killed in its rebase left a detached HEAD that nothing settled,
  * audit 2026-11-22). A rebase that is there before the note is not ours: checked first. A nested sync keeps the outer note.
@@ -552,7 +591,8 @@ function finishTopicRemovals(brainDir, dirty) {
   return notices;
 }
 
-function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, aside = false } = {}) {
+// `local`: only the rebase onto origin as the last fetch left it, no exchange with origin (brainPush makes it outside the lock).
+function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, aside = false, local = false } = {}) {
   const branch = currentBranch(brainDir);
   const result = { pushed: false, unpushed: 0, conflict: null, error: null, remoteAhead: false, notices: [] };
   // Notices of this function's own repairs: they stay when a later step of the sync clears the others.
@@ -565,7 +605,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
   // One exchange with origin, not three (report-f9d14bac, 2026-12-07: a save cost 2 fetches and 1 push, 1.5 s each, and a
   // chain of 25 saves 110 s). Origin refuses a push when it moved on, so a push that passes proves the state a fetch would
   // have shown; a refused one goes on to the fetch and the rebase below.
-  if (git(['rev-parse', '--verify', '--quiet', `origin/${branch}`], { cwd: brainDir }).ok) {
+  if (!local && git(['rev-parse', '--verify', '--quiet', `origin/${branch}`], { cwd: brainDir }).ok) {
     if (unpushedCount(brainDir) > 0) {
       const push = gitRemote(['push', '--quiet', '-u', 'origin', `HEAD:${branch}`], { cwd: brainDir });
       if (push.ok) { exchanged(brainDir); result.pushed = true; return done(); }
@@ -579,8 +619,9 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
       return done();
     }
   }
+  let refused = '';
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const fetch = gitRemote(['fetch', '--quiet', 'origin'], { cwd: brainDir });
+    const fetch = local ? { ok: true } : gitRemote(['fetch', '--quiet', 'origin'], { cwd: brainDir });
     if (!fetch.ok) {
       result.error = withDiagnosis(`fetch failed: ${firstLine(fetch.stderr)}`, fetch.stderr);
       result.unpushed = unpushedCount(brainDir);
@@ -674,6 +715,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
       result.pushed = true;
       return done();
     }
+    if (local) { result.unpushed = unpushedCount(brainDir); return done(); }
     const push = gitRemote(['push', '--quiet', '-u', 'origin', `HEAD:${branch}`], { cwd: brainDir });
     if (push.ok) {
       exchanged(brainDir);
@@ -681,13 +723,14 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
       result.unpushed = 0;
       return done();
     }
+    refused = push.stderr;
     if (!PUSH_REFUSED.test(push.stderr)) {
       result.error = withDiagnosis(`push failed: ${firstLine(push.stderr)}`, push.stderr);
       result.unpushed = unpushedCount(brainDir);
       return done();
     }
   }
-  result.error = 'push rejected repeatedly';
+  result.error = refusedText(refused);
   result.unpushed = unpushedCount(brainDir);
   return done();
 }
@@ -771,6 +814,12 @@ export function brainPullNote(res) {
 export function brainPullRefusal(res, brainDir) {
   if (!res?.behind) return null;
   return `the brain ${toPosix(brainDir)} is ${res.behind} commit(s) behind origin and was not updated (${res.reason || res.error}), so the rules, skills and holders here are of an old state. The only work allowed is to bring it up to date: save or commit the named changes with the script that owns them (a conflict in content: ${SETTLE_CONFLICT}), run node ${toPosix(PLUGIN_ROOT)}/bin/brain.mjs sync, then start the session again (P-040)`;
+}
+
+/** Git says "failed to push" for every refusal: its own line with the reason (a newer commit, a hook or a fault of origin) goes along. */
+function refusedText(stderr) {
+  const why = String(stderr || '').split('\n').find((l) => /rejected/.test(l)) || firstLine(stderr);
+  return `push rejected repeatedly${why ? `: ${why.trim()}` : ''}`;
 }
 
 function withDiagnosis(msg, stderr) {

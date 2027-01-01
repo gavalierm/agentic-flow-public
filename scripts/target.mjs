@@ -268,7 +268,7 @@ export function mergeRequest(repoDir, { head, base, title, body, repo = null, ti
   const at = repo ? ['--repo', repo] : [];
   const command = `cd ${repoDir} && gh pr create${repo ? ` --repo ${repo}` : ''} --head ${head} --base ${base} --title ${quote(title)} --body ${quote(body)}`;
   const run = (args) => {
-    const r = spawnSync(GH(), args, { cwd: repoDir, encoding: 'utf8', env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+    const r = spawnSync(GH(), args, { windowsHide: true, cwd: repoDir, encoding: 'utf8', env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
     return { ok: r.status === 0 && !r.error, out: String(r.stdout || '').trim(), err: String(r.stderr || r.error?.message || '').trim() };
   };
   if (!run(['--version']).ok) return { url: null, command, how: 'gh not available' };

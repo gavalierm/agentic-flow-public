@@ -90,6 +90,7 @@ export function adoptWaits(ctx, items, s = commsSettings(ctx)) {
   if (!fs.existsSync(lib)) return { error: `mail client library not found (${lib})` };
   const cfg = { config: s.configFile || undefined, instance: s.instance || undefined, outbox: s.outbox || undefined, clientDir: s.clientDir || undefined, timeout: s.waitMs };
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', ADOPT, pathToFileURL(lib).href, JSON.stringify(cfg), JSON.stringify(items)], {
+    windowsHide: true,
     cwd: ctx.projectDir, encoding: 'utf8', timeout: s.waitMs * Math.max(1, items.length) + 3000,
     env: { ...process.env, ...clientIdentity(ctx).env, COMMS_THREAD_ID: '' },
   });

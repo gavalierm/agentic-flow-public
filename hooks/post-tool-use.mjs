@@ -11,7 +11,7 @@ import { isInside, toPosix, PLUGIN_ROOT } from '../scripts/util.mjs';
 import { isSessionWorkPath } from '../scripts/layout.mjs';
 import { markProgress } from '../scripts/topic-turn.mjs';
 import { withLift } from '../scripts/bypass.mjs';
-import { approvedOptions, withConsent } from '../scripts/consent.mjs';
+import { approvedOptions, typedAnswer, withConsent } from '../scripts/consent.mjs';
 import { bufferAppend } from '../scripts/logs.mjs';
 import { mailCountAsync, recordWaitingOperator, categoryOf, WATCHED_LEVELS } from '../scripts/comms.mjs';
 import { mailboxTopics } from '../scripts/topic.mjs';
@@ -159,7 +159,9 @@ export async function run(input, now = Date.now()) {
       // P-063: the operator's answer in the dialog decides the next step, so the turn is no longer only his question.
       // Consent is more than an answer: dialog_approved_at only for a chosen approving option (scripts/consent.mjs).
       const approved = items.some((q) => approvedOptions(q, answerOf(q.question)).length);
-      const answeredNow = items.length ? { dialog_answered_at: at, ...(approved ? { dialog_approved_at: at } : {}) } : {};
+      // P-061 (operator 2027-01-01): a typed answer ("I do not understand, explain") puts the operator into the thread.
+      const typed = items.some((q) => typedAnswer(q, answerOf(q.question)));
+      const answeredNow = items.length ? { dialog_answered_at: at, ...(typed ? { dialog_typed_at: at } : {}), ...(approved ? { dialog_approved_at: at } : {}) } : {};
       // flow-public#46: an answer that allows a target the question names opens it for the rest of the turn (P-054).
       const lifted = items.reduce((s, q) => withLift(s, q, answerOf(q.question), at), st);
       // P-077: the answer to a dialog that asked to share on claude.ai is the operator's word: a yes shares, a no

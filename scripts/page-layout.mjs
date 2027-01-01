@@ -17,6 +17,7 @@ const PARALLEL = 3;
 /** Cumulative layout shift up to this is good (web.dev/cls). */
 export const SHIFT_GOOD = 0.1;
 const SHEET_MAX_HEIGHT = 1800;
+const READY_MS = 15000;
 
 /** Runs in the page: the findings at the present window size. `at`: the changed part, whose touch targets are measured. */
 function measure(at) {
@@ -189,6 +190,33 @@ async function shifts() {
   return { value, moved: [...moved].slice(0, 2) };
 }
 
+/**
+ * Runs in the page: waits until the app is there, at most `limit` ms; true when it is. An idle network is not enough: an app
+ * starts after it and takes its loading screen away later still, so the measure read the screen over the page (report-b9ff2404).
+ * A loading screen is known by what it does: it takes the whole window, has no control of its own, and lies over the controls
+ * of the page or the page has none yet. `at`: the changed part, which has to be drawn.
+ */
+async function ready(at, limit) {
+  const controls = () => [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button]')].filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  const hit = (x, y) => document.elementFromPoint(x, y);
+  const loading = () => {
+    const [W, H] = [innerWidth, innerHeight];
+    let n = hit(W / 2, H / 2);
+    for (; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const b = n.getBoundingClientRect();
+      if (['absolute', 'fixed'].includes(getComputedStyle(n).position) && b.width >= W * 0.9 && b.height >= H * 0.9) break;
+    }
+    if (!n || n === document.body || n === document.documentElement) return false;
+    if (![[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].every(([x, y]) => n.contains(hit(W * x, H * y)))) return false;
+    const all = controls();
+    if (all.some((e) => n.contains(e))) return false;
+    return !all.length || all.some((e) => { const r = e.getBoundingClientRect(); return n.contains(hit((r.left + r.right) / 2, (r.top + r.bottom) / 2)); });
+  };
+  const drawn = () => !at || (document.querySelector(at)?.getBoundingClientRect().height || 0) >= 1;
+  for (const end = performance.now() + limit; performance.now() < end; await new Promise((r) => setTimeout(r, 100))) if (drawn() && !loading()) return true;
+  return false;
+}
+
 /** Scrolls the page through once, so lazy images and parts that appear on scroll are there. */
 async function reveal() {
   const step = Math.round(innerHeight * 0.8);
@@ -220,6 +248,8 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
         if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
         // One pass, not only a short one: an endless animation (a flipping logo) would be measured at a random moment (report-96d6fd88).
         await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}' });
+        // A page that did not get ready (a wrong selector, a cover by design) gets the long wait once, not at every size.
+        if (!await page.evaluate(ready, at, r.notReady ? READY_MS / 5 : READY_MS)) r.notReady = true;
         await page.evaluate(reveal);
         const shift = await page.evaluate(shifts);
         r.shift = Math.max(r.shift, shift.value);

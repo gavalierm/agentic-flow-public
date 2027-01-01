@@ -8,11 +8,11 @@ import { spawnSync } from 'node:child_process';
 import { readThreadState, patchThreadState } from './config.mjs';
 import { handoverNextStep, handoverQuestions, handoverTasks, QUESTIONS_SECTION } from './brain-checks.mjs';
 import { dataPath, layoutOf } from './layout.mjs';
-import { fileLink } from './util.mjs';
-import { turnAlarms, turnFields, summaryState, QUESTION } from './topic-state.mjs';
+import { fileLink, localTime } from './util.mjs';
+import { turnAlarms, turnFields, summaryState, QUESTION, WAITING } from './topic-state.mjs';
 import { fieldsOp, holderFileRel } from './topic-files.mjs';
 import { syncAndCheckHolder, checkHolder } from './brain.mjs';
-import { waitTimers, awaitedAnswers, TIMER_MAX_MS } from './waker.mjs';
+import { waitTimers, awaitedAnswers, isSchedule, TIMER_MAX_MS } from './waker.mjs';
 import { QUESTIONS_MARK, TASKS_MARK } from './protocol.mjs';
 
 /**
@@ -36,23 +36,36 @@ const time = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ?
  * waits for the answers to its blockers (awaitedAnswers). Wakers already spent (their task ended) are left out by the caller.
  */
 export function threadAlarms(state, mail, now = Date.now()) {
-  const timers = waitTimers(state).map((t) => ({ at: t.at }));
+  const timers = waitTimers(state).map((t) => ({ at: t.at, what: `the timer of ${localTime(t.at)}${t.then ? ` ("${String(t.then).slice(0, 100)}")` : ''}` }));
   const started = time(state?.turn_started_at) || 0;
   const background = (state?.wakers || [])
     .filter((w) => w.recurring || (w.until && time(w.until) > now) || (time(w.at) || 0) >= started)
-    .map((w) => ({ at: w.until || new Date(now + TIMER_MAX_MS).toISOString() }));
+    .map((w) => ({
+      at: w.until || new Date(now + TIMER_MAX_MS).toISOString(),
+      ...(isSchedule(w) ? { schedule: true } : {}),
+      what: isSchedule(w) ? `the scheduled task "${w.title || w.id}"${w.until ? ` of ${localTime(w.until)}` : ' (recurring)'}` : `a ${w.kind === 'agent' ? 'worker' : 'task'} in the background since ${localTime(w.at)}`,
+    }));
   const awaiting = awaitedAnswers(mail).map((a) => ({ id: a.id, wait_due_at: a.wait_due_at }));
   return { timers, background, awaiting };
 }
 
 /**
+ * The alarms without the schedules: what a thread without work of its own (topic main, no held topic) waits for. A schedule
+ * runs by itself, so there it is no wait: two reminders of 7 and 16 January ended every reply of a main thread with "čakám"
+ * for days, timer.mjs showed none, the agent named old waits instead and the operator asked what it waits for (2027-01-01,
+ * report-611e238c). In a work topic it stays one: the topic has its next part then and must not close before it.
+ */
+export const withoutSchedules = (alarms) => ({ ...alarms, background: (alarms.background || []).filter((b) => !b.schedule) });
+
+/**
  * The facts of one held topic (10.2): `next` (items of Ďalší krok; none while the topic is paused, its end is an alarm),
  * `questions` and `tasks` (item counts, null when the handover lacks the section), `alarms` (turnAlarms over the thread's
  * alarms, the continuation at `turnEnd` when no timer or task runs). The thread's alarms belong to each topic it holds.
- * `itemsOnly` (topic main, P-045): only the items for the operator count; no next step, so no continuation, and a handover
+ * `itemsOnly` (topic main, P-045): only the items for the operator count; no next step, so no continuation, no schedule as a wait, and a handover
  * without the sections has no item (main needs no handover).
  */
-export function topicFacts(topic, alarmsIn = {}, { turnEnd = Date.now(), now = Date.now(), itemsOnly = false } = {}) {
+export function topicFacts(topic, threadAlarmsIn = {}, { turnEnd = Date.now(), now = Date.now(), itemsOnly = false } = {}) {
+  const alarmsIn = itemsOnly ? withoutSchedules(threadAlarmsIn) : threadAlarmsIn;
   const handover = topic?.handover || '';
   const paused = topic?.state === 'paused';
   const next = paused || itemsOnly ? [] : handoverNextStep(handover) || [];
@@ -125,9 +138,11 @@ export function replyEndLine(state, held, { now = Date.now(), isMain = () => fal
   if (!facts.length || facts.some((f) => f.questions === null || f.tasks === null)) return null;
   const line = brainDir ? itemsLine(brainDir, held) : null;
   const parts = [line ? ITEMS_FORM(line, repeatedQuestions(held, !state?.turn_started_at || state.turn_own === true)) : null];
-  const waits = facts.some((f) => f.next.length) || alarms.timers.length || alarms.background.length;
-  const stateText = summaryState(facts) === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
-    : waits ? '"**Stav:** čakám (na <what>)" (a next step, a timer or a background task)'
+  const stateNow = summaryState(facts);
+  // The line names what the state stands on, so the reply names that and nothing it remembers (report-611e238c).
+  const waits = [...facts.flatMap((f) => f.next.slice(0, 1).map((s) => `the next step "${String(s).trim().slice(0, 100)}"`)), ...[...alarms.timers, ...(held.every(isMain) ? withoutSchedules(alarms) : alarms).background].map((a) => a.what)].slice(0, 4);
+  const stateText = stateNow === QUESTION ? '"**Stav:** otázka" (an open item for the operator, also while a timer or a background task runs)'
+    : stateNow === WAITING ? `"**Stav:** čakám (na <what>)", <what> is ${waits.join(', ') || 'the end of the pause'}, in words and nothing else`
       : '"**Stav:** hotovo" (čakám only while an answer to your blocking message is awaited)';
   return `the reply of this turn ends, by the facts now: ${[...parts.filter(Boolean), stateText].join('; then ')}; a later save, timer or background task of this turn changes it`;
 }
@@ -143,7 +158,7 @@ export const factsFields = (facts) => turnFields({ next: facts.next, questions: 
  */
 export function branchHeads(ctx, topic) {
   if (!topic?.copy || !topic?.id) return '';
-  const r = spawnSync('git', ['-C', path.resolve(ctx?.projectDir || ctx?.brainDir || '.', topic.copy), 'for-each-ref', '--format=%(refname:short) %(objectname)', `refs/heads/topic/${topic.id}`, `refs/heads/topic/${topic.id}--*`], { encoding: 'utf8', timeout: 5000 });
+  const r = spawnSync('git', ['-C', path.resolve(ctx?.projectDir || ctx?.brainDir || '.', topic.copy), 'for-each-ref', '--format=%(refname:short) %(objectname)', `refs/heads/topic/${topic.id}`, `refs/heads/topic/${topic.id}--*`], { windowsHide: true, encoding: 'utf8', timeout: 5000 });
   return r.status === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).sort().join(';') : '';
 }
 

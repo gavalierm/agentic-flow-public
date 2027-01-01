@@ -369,6 +369,7 @@ function spawnClient(ctx, s, args, opts = {}) {
   const call = clientCall(ctx, s, args, opts);
   if (call.error) return call.error;
   const res = spawnSync(process.execPath, [s.client, ...call.argv], {
+    windowsHide: true,
     cwd: ctx.projectDir,
     encoding: 'utf8',
     input: opts.input,

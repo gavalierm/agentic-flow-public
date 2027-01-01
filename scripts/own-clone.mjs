@@ -142,6 +142,7 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
     const rel = toPosix(op.path).replace(/^\.\//, '');
     if (!rel || rel.split('/').includes('..') || path.isAbsolute(rel)) { drop(); throw new Error(`${rel}: path must be relative inside ${name}`); }
     const file = path.join(dir, rel);
+    if (op.remove && !fs.existsSync(file)) { drop(); throw new Error(`${name} (${branch}): ${rel} is not on origin any more (removed, replaced or moved there), only in an older checkout; nothing written`); }
     if (op.remove) fs.rmSync(file, { recursive: true, force: true });
     else { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, op.content); }
     rels.push(rel);
@@ -227,7 +228,7 @@ function checkoutOf(repoDir, branch) {
 
 /**
  * After a push from the clone the checkout of the repo shows the write (find, profile, people read it there): the checkout
- * on that branch is fast-forwarded when it has no change of its own, a local branch without a checkout is moved forward;
+ * on that branch is fast-forwarded (uncommitted work in files the move does not touch stays), a local branch without a checkout is moved forward;
  * anything else stays as it is and the note says how to update it. Returns the note, or null when updated.
  */
 export function fastForwardCheckout(repoDir, branch, clone = null, { fetched = false } = {}) {
@@ -254,10 +255,14 @@ export function fastForwardCheckout(repoDir, branch, clone = null, { fetched = f
     const ff = git(['fetch', '--quiet', '.', `refs/remotes/origin/${branch}:refs/heads/${branch}`], { cwd: main });
     return ff.ok ? null : `local branch ${branch} of ${toPosix(main)} not moved forward (it has commits of its own); merge origin/${branch} there`;
   }
-  const dirty = git(['status', '--porcelain', '--untracked-files=no'], { cwd: wt });
-  if (dirty.stdout.trim()) return `checkout ${toPosix(wt)} has uncommitted changes, not updated: git pull there after settling them`;
-  const merge = git(['merge', '--ff-only', '--quiet', `origin/${branch}`], { cwd: wt });
-  return merge.ok ? null : `checkout ${toPosix(wt)} not updated (${firstLine(merge.stderr)}); git pull there`;
+  // Work in progress in other files stays as it is; git itself refuses the move, and changes nothing, only when a file of
+  // the move has changes of its own. Any change used to stop the move, and every reader of the records (find, a decision
+  // replaced by the one just saved) saw the old state for as long as somebody had work there (report-2a437e2f).
+  // --no-autostash: a setting of the user must not put that work aside and back.
+  const merge = git(['merge', '--ff-only', '--no-autostash', '--quiet', `origin/${branch}`], { cwd: wt });
+  if (merge.ok) return null;
+  const files = merge.stderr.split('\n').filter((l) => l.startsWith('\t')).map((l) => l.trim());
+  return `checkout ${toPosix(wt)} not updated (${files.length ? `uncommitted changes in files the update also changes: ${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}` : firstLine(merge.stderr)}); git pull there${files.length ? ' after settling them' : ''}`;
 }
 
 /**

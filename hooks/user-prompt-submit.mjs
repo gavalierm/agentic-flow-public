@@ -14,7 +14,7 @@ import { statusInfo, rulesHash, rulesSections, changedRules, missingRulesParts, 
 import { assembleRules } from '../scripts/rules.mjs';
 import { recordTurn, runClientAsync, promptMail, mailNoticeLine, heldMailLine, isMainTopic, turnDiscussion, recentLine, OWED_PREFIX, OWED_LINE, unansweredOwed, ageText, supervisorOf, fromSupervisor, trustedStamp, mailSenders, mailCountAsync } from '../scripts/comms.mjs';
 import { migrateLocalMail } from '../scripts/comms-migrate.mjs';
-import { setTimer, untilMet, metLately, UNTIL_HOOK_TIMEOUT_MS, threadTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
+import { setTimer, untilMet, metLately, UNTIL_HOOK_TIMEOUT_MS, threadTimers, waitTimers, timersPatch, sameTimer, finishedTasks, withoutFinished, AUTO_TIMER_MS } from '../scripts/waker.mjs';
 import { readReports } from '../scripts/report.mjs';
 import { PLUGIN_ROOT, toPosix, localTime, escapeRe, plainText as plain, withoutUrls } from '../scripts/util.mjs';
 import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
@@ -511,8 +511,8 @@ export async function run(input) {
   // P-036: thread title follows the topic (not in bell turns, they handle one thing).
   const title = !BELLS.includes(kind) ? threadTitleSignal(ctx, info.held, state) : null;
   if (title?.line) extras.push(title.line);
-  // Timer spent when it fired; an operator prompt keeps it until Stop, which spends it when that turn ends without "čakám"
-  // (12 of 59 timers were dropped by an operator prompt, audit 2026-11-11). No timer is bound to a message (P-072): the
+  // Timer spent when it fired; a turn of the operator keeps it (12 of 59 timers were dropped by an operator prompt, audit
+  // 2026-11-11) and names it, so the agent cancels one that is no longer needed (report-d2358ae5). No timer is bound to a message (P-072): the
   // mail's wait rings a message bell and moves to its next check itself (1e).
   // A task notification (the harness rings an idle thread when a background task or agent ends) spends the waker of that
   // task: it rings nobody any more (operator 2026-11-13: it let "hotovo" pass with a next step for 2 h).
@@ -526,6 +526,8 @@ export async function run(input) {
   const upd = state ? updateNotice(state) : null;
   if (upd?.line) extras.unshift(upd.line);
   if (turnSource === 'operator' && ownPlain(input.prompt)) extras.push(BRAIN_FIRST_LINE);
+  const waits = turnSource === 'operator' ? waitTimers(state) : [];
+  if (waits.length) extras.push(`timer set: ${localTime(waits[0].at)}, then: ${waits[0].then}${waits.length > 1 ? ` (and ${waits.length - 1} more)` : ''}. It rings also after this turn; no longer needed: timer.mjs show, timer.mjs cancel <n> (P-061)`);
   if (turnSource === 'operator' && ownPlain(input.prompt) && state?.last_end_at) extras.push(LESSON_LINE);
   // Operator 2026-12-23: a prompt named a known person and their chat ID went into a config file of a repo, a memory record held how
   // to get it: a known person the prompt names gets the path of the record (P-067) and, once in a context, its excerpt. Reads the few files of osoby/.

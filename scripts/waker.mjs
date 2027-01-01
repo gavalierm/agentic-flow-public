@@ -133,6 +133,9 @@ export function taskScans(wakers, transcriptPath, min) {
 /** A background task or agent of the thread may still run (a schedule without a task is none): the end of a turn keeps the files it reads. */
 export const taskRuns = (wakers, now = Date.now()) => (wakers || []).some((w) => (w.kind !== 'scheduler' || w.tasks?.length) && Date.parse(w.until) > now);
 
+/** A schedule that stands by itself (schedule_task, a recurring CronCreate): it has an id and no task whose end would ring. */
+export const isSchedule = (w) => w.kind === 'scheduler' && !!w.id && !w.tasks?.length;
+
 /** Wakers without those whose tasks all ended: the harness rings nobody for them any more (operator 2026-11-13: a release
  * notified 1 h before still counted for 2 h, so "Stav: hotovo" passed with a next step in the handover). */
 export function withoutFinished(wakers, finished) {
@@ -181,9 +184,10 @@ export function wakerFromTool(input, now = Date.now()) {
     // A task that runs once rings once: its waker ends at its time (2026-12-04: two `once` tasks stood as recurring, so the
     // thread would wait forever after the last run). An update without a schedule leaves the stored waker as it is.
     const runAt = ti.schedule?.type === 'once' ? Date.parse(ti.schedule.runAt) : NaN;
-    if (Number.isFinite(runAt)) return { kind: 'scheduler', id, at, until: new Date(runAt).toISOString() };
+    const title = ti.title ? { title: String(ti.title).slice(0, 80) } : {};
+    if (Number.isFinite(runAt)) return { kind: 'scheduler', id, ...title, at, until: new Date(runAt).toISOString() };
     if (ti.scheduledTaskId && !ti.schedule && ti.enabled === undefined) return null;
-    return { kind: 'scheduler', id, recurring: true, at };
+    return { kind: 'scheduler', id, ...title, recurring: true, at };
   }
   if (/(^|__)delete_scheduled_task$/.test(tool)) return { kind: 'scheduler', id: ti.scheduledTaskId || ti.id || null, remove: true, at };
   if (tool === 'CronCreate' && ti.recurring !== false) return { kind: 'scheduler', id: /"id"\s*:\s*"([^"]+)"/.exec(respText)?.[1] || null, recurring: true, at };
@@ -325,7 +329,7 @@ const MET_FRESH_MS = 10 * 60_000;
 /** The condition of a timer holds (exit 0): true, false, or null when it gave no answer (no shell, over the time). A check
  * over its time counted as "not met": a check that reads a limit in 8 to 11 s never rang, the thread stood 5 h (2026-12-31). */
 export function untilMet(cmd, cwd, timeout = UNTIL_TIMEOUT_MS) {
-  const r = spawnSync('sh', ['-c', String(cmd)], { cwd, timeout, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const r = spawnSync('sh', ['-c', String(cmd)], { windowsHide: true, cwd, timeout, killSignal: 'SIGKILL', stdio: 'ignore' });
   return r.error ? null : r.status === 0;
 }
 

@@ -54,6 +54,20 @@ test('a model family becomes the newest model the account offers; without the li
   fs.rmSync(caches, { recursive: true });
 });
 
+// report-dbe55307: a project set to Sonnet xhigh in T3 got threads on the medium of the class.
+test('the effort chosen in T3 for the model of the class wins; of another model, or none chosen, the class decides', () => {
+  const file = path.join(t3, 'settings.json'), before = fs.readFileSync(file, 'utf8');
+  const choose = (model, options) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), projectSettingsOverrides: { 'p-own': { defaultModelSelection: { instanceId: 'second', model, options } } } }));
+  choose('claude-opus-9-1', [{ id: 'effort', value: 'xhigh' }]);
+  assert.equal(flags(own).effort, 'xhigh');
+  assert.match(flags(own).line, /--option effort=xhigh/);
+  choose('claude-sonnet-9-1', [{ id: 'effort', value: 'xhigh' }]);
+  assert.equal(flags(own).effort, 'high');
+  choose('claude-opus-9-1');
+  assert.equal(flags(own).effort, 'high');
+  fs.writeFileSync(file, before);
+});
+
 test('an account of another provider: the whole default of T3; an account named by the policy stays; no T3: the class', () => {
   assert.deepEqual(flags(other), { line: '', model: null, effort: null });
   assert.deepEqual(flags(plain, { provider: 'second' }), on('second'));

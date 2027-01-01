@@ -26,7 +26,7 @@ import { freezeRefusal } from './freeze.mjs';
 import { forkOf, seedWorktree } from './fork.mjs';
 import { topicTitle } from './thread-title.mjs';
 import { runCommand } from './spawn-target.mjs';
-import { t3Account, latestModel } from './t3-projects.mjs';
+import { t3Account, t3Effort, latestModel } from './t3-projects.mjs';
 import { sensitiveContent } from './secrets.mjs';
 
 export function topicDir(brainDir, id) {
@@ -543,18 +543,20 @@ export function classThread(ctx, topic) {
 }
 
 /**
- * T3-WORKAROUND(t3-project-account) The class decides the model and the effort, the settings of T3 the account (operator
- * 2026-12-19: threads of a project with its own default account ran on the main one). `t3 thread start` takes a model only
+ * T3-WORKAROUND(t3-project-account) The class decides the model, the settings of T3 the account (operator
+ * 2026-12-19: threads of a project with its own default account ran on the main one) and, when the operator chose one there
+ * for the same model family, the effort (report-dbe55307: a project set to Sonnet xhigh got threads on Sonnet medium). `t3 thread start` takes a model only
  * together with an account, so the default one of the project is read here. A default account of another provider does not
  * have the model of the class: null, the thread starts on the whole default of T3. T3 that cannot be read: the class as it is.
  */
 export function threadSelection(ctx, topic, t3Dir) {
   const sel = classThread(ctx, topic);
   if (!sel?.model) return sel;
-  const account = t3Account(sel.provider, [t3ProjectDir(ctx.projectDir), ctx.projectDir, mainCheckout(ctx.projectDir)], t3Dir);
+  const dirs = [t3ProjectDir(ctx.projectDir), ctx.projectDir, mainCheckout(ctx.projectDir)];
+  const account = t3Account(sel.provider, dirs, t3Dir);
   if (account === null) return null;
   const provider = account ?? sel.provider;
-  return { ...sel, provider, model: latestModel(sel.model, provider, t3Dir) };
+  return { ...sel, provider, model: latestModel(sel.model, provider, t3Dir), effort: t3Effort(sel.model, dirs, t3Dir) ?? sel.effort };
 }
 
 /**

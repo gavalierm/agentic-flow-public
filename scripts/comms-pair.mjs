@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const FLOW_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIFECYCLE = 'src/server/lifecycle.mjs';
 
-const git = (repo, args, opts = {}) => spawnSync('git', ['-C', repo, ...args], { encoding: opts.encoding ?? 'utf8', maxBuffer: 1 << 28 });
+const git = (repo, args, opts = {}) => spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: opts.encoding ?? 'utf8', maxBuffer: 1 << 28 });
 
 /** Model in the text of lifecycle.mjs (null text: the file is missing): MAIL_MODEL, else 1. */
 export function modelOfSource(text) {
@@ -88,7 +88,7 @@ export function resolve(repo, model, cache) {
     fs.mkdirSync(cache, { recursive: true });
     const tmp = fs.mkdtempSync(path.join(cache, '.export-'));
     const tar = git(repo, ['archive', '--format=tar', p.tag], { encoding: 'buffer' });
-    const x = tar.status === 0 ? spawnSync('tar', ['-x', '-C', tmp], { input: tar.stdout }) : { status: 1 };
+    const x = tar.status === 0 ? spawnSync('tar', ['-x', '-C', tmp], { windowsHide: true, input: tar.stdout }) : { status: 1 };
     if (x.status !== 0) {
       fs.rmSync(tmp, { recursive: true, force: true });
       return { error: true, line: `comms: export of ${p.tag} from ${repo} failed` };

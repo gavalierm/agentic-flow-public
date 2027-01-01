@@ -33,7 +33,7 @@ test('background push: origin gets the save; a failed push leaves a task and the
     r = fx.run('save.mjs', ['memory', 'tool', 'editor', '--content', 'name: Beta'], { env: BG });
     assert.equal(r.status, 0, r.out);
     const tasks = path.join(fx.brain, '.git', 'workflow-sync.tasks');
-    assert.ok(await waitFor(() => fs.existsSync(tasks) && /was not pushed/.test(fs.readFileSync(tasks, 'utf8'))), 'the agent gets a task');
+    assert.ok(await waitFor(() => fs.existsSync(tasks) && /was not pushed \(push rejected repeatedly: .*rejected.*pre-receive/.test(fs.readFileSync(tasks, 'utf8'))), 'the agent gets a task');
     assert.ok(pendingPush(fx.brain), 'the mark stays for the end of the turn');
     fs.rmSync(refuse);
     fx.hook('stop.mjs', {});
@@ -53,5 +53,31 @@ test('the end of a turn leaves the push of the handover and the state to the bac
     assert.notEqual(head, before);
     assert.ok(await waitFor(() => fx.git(fx.origin, 'rev-parse', 'main') === head && !pendingPush(fx.brain)), 'origin has the handover and the state');
     assert.match(fx.git(fx.origin, 'show', `main:${topicRel(fx.brain, 'alpha', 'handover')}`), /zmena X/);
+  } finally { fx.cleanup(); }
+});
+
+// report-da0d5f64 (doma-pc 2027-01-01): origin refused the background push for minutes, it held the brain lock all the
+// time, and the end of a turn ran out of its time before its commit: the handover was lost.
+test('a background push that waits for origin keeps no writer waiting; origin gets every save, also over a newer commit', async () => {
+  const fx = setup({ second: true });
+  try {
+    const save = (name) => fx.run('save.mjs', ['memory', 'tool', name, '--content', `name: ${name}`], { env: BG });
+    const hook = path.join(fx.origin, 'hooks', 'pre-receive');
+    const [started, go, late] = ['started', 'go', 'late'].map((n) => path.join(fx.root, n));
+    fs.writeFileSync(hook, `#!/bin/sh\ntouch '${started}'\nn=0\nwhile [ ! -f '${go}' ] && [ $n -lt 120 ]; do sleep 0.1; n=$((n+1)); done\n[ -f '${go}' ] || touch '${late}'\nexit 0\n`, { mode: 0o755 });
+    assert.equal(save('first').status, 0);
+    assert.ok(await waitFor(() => fs.existsSync(started)), 'the push is at origin');
+    const r = save('other');
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!fs.existsSync(late), 'the save did not wait for the push of the first one');
+    fs.writeFileSync(go, '');
+    const has = (name) => { try { return !!fx.git(fx.origin, 'show', `main:${fx.git(fx.brain, 'ls-files', `*tool-${name}.md`)}`); } catch { return false; } };
+    assert.ok(await waitFor(() => has('first') && has('other') && !pendingPush(fx.brain)), 'origin has both, the mark is gone');
+    // Another machine pushed meanwhile: the save goes on top of it.
+    fx.git(fx.brainB, 'pull', '-q'); fs.writeFileSync(path.join(fx.brainB, 'there.txt'), 'x');
+    fx.git(fx.brainB, 'add', 'there.txt'); fx.git(fx.brainB, 'commit', '-q', '--no-verify', '-m', 'there'); fx.git(fx.brainB, 'push', '-q');
+    assert.equal(save('third').status, 0);
+    assert.ok(await waitFor(() => has('third') && !pendingPush(fx.brain)), 'origin has the third save');
+    assert.equal(fx.git(fx.origin, 'show', 'main:there.txt'), 'x');
   } finally { fx.cleanup(); }
 });

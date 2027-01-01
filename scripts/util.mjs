@@ -215,6 +215,7 @@ export function git(args, { cwd, env, input, maxBuffer } = {}) {
   if (memo && gitMemo.has(memo)) return { ...gitMemo.get(memo) };
   if (GIT_CHANGES.has(args[0])) gitMemo.clear();
   const run = () => spawnSync('git', [...GIT_NO_QUOTE, ...args], {
+    windowsHide: true,
     cwd,
     env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' },
     encoding: 'utf8',
@@ -384,6 +385,7 @@ export function gitRemoteStart(args, opts = {}, { retry = true } = {}) {
   const share = sshShareEnv(opts);
   return new Promise((resolve) => {
     const child = spawn('git', [...GIT_NO_QUOTE, ...args], {
+      windowsHide: true,
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env, ...share, GIT_TERMINAL_PROMPT: '0' },
       stdio: ['ignore', 'pipe', 'pipe'],

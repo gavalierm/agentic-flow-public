@@ -52,7 +52,7 @@ import { ruleLinks, pageLink } from '../scripts/board/link.mjs';
 import { knownBrains, devClone } from '../scripts/update.mjs';
 import { analyze, bypassOf, bypassReason, callKey, closedTargets, gitHookBypass, handStamp, guardConfigWrite, heredocRuns, innerShellTexts, namesPath, openByAnswers, runsText, segments, stateDenials, heredocs, stripHeredocs, keptLifts, transcriptDenials, transcriptTurnText, turnLifts, awaitTranscriptToolUse, withDenial, withoutDataHeredocs } from '../scripts/bypass.mjs';
 import { identity, operatorLine, operatorShellRewrite, operatorTextTool, operatorToolInput } from '../scripts/operator-note.mjs';
-import { consentGaps, ASK_MARK } from '../scripts/consent.mjs';
+import { asksConsent, consentGaps, ASK_MARK } from '../scripts/consent.mjs';
 import { weakRightsDeny } from '../scripts/rights.mjs';
 
 export const HOOK_META = { event: 'PreToolUse', class: 'block+c', limit: '1 line', principles: ['P-012', 'P-013', 'P-018', 'P-024', 'P-025', 'P-031', 'P-036', 'P-052', 'P-053', 'P-041', 'P-054'] };
@@ -1980,8 +1980,14 @@ export const hiddenLinks = (turnText, shownText) => turnLinks(turnText).filter((
 export const RULE_LINKS_REASON = (links) => `the turn cites ${links.length} rule(s) by a file the dialog does not open (a dialog shows no link to a file): put the address of each on the board into the dialog as a bare address (the question, or the option it concerns): ${links.slice(0, 5).map((l) => l.link).join(' , ')}${links.length > 5 ? ' , …' : ''}. Then ask again; a repeat passes (P-061)`;
 export const HIDDEN_LINKS_REASON = (links) => `this turn wrote ${links.length} link(s) in its text that the dialog does not show (${links.slice(0, 5).join(', ')}${links.length > 5 ? ', …' : ''}): while it is open the operator may not see the text of the turn (T3 shows the dialog in place of the composer, on the phone over the thread), so they cannot open what they decide about. Put the links the operator needs into the dialog (the question, an option's description or preview), as bare addresses, not hidden in a table. Then ask again; a repeat passes (P-061, flow-public#53)`;
 
+// P-061 (operator 2027-01-01): the operator typed "I do not understand, explain" into a dialog; the explanation came as the next
+// dialog, which left no room to read it. A typed answer starts a talk in the thread: the turn goes on in text.
+export const TYPED_ANSWER_REASON = (consent) => `the operator answered a dialog of this turn in their own words instead of choosing an option: they write in this thread now, and a dialog would cover the text they want to read. Answer them in the reply text (explain, or say what their words decide), ${consent
+  ? 'and when the question is still the same, put it into the Questions block and end the turn. Only a consent for another step, which their words did not already question, may be asked as a dialog now: then the same call passes'
+  : 'do what their words decide, put a question that is still open into the Questions block of the reply and end the turn; no more dialogs in this turn, a repeat is refused too'} (P-061)`;
+
 // flow-public#45: a dialog right after the operator's answer covers the thread again before the operator sees what the answer did.
-export const CHAINED_DIALOG_REASON = (written) => `the operator answered a dialog in this turn and the turn has written only ${written} characters of text since: this dialog would cover the thread again (T3 shows the dialog in place of the composer, on the phone over the thread), so the operator would not see what the answer decided. Write in the reply text what the answer decided and what you did with it, then ask; put all remaining items into this one dialog (up to 4 questions) instead of one dialog after another. A follow-up the answer itself needs: ask the same dialog again, a repeat passes (P-061, flow-public#45)`;
+export const CHAINED_DIALOG_REASON = (written) => `the operator answered a dialog in this turn and the turn has written only ${written} characters of text since: this dialog would cover the thread again (T3 shows the dialog in place of the composer, on the phone over the thread), so the operator would not see what the answer decided. Write in the reply text what the answer decided and what you did with it, then ask; put all remaining items into this one dialog (up to 4 questions) instead of one dialog after another. A follow-up the chosen option itself needs: ask the same dialog again, a repeat passes (P-061, flow-public#45)`;
 
 /**
  * A refusal for a program of the command (sudo, a recursive grep, a secret on the output), not for a target: it
@@ -2106,6 +2112,14 @@ export function run(input) {
     const left = uncommittedShared(before.own_edits);
     if (left.length) return permissionOutput('deny', UNCOMMITTED_REASON(left));
     const turnKey = before.turn_started_at || 'turn';
+    const inThisTurn = (at) => (at && (!before.turn_started_at || at >= before.turn_started_at) ? at : '');
+    // After a typed answer no dialog in the turn; a consent a script needs (P-018) passes at the second call.
+    const typedAt = inThisTurn(before.dialog_typed_at);
+    const consentAsked = asksConsent(toolInput);
+    if (typedAt && !(consentAsked && before.typed_dialog_denied_at === typedAt)) {
+      if (consentAsked) patchThreadState(ctx.brainDir, ctx.thread, { typed_dialog_denied_at: typedAt });
+      return permissionOutput('deny', TYPED_ANSWER_REASON(consentAsked));
+    }
     // P-061 (flow-public#32): an open dialog covers the text of the turn, so a dialog about a long plan written as text was
     // answered blind ("I have not seen it yet"): a dialog that shows little of it is refused once per turn; a repeat passes.
     // The harness appends the turn text after PreToolUse starts (pilot: 20 ms after the hook read it), so the check waits
@@ -2137,7 +2151,7 @@ export function run(input) {
     // flow-public#45: the operator answered a dialog and the next dialog opened at once: it covered the thread again, so the
     // operator did not see what the answer decided. Refused once per answer while the turn has written almost no text since
     // the answer; a repeat passes (a follow-up the answer itself needs).
-    const answeredAt = before.dialog_answered_at && (!before.turn_started_at || before.dialog_answered_at >= before.turn_started_at) ? before.dialog_answered_at : '';
+    const answeredAt = inThisTurn(before.dialog_answered_at);
     if (answeredAt && before.chained_dialog_denied_at !== answeredAt && input.transcript_path && fs.existsSync(input.transcript_path)) {
       awaitTranscriptToolUse(input.transcript_path, input.tool_use_id);
       const written = transcriptTurnText(input.transcript_path, answeredAt).trim().length;

@@ -143,7 +143,7 @@ test('a message picked up is progress; wakes of a timer and of the mail are not 
 
 // Operator 2026-12-31: his message removed the idle check of the incrementator, and in a task thread the same check passed
 // for the alarm of a wait nobody ended (11 h). A standing timer is a watch: it stays, and it is no reason for `čakám`.
-test('a standing timer stays after an operator turn, gives no čakám and holds no continuation back; a wait is spent as before', () => {
+test('a standing timer stays after an operator turn, gives no čakám and holds no continuation back; a wait stays until it rings or is cancelled', () => {
   const fx = topic();
   const say = (text) => fx.hook('stop.mjs', { stop_hook_active: false, last_assistant_message: text, raw: true }).json;
   const timers = () => { const s = stateOf(fx); return [s.timer, ...(s.timers || [])].filter(Boolean).map((t) => t.then); };
@@ -156,7 +156,12 @@ test('a standing timer stays after an operator turn, gives no čakám and holds 
     fx.hook('user-prompt-submit.mjs', { prompt: 'ďalšia vec' });
     assert.equal(fx.run('save.mjs', ['handover', 'alpha', '--task', 'T', '--done', 'x', '--next', '-']).status, 0);
     say('Hotové.\n\n**Stav:** hotovo');
-    assert.deepEqual(timers(), ['watch'], 'the wait is spent, the watch stays');
+    // report-d2358ae5: "hotovo" after another question of the operator took the timer of a promised check without a word.
+    assert.deepEqual(timers(), ['wait', 'watch'], 'the state line removes no timer');
+    assert.match(fx.hook('user-prompt-submit.mjs', { prompt: 'a ešte' }).context, /timer set: .*then: wait\. It rings also after this turn/);
+    assert.equal(fx.run('timer.mjs', ['cancel', '1']).status, 0);
+    say('Hotové.\n\n**Stav:** hotovo');
+    assert.deepEqual(timers(), ['watch']);
     assert.equal(stateOf(fx).last_close.next, 'watch', 'the closed turn carries the watch');
     fx.hook('user-prompt-submit.mjs', { prompt: 'a čo build' });
     assert.equal(say('Čakám na build.\n\n**Stav:** čakám (na build)').decision, 'block', 'a watch is no alarm of a wait');

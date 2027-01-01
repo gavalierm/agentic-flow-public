@@ -61,7 +61,7 @@ function previousTranscript(current, thread) {
 function wakeLog(instance, since) {
   const sinceArg = new Date(since).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
   for (const unit of [['-u', `wake-${instance}`], ['--user', '-u', `agentic-wake-${instance}`]]) {
-    const r = spawnSync('journalctl', [...unit, '--since', sinceArg, '-o', 'cat', '--no-pager', '-q'], { encoding: 'utf8', timeout: 8000, maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync('journalctl', [...unit, '--since', sinceArg, '-o', 'cat', '--no-pager', '-q'], { windowsHide: true, encoding: 'utf8', timeout: 8000, maxBuffer: 64 * 1024 * 1024 });
     if (r.status === 0 && r.stdout.trim()) return r.stdout;
   }
   return '';

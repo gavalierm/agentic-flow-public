@@ -229,7 +229,7 @@ export async function issueReport(ctx, title, body, maintainer = maintainerOf(ct
       return { ok: false, why: `GitHub issue in ${slug} failed (HTTP ${r.status})` };
     } catch (err) { return { ok: false, why: `GitHub issue in ${slug} failed (${err.message})` }; }
   }
-  const cli = spawnSync(env.WORKFLOW_GH_CLI || 'gh', ['issue', 'create', '-R', slug, '--title', t, '--body-file', '-'], { input: b, encoding: 'utf8', timeout: 30000, env });
+  const cli = spawnSync(env.WORKFLOW_GH_CLI || 'gh', ['issue', 'create', '-R', slug, '--title', t, '--body-file', '-'], { windowsHide: true, input: b, encoding: 'utf8', timeout: 30000, env });
   const url = /https:\/\/\S+\/issues\/\d+/.exec(cli.stdout || '');
   if (cli.status === 0 && url) return { ok: true, url: url[0], slug, number: issueNumber(url[0]), id: null, login: null };
   return { ok: false, why: cli.error ? `no GitHub access (no ${toPosix(tokenFile).replace(env.HOME || os.homedir(), '~')}, no gh)` : `gh issue create in ${slug} failed: ${(cli.stderr || '').trim().split('\n')[0]}` };

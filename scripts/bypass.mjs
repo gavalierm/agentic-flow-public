@@ -365,19 +365,24 @@ export function dialogApproval(transcriptPath, text) {
   return found;
 }
 
+/** Asks `found` every 50 ms until it gives a value, at most `timeoutMs`; the last value it gave. */
+export function pollSync(found, timeoutMs) {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const start = Date.now();
+  for (;;) {
+    const value = found();
+    if (value || Date.now() - start >= timeoutMs) return value;
+    Atomics.wait(pause, 0, 0, 50);
+  }
+}
+
 /** Waits until the session transcript holds the tool call `toolUseId`, at most `timeoutMs` (P-061, flow-public#32 pilot: the
  * harness appended the turn text and the dialog call 20 ms after PreToolUse had read the transcript, so the plan was not seen).
  * Entries are appended in order, so the text written before the call is there too. Returns whether the call was seen. */
 export function awaitTranscriptToolUse(transcriptPath, toolUseId, timeoutMs = 2000) {
   if (!transcriptPath || !toolUseId) return false;
   const needle = JSON.stringify(String(toolUseId));
-  const pause = new Int32Array(new SharedArrayBuffer(4));
-  const start = Date.now();
-  for (;;) {
-    if (transcriptTail(transcriptPath)?.includes(needle)) return true;
-    if (Date.now() - start >= timeoutMs) return false;
-    Atomics.wait(pause, 0, 0, 50);
-  }
+  return pollSync(() => !!transcriptTail(transcriptPath)?.includes(needle), timeoutMs);
 }
 
 /** The content blocks the main agent wrote in this turn so far. Without a turn start the last operator prompt bounds it. */

@@ -1010,7 +1010,7 @@ function commitRepo(t, message) {
   }
   refreshIndex(t.dir, env);
   if (t.role === ROLE_REPO) t.deployAdded = refreshDeployIgnores(t.dir, env, { map: R3 });
-  const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} ${message}`], { cwd: t.dir, encoding: 'utf8', env: { ...process.env, ...env } });
+  const c = spawnSync('git', ['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} ${message}`], { windowsHide: true, cwd: t.dir, encoding: 'utf8', env: { ...process.env, ...env } });
   if (c.status !== 0) throw new Error(`${t.name}: commit failed: ${(c.stderr || c.stdout || '').trim()}`);
   return git(['rev-parse', '--short', 'HEAD'], { cwd: t.dir }).stdout;
 }
