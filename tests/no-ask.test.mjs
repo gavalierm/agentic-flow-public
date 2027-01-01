@@ -100,6 +100,42 @@ test('D-0042: the yes pairs with the files a shell command removes, not with the
   } finally { fx.cleanup(); }
 });
 
+// Night watch 2027-01-01: the first reason that needed a consent hid every later check, so one yes carried the whole command.
+test('D-0042: a yes carries only what the dialog names, and no refusal hides behind a consent', () => {
+  const fx = setup();
+  try {
+    const say = (prompt) => fx.hook('user-prompt-submit.mjs', { prompt });
+    const yes = (q) => fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: { metadata: { source: 'consent: Áno' }, questions: [{ question: q, header: 'Krok', options: [{ label: 'Áno' }, { label: 'Nie' }] }] }, tool_response: { answers: { [q]: 'Áno' } } });
+    const reset = 'git reset --hard origin/main';
+    for (const more of ['git clean -fd', 'git branch -D dolezita', 'git commit --no-verify -m x', 'chmod -R 777 src', 'echo x | tee .claude/settings.json', 'git -C ../other reset --hard origin/main']) {
+      say('vráť vetvu');
+      yes('Vrátiť vetvu na origin/main?');
+      assert.equal(bash(fx, `${reset} && ${more}`).permissionDecision, 'deny', more);
+    }
+    assert.equal(bash(fx, reset).permissionDecision, 'allow', 'the named step alone passes');
+    const both = `${reset} && git clean -fd`;
+    assert.match(bash(fx, both).permissionDecisionReason, /names exactly: "origin\/main", "git clean"/);
+    yes('Vrátiť vetvu na origin/main a zmazať nesledované súbory (git clean)?');
+    assert.equal(bash(fx, both).permissionDecision, 'allow');
+    // A step without a target of its own stands alone; its output and a device are no targets.
+    say('ďalej');
+    assert.match(bash(fx, 'git commit --no-verify -m x && git config core.hooksPath /dev/null').permissionDecisionReason, /run each as its own command/);
+    yes('Spustiť npm test?');
+    assert.equal(bash(fx, 'npm test && git commit --no-verify -m x').permissionDecision, 'deny');
+    yes('Spustiť chmod -R u+w src a zmeniť .claude/settings.json?');
+    fs.mkdirSync(path.join(fx.project, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(fx.project, '.claude', 'settings.json'), '{}\n');
+    for (const one of ['chmod -R u+w src 2>/dev/null', 'echo x > .claude/settings.json']) assert.equal(bash(fx, one).permissionDecision, 'allow', one);
+    yes('Vrátiť vetvu na origin/main ešte raz?');
+    assert.equal(bash(fx, `${reset} 2>&1\necho hotovo`).permissionDecision, 'allow');
+    // A safe form excuses itself only.
+    say('ďalej');
+    assert.equal(bash(fx, `git clean -n && ${reset}`).permissionDecision, 'deny');
+    fs.writeFileSync(path.join(fx.project, 'a.txt'), 'x\n');
+    assert.notEqual(bash(fx, 'cp a.txt /dev/null').permissionDecision, 'deny');
+  } finally { fx.cleanup(); }
+});
+
 // report-6364957b (operator 2026-12-30): no dialog while the operator sleeps. Facts only (operator 2026-12-31): the hour and
 // the silence, read from T3; no word of a message decides.
 test('P-061: away is read from the last message of the operator in T3, a message of an agent does not count', () => {

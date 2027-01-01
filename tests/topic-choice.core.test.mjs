@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setup } from './helpers.mjs';
 import { driftFile } from '../scripts/drift.mjs';
 import { threadStateFile } from '../scripts/config.mjs';
@@ -58,6 +59,34 @@ test('a thread without a topic: the first step of work needs a topic the thread 
     // The thread creates the topic: the step passes.
     assert.equal(fx.run('topic.mjs', ['create', 'davka', '--subject', 'Dávka', '--class', 'ops']).status, 0);
     assert.notEqual(pre(fx, 'Bash', { command: 'node .claude/skills/nahodenie-produktu/publish-batch.mjs d1' }).permissionDecision, 'deny');
+  } finally { fx.cleanup(); }
+});
+
+// report-b1016d5d: a worker thread of T3 (delegate_task) was refused its write into the work files of its brief.
+test('a thread T3 records as a worker of a thread with a topic works under that topic; a launched thread or a lead without a topic does not', () => {
+  const fx = setup();
+  try {
+    const home = path.join(fx.root, 't3');
+    fs.mkdirSync(path.join(home, 'userdata'), { recursive: true });
+    const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'));
+    db.exec('create table orchestration_v2_projection_threads (thread_id text, title text, deleted_at text, payload_json text)');
+    const link = (parentThreadId, relationshipToParent) => { db.exec('delete from orchestration_v2_projection_threads'); db.prepare('insert into orchestration_v2_projection_threads values (?,?,null,?)').run(fx.thread, 'x', JSON.stringify({ lineage: { parentThreadId, relationshipToParent } })); };
+    const T3 = { env: { ...OFF.env, T3CODE_THREAD_ID: fx.thread, T3CODE_HOME: home } };
+    const gated = () => {
+      const u = fx.hook('user-prompt-submit.mjs', { prompt: 'skontroluj appku' }, T3);
+      const d = pre(fx, 'Write', { file_path: path.join(fx.project, 'scratch', 'nalezy.md'), content: 'x' });
+      return { line: u.context, refused: d.permissionDecision === 'deny' && /holds no topic/.test(d.permissionDecisionReason) };
+    };
+    link('lead', 'subagent');
+    assert.equal(gated().refused, true, 'the lead holds no topic: work still needs one');
+    assert.equal(fx.run('topic.mjs', ['create', 'kontrola', '--subject', 'Kontrola appky', '--class', 'ops'], { env: { WORKFLOW_THREAD_ID: 'lead' } }).status, 0);
+    const worker = gated();
+    assert.equal(worker.refused, false);
+    assert.match(worker.line, /worker of the thread that holds topic kontrola: take, create or close no topic/);
+    assert.doesNotMatch(worker.line, /create a new topic/);
+    link('lead', 'fork');
+    assert.equal(gated().refused, true, 'a fork is a thread of its own');
+    db.close();
   } finally { fx.cleanup(); }
 });
 

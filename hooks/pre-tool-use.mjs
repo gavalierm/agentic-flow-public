@@ -375,17 +375,43 @@ export function wideGrep(command, cwd = process.cwd(), env = process.env) {
   return null;
 }
 
-/** History operation that needs confirmation: a listed command as a whole word sequence, minus listed safe forms (P-018). */
-export function historyOperation(normalized, asks, except = []) {
+/** The first history operation that needs confirmation, or null (historyOperations). */
+export const historyOperation = (normalized, asks, except = []) => historyOperations(normalized, asks, except)[0] || null;
+
+/**
+ * History operations of a command that need confirmation: each listed command as a whole word sequence (P-018). A listed
+ * safe form excuses itself only: `git clean -n && git reset --hard` passed without the operator (2027-01-01).
+ */
+export function historyOperations(normalized, asks, except = []) {
+  return historyText(normalized, except, (text, form) => {
+    // `git clean -nd`, `-ndx`, `-dn`: a dry run in a flag cluster lists files and removes nothing (the listed `git clean -n` is only the bare flag).
+    const dryRunOnly = (a) => a === 'git clean' && [...text.matchAll(/(?:^|[\s;&|("'])git clean((?:\s+-[^\s;&|)"']+)*)/g)]
+      .every((m) => m[1].split(/\s+/).some((f) => f === '--dry-run' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(f)));
+    return asks.filter((a) => form(a).test(text) && !dryRunOnly(a));
+  });
+}
+
+function historyText(command, except, fn, cwd = null) {
+  const form = (a, flags) => new RegExp(`(^|[\\s;&|("'])${escapeRe(a)}(?=\\s|$|[;&|)"'])`, flags);
   // The options of git itself stand before the subcommand: `git -C <dir> reset --hard` is `git reset --hard` (it passed
-  // without the operator, broad test 2026-11-23).
-  normalized = String(normalized).replace(/\bgit((?:\s+(?:-[Cc]|--git-dir|--work-tree)(?:\s+|=)\S+)+)(?=\s)/g, 'git');
-  const hit = (a) => new RegExp(`(^|[\\s;&|("'])${escapeRe(a)}(?=\\s|$|[;&|)"'])`).test(normalized);
-  // `git clean -nd`, `-ndx`, `-dn`: a dry run in a flag cluster lists files and removes nothing (the listed `git clean -n` is only the bare flag).
-  const dryRunOnly = (a) => a === 'git clean' && [...normalized.matchAll(/(?:^|[\s;&|("'])git clean((?:\s+-[^\s;&|)"']+)*)/g)]
-    .every((m) => m[1].split(/\s+/).some((f) => f === '--dry-run' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(f)));
-  if (except.some(hit)) return null;
-  return asks.find((a) => hit(a) && !dryRunOnly(a)) || null;
+  // without the operator, broad test 2026-11-23). A new line ends a command, as `;` does.
+  // With `cwd` the other folder git works in goes among the words, so that a dialog names it.
+  let text = String(command).replace(/\\\r?\n/g, ' ').replace(/\n/g, ' ; ').replace(/\s+/g, ' ')
+    .replace(/\bgit((?:\s+(?:-[Cc]|--git-dir|--work-tree)(?:\s+|=)\S+)+)(?=\s)([^;&|)]*)/g, (m, opts, rest) => {
+      const dirs = cwd ? [...opts.matchAll(/(?:-C|--git-dir|--work-tree)(?:\s+|=)(\S+)/g)].filter((d) => !/[$`]/.test(d[1])).map((d) => path.resolve(cwd, d[1])).filter((d) => d !== path.resolve(cwd)) : [];
+      return `git${rest.trimEnd()}${dirs.map((d) => ` ${d}`).join('')} `;
+    });
+  for (const a of except) text = text.replace(form(a, 'g'), '$1');
+  return fn(text, form);
+}
+
+/** Each use of a history operation, { op, names }: a dialog names it by the words after it, without one (or only `.`) by its own command. */
+function historyUses(command, asks, except = [], cwd = null) {
+  const ops = historyOperations(command, asks, except);
+  return historyText(command, except, (text) => ops.flatMap((op) => [...text.matchAll(new RegExp(`(?:^|[\\s;&|("'])${escapeRe(op)}((?:\\s+[^\\s;&|)]+)*)`, 'g'))].map((m) => {
+    const words = m[1].replace(/(^|\s)[0-9&]*[<>]{1,3}&?\s*\S*/g, ' ').trim().split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter((w) => w && w !== '.' && !w.startsWith('-'));
+    return { op, names: words.length ? words : [op] };
+  })), cwd);
 }
 
 /** Directory of the code copies of topics next to the project (P-036). */
@@ -447,7 +473,11 @@ export function testLeftover(file) {
 
 
 /** Internal mark of a step that needs a consent; run() never lets it out as `ask` (D-0042). */
-const needsConsent = (reason) => permissionOutput('ask', reason);
+const needsConsent = (reason, step = null) => {
+  const out = permissionOutput('ask', reason);
+  out.hookSpecificOutput.consentStep = step;   // the guarded step, for consentTargets
+  return out;
+};
 
 /** D-0042: the way a refused step that needs the operator's consent names, instead of a window that holds the thread. */
 export const NO_ASK_WAY = `this step needs the operator\'s consent and the workflow never holds the thread with a confirmation window: if the work really needs it, ask with a question in the protocol (AskUserQuestion in the operator\'s turn naming the exact targets, by path or file name: the dialog check lets them stay; ${ASK_MARK}; after the yes the same call passes once), otherwise go on with other work (P-042, D-0042)`;
@@ -460,27 +490,19 @@ export const noAskReason = (why, targets = []) => `${String(why || '').replace(/
  * targets of the call (analyze; of a shell command only what it changes or removes, not what it reads), and for a listed shell command (policy harness.ask_commands) the words after it that are
  * no options (the branch of `git branch -d`, the paths of `git restore`); a call with neither names its command itself
  * (`git stash drop`, `chmod -R`). `git branch -d topic/x` had no file target, so the pairing could not tell its dialog.
+ * `step`: the name of a guarded step that is none of these (`--no-verify`, pathChecks); beside other targets it is named
+ * too, so a yes to one file does not carry it.
  */
-export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchors = [], policy = {}) {
+export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchors = [], policy = {}, step = null) {
   if (tool !== 'Bash' && tool !== 'PowerShell') return analyze(tool, toolInput, cwd, anchors).paths;
   // Only what the command changes or removes, as the refusal lists it: a folder it only reads (`; ls -a local local/tajomstva`
   // after the rm) is no target, and the dialog naming both files got the yes that paired with nothing (report-dd7a8da4).
   const cmd = String(toolInput.command || '');
   const paths = [...new Set([...bashTargets(cmd, cwd), ...bashEdits(cmd, cwd)])];
   const text = executedText(cmd).replace(/\s+/g, ' ').trim();
-  const op = historyOperation(text, policy?.harness?.ask_commands || [], policy?.harness?.ask_commands_except || []);
-  const words = [];
-  if (op) {
-    for (const m of text.matchAll(new RegExp(`(?:^|[\\s;&|("'])${escapeRe(op)}((?:\\s+[^\\s;&|)]+)*)`, 'g'))) {
-      for (const w of m[1].trim().split(/\s+/)) {
-        const v = w.replace(/^['"]+|['"]+$/g, '');
-        if (v && !v.startsWith('-') && !/^[<>]/.test(v)) words.push(v);
-      }
-    }
-  }
+  const words = historyUses(executedText(cmd), policy?.harness?.ask_commands || [], policy?.harness?.ask_commands_except || [], cwd).flatMap((u) => u.names);
   const named = [...new Set([...paths, ...words])];
-  if (named.length) return named;
-  if (op) return [op];
+  if (named.length) return [...new Set([...named, ...(step ? [step] : [])])];
   // flow-public#102: `cd <repo> && git commit --no-verify …` paired with its first two words ("cd <repo>"), so a dialog that
   // named the repo and described the step did not count. A leading change of directory names the repo the step works in:
   // its path is the target (a dialog names it by path or name); without one, the first two words of the command.
@@ -493,8 +515,9 @@ export function consentTargets(tool, toolInput = {}, cwd = process.cwd(), anchor
     const dirs = [...raw[0].matchAll(new RegExp(CD, 'gi'))].map((m) => m[1].replace(/^['"]|['"]$/g, ''));
     let dir = cwd;
     for (const d of dirs) dir = path.resolve(dir, gitBashPath(d.startsWith('~/') ? path.join(os.homedir(), d.slice(2)) : d));
-    if (fs.existsSync(dir)) return [dir];
+    if (fs.existsSync(dir)) return [dir, ...(step ? [step] : [])];
   }
+  if (step) return [step];   // not the first words of the command: `npm test && git commit --no-verify`
   const lead = LEAD.exec(text);
   const rest = lead ? text.slice(lead[0].length) : text;
   return [rest.split(' ').slice(0, 2).join(' ')].filter(Boolean);
@@ -851,7 +874,8 @@ export function bashTargets(command, cwd = process.cwd(), { skipRmdir = false, s
   }
   // text the command gives a local shell (`bash -c 'rm f'`, `sudo sh <<EOF`) removes and overwrites like the command itself
   for (const t of innerShellTexts(command)) targets.push(...bashTargets(t, cwd, { skipRmdir, skipAppend }));
-  return targets;
+  // `cp a /dev/null` overwrites nothing (15 of 36 refusals of P-018 in 14 days, 2027-01-01).
+  return targets.filter((t) => !/^\/dev\/(null|stdout|stderr|tty)$/.test(t));
 }
 
 /**
@@ -1299,6 +1323,7 @@ export function restoresOnlyOwn(ctx, command, cwd) {
     if (sub === 'restore') {
       const rest = words.slice(i + 1);
       if (rest.some((w) => /^(-s|--source)/.test(w))) return false;
+      if (rest.some((w) => w === '--staged' || w === '-S') && !rest.some((w) => w === '--worktree' || w === '-W')) continue;   // the index only
       paths = rest.filter((w) => !w.startsWith('-'));
     } else if (sub === 'checkout' && words.includes('--')) {
       if (words.indexOf('--') !== i + 1) return false;
@@ -2257,12 +2282,12 @@ export function run(input) {
   // target (consentTargets); one yes lets the same call pass once (consents_granted).
   if (out?.hookSpecificOutput?.permissionDecision === 'ask') {
     const why = out.hookSpecificOutput.permissionDecisionReason;
+    const targets = (() => { try { return consentTargets(tool, toolInput, cwd, anchors, policy, out.hookSpecificOutput.consentStep); } catch { return []; } })();
     if (!input.agent_id && !input.agent_type && ctx.brainDir && ctx.thread) {
       const st = readThreadState(ctx.brainDir, ctx.thread);
       const since = st.turn_started_at || '';
       const key = callKey(tool, toolInput);
       const granted = (Array.isArray(st.consents_granted) ? st.consents_granted : []).filter((g) => g && (!since || g.at >= since));
-      const targets = consentTargets(tool, toolInput, cwd, anchors, policy);
       // Spent = the call ran (PostToolUse took `call` off, own-files.mjs settleCall). A grant that still names its call is
       // open: the call did not run or failed, and the same call passes again (it took a second dialog, audit 2026-11-22).
       const lift = targets.length ? turnLifts(st).find((l) => !granted.some((g) => g.key === key && g.lift === l.at && !g.call) && targets.every((t) => namesTarget(l.text, t, cwd))) : null;
@@ -2276,9 +2301,7 @@ export function run(input) {
         updateThreadState(ctx.brainDir, ctx.thread, (cur) => ({ ...cur, consent_targets: { turn: since, targets: [...turnConsentTargets(cur).filter((t) => !targets.includes(t)), ...targets].slice(-50) } }));
       }
     }
-    let named = [];
-    try { named = consentTargets(tool, toolInput, cwd, anchors, policy); } catch { named = []; }
-    out = permissionOutput('deny', noAskReason(why, named), out.hookSpecificOutput.additionalContext || null);
+    out = permissionOutput('deny', noAskReason(why, targets), out.hookSpecificOutput.additionalContext || null);
   }
   const decision = out?.hookSpecificOutput?.permissionDecision;
   // P-012: the choice of the topic, after every other check; its refusal locks no path.
@@ -2502,12 +2525,22 @@ function pathChecks(input, ctx, cwd) {
     if (secret) return permissionOutput('deny', secret);
     const claudeMd = claudeMdWrite(ctx, [...targets, ...edits].filter(() => !/^\s*(git\s+)?rm\s/.test(executedText(cmd))));
     if (claudeMd) return permissionOutput('deny', claudeMd);
+    // Every reason that needs a consent is collected and every refusal is checked before one is asked for: a yes to the first
+    // reason let the rest of the command pass unchecked (`git reset --hard origin/main && git clean -fd`, 2027-01-01).
+    // A step with no target a dialog pairs with (`step`) stands alone in its command.
+    const consents = [];
+    const consent = (reason, step = null) => { consents.push({ reason, step }); };
     const asks = policy.harness?.ask_commands || [];
-    const normalized = executedText(cmd).replace(/\s+/g, ' ');
-    const historyOp = historyOperation(normalized, asks, policy.harness?.ask_commands_except || []);
-    if (historyOp && !restoresOnlyOwn(ctx, cmd, cwd)) return needsConsent( `"${historyOp}" rewrites or drops git history; always needs explicit operator confirmation (P-018)`);
-    const recursive = recursiveModeChange(cmd, cwd, workDir(ctx));
-    if (recursive) return needsConsent( `recursive owner/mode change (${recursive.join('; ').slice(0, 160)}) rewrites every file under the target and git does not record it; confirm the exact target with the operator, or name only the files that need it (P-018)`);
+    const except = policy.harness?.ask_commands_except || [];
+    const historyOps = historyOperations(executedText(cmd), asks, except);
+    if (historyOps.length && !restoresOnlyOwn(ctx, cmd, cwd)) {
+      // The same operation with the same words twice works in two repos: one name would carry both.
+      const uses = historyUses(executedText(cmd), asks, except, cwd).map((u) => [u.op, ...u.names].join(' '));
+      const twice = uses.find((u, k) => uses.indexOf(u) !== k);
+      consent(`"${historyOps.join('", "')}" rewrites or drops git history; always needs explicit operator confirmation (P-018)`);
+      if (twice) consent(`"${twice}" stands in the command twice`, twice);
+    }
+    for (const hit of recursiveModeChange(cmd, cwd, workDir(ctx)) || []) consent(`recursive owner/mode change (${hit.slice(0, 160)}) rewrites every file under the target and git does not record it; confirm the exact target with the operator, or name only the files that need it (P-018)`, hit.split(' ')[0]);
     // An untracked file in brain is not brain data (git has none of it): removing such stray output goes through P-018
     // below, not the P-013 deny (Bob 2026-11-01: `rm 0` in the persona root was denied as a brain write). The same holds for
     // ignored files: an old `.scratch/` left by a migration is no brain data and asks instead of a deny (Carol 2026-11-02).
@@ -2546,22 +2579,20 @@ function pathChecks(input, ctx, cwd) {
     if (sudo) return programDeny(sudo);
     // A domain move writes outside the domain (mv of the domain, ~/.claude history and trust): the operator's step, confirmed
     // with the exact command; the plan (--dry) needs nothing (carol 2026-11-09).
-    if (runsDomainMove(cmd)) return needsConsent( `domain-move.mjs moves a domain folder and writes into ~/.claude outside the domain (P-052): the operator confirms this exact command; show the plan first (domain-move.mjs <dir> --dry)`);
+    if (runsDomainMove(cmd)) consent(`domain-move.mjs moves a domain folder and writes into ~/.claude outside the domain (P-052): the operator confirms this exact command; show the plan first (domain-move.mjs <dir> --dry)`, 'domain-move.mjs');
     if (boundaryActive(ctx)) {
       // An output option of a program the table does not know: maybe a write, so the operator decides (hooks review C3).
-      const guess = shellWriteTargets(cmd, cwd).find((w) => !w.sure && !insideProject(ctx, w.path));
-      if (guess) return needsConsent( `command may write ${toPosix(guess.path)} (an output option of a program the hook does not know) outside ${ctx.domain ? `the domain ${toPosix(ctx.domain.root)}` : 'the project'}; work files go to ${workDirText(ctx)}/ (P-052)`);
+      for (const guess of new Set(shellWriteTargets(cmd, cwd).filter((w) => !w.sure && !insideProject(ctx, w.path)).map((w) => w.path))) consent(`command may write ${toPosix(guess)} (an output option of a program the hook does not know) outside ${ctx.domain ? `the domain ${toPosix(ctx.domain.root)}` : 'the project'}; work files go to ${workDirText(ctx)}/ (P-052)`, guess);
     }
-    const guard = guardConfigWrite(ctx.projectDir, [...shellWrites(cmd, cwd), ...edits, ...targets]);
-    if (guard) return needsConsent( guard);
+    const guarded = new Set();
+    for (const t of new Set([...shellWrites(cmd, cwd), ...edits, ...targets])) { const guard = guardConfigWrite(ctx.projectDir, [t]); if (guard) { consent(guard, t); guarded.add(t); } }
     const forced = forcedAddIgnored(cmd, cwd);
     if (forced) return permissionOutput('deny', forced);
-    const hookSkip = gitHookBypass(executedText(cmd));
-    if (hookSkip) return needsConsent( `git with ${hookSkip} runs past the git hooks that guard brain and repos (brain pre-commit, repo checks); the operator confirms it (P-054)`);
+    for (const hookSkip of executedText(cmd).split(/&&|\|\||[;\n|]|(?<![<>])&(?!>)/).map(gitHookBypass).filter(Boolean)) consent(`git with ${hookSkip} runs past the git hooks that guard brain and repos (brain pre-commit, repo checks); the operator confirms it (P-054)`, hookSkip);
     const isCreated = (t) => created.has(t) || ownSecret(t) || [...created].some((c) => isInside(c, t));
     // Appending (`>>`) loses nothing, rmdir removes only an empty directory (skarper 2026-11-10: `rm docs/firma/x.md && rmdir docs/firma docs` asked)
     // and the same file named twice is one file: none of them asks as an overwrite of many files.
-    const overwritten = [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))];
+    const overwritten = [...new Set(bashTargets(cmd, cwd, { skipRmdir: true, skipAppend: true }))].filter((t) => !guarded.has(t));
     // Operator 2026-12-13: T3 draws an image this thread showed from its file; removing or overwriting it leaves "Image
     // unavailable" or a newer image under the older message (scripts/shown-images.mjs). The state is read only for a target.
     const shownHit = overwritten.length && ctx.thread ? shownTargets(readThreadState(ctx.brainDir, ctx.thread)[SHOWN_FIELD], overwritten) : [];
@@ -2572,18 +2603,20 @@ function pathChecks(input, ctx, cwd) {
     const foreign = overwritten.filter((t) => fs.existsSync(t) && ownWork(ctx, t)).flatMap((t) => foreignScratch(ctx, t));
     if (foreign.length) {
       const list = [...new Set(foreign.map((f) => toPosix(path.relative(cwd, f.file))))];
-      return needsConsent( `targets hold ${list.length} work file(s) of another thread (${[...new Set(foreign.map((f) => f.thread))].join(', ')}): ${list.slice(0, 5).join(', ')}${list.length > 5 ? ', …' : ''}; remove only the files this thread made, name work dirs after the topic (${hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? `${topicWorkLabel(ctx.brainDir, ctx.projectDir)}<topic>-…` : topicWorkLabel(ctx.brainDir, ctx.projectDir, '<topic>')}), or confirm with the operator (P-018)`);
+      consent(`targets hold ${list.length} work file(s) of another thread (${[...new Set(foreign.map((f) => f.thread))].join(', ')}): ${list.slice(0, 5).join(', ')}${list.length > 5 ? ', …' : ''}; remove only the files this thread made, name work dirs after the topic (${hasScratch(topicHome(ctx.brainDir, ctx.projectDir)) ? `${topicWorkLabel(ctx.brainDir, ctx.projectDir)}<topic>-…` : topicWorkLabel(ctx.brainDir, ctx.projectDir, '<topic>')}), or confirm with the operator (P-018)`);
     }
     const thr = policy.destructive || {};
     // The threshold counts files the command changes or removes: not the ones it creates, not missing ones and not the
     // thread's own work files (6 files in scratch/wt asked and waited 6 896 s for the operator, audit M2 2026-11-11).
     const changed = overwritten.filter((t) => !isCreated(t) && fs.existsSync(t) && !ownWork(ctx, t) && !testLeftover(t));
     if (changed.length > (thr.files_threshold ?? 5)) {
-      return needsConsent( `operation on ${changed.length} files (> ${thr.files_threshold}); confirm the exact target list with the operator (P-018)`);
+      consent(`operation on ${changed.length} files (> ${thr.files_threshold}); confirm the exact target list with the operator (P-018)`);
     }
     if (dangerous.length) {
-      return needsConsent( `targets not recoverable from git: ${dangerous.map((t) => toPosix(path.relative(cwd, t))).join(', ')}; confirm with the operator before deleting or overwriting (P-018)`);
+      consent(`targets not recoverable from git: ${dangerous.map((t) => toPosix(path.relative(cwd, t))).join(', ')}; confirm with the operator before deleting or overwriting (P-018)`);
     }
+    if (consents.length > 1 && consents.some((c) => c.step)) return permissionOutput('deny', `${consents.map((c) => c.reason).join('; also: ')}. More than one step here needs the operator's consent: run each as its own command, so that a yes carries only the step it names (P-042, D-0042)`);
+    if (consents.length) return needsConsent(consents.map((c) => c.reason).join('; also: '), consents[0].step);
     // A file this command creates (redirect, cp to a new target) is the thread's own: removing a stray one later needs
     // no confirmation (operator 2026-11-01: a file born by mistake is cleaned up, P-018).
     // The same for what mkdir, touch and tee create, and for the new directories above a new file: `mkdir -p d/sub && cp a d/sub/f`

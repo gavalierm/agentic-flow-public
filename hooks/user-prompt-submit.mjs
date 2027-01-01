@@ -23,6 +23,7 @@ import { updateNotice } from '../scripts/update-notice.mjs';
 import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { startScout } from '../scripts/scout.mjs';
 import { listTopics, heldTopics, mailboxTopics, topicPromptPatch } from '../scripts/topic.mjs';
+import { t3Leads } from '../scripts/t3-projects.mjs';
 import { closeTrigger, closeTurnLine, startSweep } from '../scripts/auto-close.mjs';
 import { startHarvest } from '../scripts/people-harvest-start.mjs';
 import { brainWrite, takeSyncTasks } from '../scripts/brain.mjs';
@@ -109,6 +110,18 @@ export function topicFromMessageLine(projectName, named, topics = []) {
   const held = topics.filter((t) => t.holder?.thread).slice(0, 6).map(label).join(', ');
   return `topic: this thread holds no topic: a message that asks for no change needs none (answer it, do not claim, create or take over a topic for it; the reply starts with the line "${projectName} / bez témy"); before the first change ${free ? `claim the free open topic the task continues (${free}; topic.mjs claim <id>), else ` : ''}create a new topic named from the task (topic.mjs create <id> --subject "..." --class ...), without asking the operator${held ? `; a topic another thread holds stays there (${held}): no takeover and no question about it, name it in one sentence of the reply when the task touches the same thing` : ''}; the reply then starts with the line "${projectName} / <topic>" (P-012)`;
 }
+
+/**
+ * The topic a worker thread of T3 (delegate_task) works for: the first work topic held by a thread it works for, or null.
+ * Such a thread is a worker as an Agent is: it has no topic of its own, its lead holds it (report-b1016d5d: its write into the
+ * work files its brief named was refused, one review did nothing and the other came back without its screenshots).
+ */
+function leadTopic(brainDir, thread) {
+  if (!process.env.T3CODE_THREAD_ID) return null;
+  for (const lead of t3Leads(thread)) { const t = heldTopics(brainDir, lead)[0]; if (t) return t; }
+  return null;
+}
+export const WORKER_LINE = (t) => `topic: this thread is a worker of the thread that holds topic ${t.id}: take, create or close no topic and write no records of the brain; work files go only where the task names them; the result is your last reply, with a part "Failures" (P-012, P-028)`;
 
 /**
  * T3 Code marks a message its tools sent (a bell of the mail, a timer bell), before the text and with a space or an empty
@@ -544,7 +557,10 @@ export async function run(input) {
   if (state && turnSource === 'operator' && kind === null && info.finished && ownPlain(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
   // P-012 (operator 2026-11-17): in a thread that holds no topic (not the persona main thread) the first step that starts
   // work is refused until it holds one (PreToolUse, `topic_gate`): a fact of the call, not of the words of the message.
-  const gate = !!state && turnSource === 'operator' && !(info.held || []).length;
+  const without = !!state && turnSource === 'operator' && !(info.held || []).length;
+  const worksFor = without ? leadTopic(ctx.brainDir, ctx.thread) : null;
+  if (worksFor) extras.push(WORKER_LINE(worksFor));
+  const gate = without && !worksFor;
   // The topic from the message (named "Téma: X", else to be taken from it).
   const noTopic = gate && kind === null;
   const openTopics = noTopic ? listTopics(ctx.brainDir).filter((t) => !isMainTopic(t) && t.subject && t.state !== 'closed') : [];

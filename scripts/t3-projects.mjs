@@ -29,6 +29,20 @@ export function t3ThreadTitle(thread, home = t3Home()) {
   return String(title || '').replace(/[\[\]\s]+/g, ' ').trim().slice(0, 100) || null;
 }
 
+/**
+ * The threads this thread works for, nearest first: T3 records the thread that gave it its task (delegate_task, a worker on
+ * any provider). Empty: the thread is its own (a fork or a launched thread too), or the store cannot be read.
+ */
+export function t3Leads(thread, home = t3Home()) {
+  if (!thread) return [];
+  return t3Query((db) => {
+    const read = db.prepare("select json_extract(payload_json,'$.lineage.parentThreadId') as lead from orchestration_v2_projection_threads where thread_id = ? and json_extract(payload_json,'$.lineage.relationshipToParent') = 'subagent'");
+    const leads = [];
+    for (let lead = read.get(String(thread))?.lead; lead && !leads.includes(lead); lead = read.get(lead)?.lead) leads.push(lead);
+    return leads;
+  }, home) || [];
+}
+
 /** Link to a thread under its name in T3, else under `label`; null when `thread` is no thread id. */
 export const namedThreadLink = (thread, label = null, home = t3Home()) => { const name = t3ThreadTitle(thread, home) || label; return name ? threadLink(name, thread) : null; };
 
