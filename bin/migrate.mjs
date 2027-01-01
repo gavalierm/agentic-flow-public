@@ -45,7 +45,7 @@ import { repoKind, planMigration, formatPlan, readTriage, formatTriageTsv, apply
 import { formatDeployIgnores } from '../scripts/data-index.mjs';
 import * as m3 from '../scripts/migrate-3.mjs';
 
-const args = parseArgs(process.argv.slice(2), { help: false });
+const args = parseArgs(process.argv.slice(2), { help: false, words: 1 });
 const out = (s) => process.stdout.write(`${s}\n`);
 // An unknown option ran the preview of the current folder's repository (`migrate.mjs --help`, 2026-11-14): --help prints
 // the usage (the header of this file), an unknown option is refused; nothing else runs.

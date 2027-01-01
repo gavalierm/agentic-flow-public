@@ -45,7 +45,7 @@ export const BUNDLE_CHARS = 12000;
 // Common words (normalized, no diacritics) that occur in almost every task and trigger: they never count as a match.
 const COMMON = new Set(['treba', 'pouzi', 'kedy', 'potom', 'alebo', 'tento', 'tato', 'toto', 'bude', 'budu', 'subor', 'subory', 'zadanie', 'zadania', 'vysledok', 'vysledky', 'skill', 'skills', 'workflow', 'worker', 'pracovnik', 'agent', 'brain', 'projekt', 'project', 'prompt', 'task', 'file', 'files', 'output', 'that', 'with', 'from', 'this', 'into', 'have', 'will', 'about', 'some', 'ktory', 'ktora', 'ktore', 'lebo', 'este', 'aby', 'tiez', 'user', 'the', 'and', 'for']);
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 1 });
 const [cmd] = args._;
 const out = (s) => process.stdout.write(s + '\n');
 /** The brief line on the browser of the machine: a worker has no skills, so the command with its path is here (skill browser). */

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseArgs, fail } from '../scripts/util.mjs';
 import { moveDomainThreads, moveLines } from '../scripts/t3-move.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 1 });
 const root = args._[0];
 if (!root) fail('usage: t3-move.mjs <domain root> [--dry]');
 try {

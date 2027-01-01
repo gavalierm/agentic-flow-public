@@ -487,6 +487,9 @@ export function approverOf(policy) {
   return { who, machines, here: machines.some((m) => sameMachine(m)) };
 }
 
+/** The saved skills whose edits the approver leaves to the agent (policy skills.free_edits, brain.mjs approver --free). */
+export const freeEdits = (policy) => [].concat(policy?.skills?.free_edits ?? []).filter(Boolean).map(String);
+
 const safeMachine = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[.-]+/, '') || 'machine';
 
 // A thread id can hold characters Windows forbids in file names (`mcp:launch:…`, `thread:delegated-task:…`); the file

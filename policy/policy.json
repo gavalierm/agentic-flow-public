@@ -140,7 +140,8 @@
   },
   "skills": {
     "approver": "",
-    "approver_machine": []
+    "approver_machine": [],
+    "free_edits": []
   },
   "thread_title": {
     "command": "t3 thread show --json"

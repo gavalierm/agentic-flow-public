@@ -4,7 +4,7 @@
 import { fail, parseArgs } from '../scripts/util.mjs';
 import { createPersona } from '../scripts/persona-create.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 1 });
 const [name] = args._;
 if (!name) fail('usage: persona-create.mjs <name> [--root <dir>] [--token-file <file>]  (short name, e.g. "bob" -> repo agent-bob)');
 try {

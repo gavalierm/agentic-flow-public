@@ -11,6 +11,8 @@
 //                                            (the sender of its mail) and its mail address (policy supervisor, plan O5)
 //   brain.mjs approver [<name> --machine <id>[,<id>] | none]   who approves skills and on which machines they answer
 //                                            (policy skills.approver, skills.approver_machine; P-005)
+//   brain.mjs approver --free <skill>[,<skill>] | --ask <skill>[,<skill>]   edits of a saved skill without approval on the
+//                                            machine of the approver, and back (policy skills.free_edits)
 //   brain.mjs resolve <file> --keep local|remote   settle a disagreement the sync could not settle by itself (P-040)
 //   brain.mjs freeze [on --until <version> --reason "<why>" [--allow <topic>,..] [--repos <repo>,..] | off | allow <topic>,..]
 //                                            freeze of the workflow and the mail during a rebuild (policy freeze, P-074,
@@ -18,16 +20,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, readStdin, fail, isInside } from '../scripts/util.mjs';
-import { loadContext, loadPolicy, foreignProjectCwd, isWakeTurn, readThreadState, approverOf, machineName } from '../scripts/config.mjs';
+import { loadContext, loadPolicy, foreignProjectCwd, isWakeTurn, readThreadState, approverOf, freeEdits, dialogApprovedInTurn, machineName } from '../scripts/config.mjs';
 import { turnLifts } from '../scripts/bypass.mjs';
 import { maintainerOf, repoSlug } from '../scripts/report.mjs';
 import { supervisorOf, parseAddress } from '../scripts/comms.mjs';
 import { pinValue, knownBrains } from '../scripts/update.mjs';
 import { brainWrite, brainSync, unpushedCount, formatWriteResult, conflictText, takeSyncTasks, readPolicyFile, writePolicyFile } from '../scripts/brain.mjs';
 import { dataPath } from '../scripts/layout.mjs';
+import { readSkills } from '../scripts/records.mjs';
 import { freezeOf, freezeLine } from '../scripts/freeze.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { write: 2, remove: 2, resolve: 2, pin: 2, approver: 2, freeze: 3 } });
 const [cmd, target] = args._;
 
 try {
@@ -135,9 +138,21 @@ try {
   } else if (cmd === 'approver') {
     // Operator 2026-12-19: the name alone proved nothing, so the policy also says where the approver answers.
     const policy = policyFile();
-    const show = (p) => { const a = approverOf(p); return a ? `approver of skills: ${a.who} on ${a.machines.join(', ') || 'no machine (no yes can be checked)'}` : 'approver of skills: none (the agent saves skills, P-005)'; };
-    if (!target) { process.stdout.write(`${show(policy)}\n`); process.exit(0); }
-    if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread)) fail('the approver of skills cannot change in a turn started by a message (P-047)');
+    const show = (p) => { const a = approverOf(p); const free = freeEdits(p); return a ? `approver of skills: ${a.who} on ${a.machines.join(', ') || 'no machine (no yes can be checked)'}${free.length ? `; edits without approval there: ${free.join(', ')}` : ''}` : 'approver of skills: none (the agent saves skills, P-005)'; };
+    const names = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
+    const [free, ask] = [names(args.free), names(args.ask)];
+    if (!target && args.free === undefined && args.ask === undefined) { process.stdout.write(`${show(policy)}\n`); process.exit(0); }
+    // A message the operator approved whole (stamp) is their word; the writer of the policy still wants it to name the key and the entry.
+    if (ctx.thread && isWakeTurn(ctx.brainDir, ctx.thread) && !dialogApprovedInTurn(ctx.brainDir, ctx.thread)) fail('the approver of skills cannot change in a turn started by a message (P-047)');
+    if (!target) {
+      if (!free.length && !ask.length) fail('usage: brain.mjs approver --free <skill>[,<skill>] | --ask <skill>[,<skill>]');
+      if (!approverOf(policy)) fail('this brain has no approver of skills: the agent saves every edit already (P-005)');
+      const unknown = free.filter((n) => !readSkills(ctx.brainDir).some((x) => x.skillName === n));
+      if (unknown.length) fail(`no saved skill ${unknown.join(', ')} in this brain; nothing written`);
+      const next = { ...policy, skills: { ...policy.skills, free_edits: [...new Set([...freeEdits(policy), ...free])].filter((n) => !ask.includes(n)) } };
+      process.stdout.write(`${writePolicy(next, show(next))}\n${show(next)}\n`);
+      process.exit(0);
+    }
     const ids = typeof args.machine === 'string' ? args.machine.split(',').map((m) => m.trim()).filter(Boolean) : [];
     if (target !== 'none' && !ids.length) fail(`usage: brain.mjs approver [<name> --machine <id>[,<id>] | none]  (the machines on which the approver answers; this one is ${machineName()})`);
     const next = { ...policy, skills: { ...policy.skills, approver: target === 'none' ? '' : target, approver_machine: target === 'none' ? [] : ids } };

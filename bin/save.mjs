@@ -46,7 +46,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, optionValues, unknownOptions, fail, today, readText, listFiles, relPosix, git, gitRemote } from '../scripts/util.mjs';
 import { replyEndLine } from '../scripts/topic-turn.mjs';
-import { loadContext, readThreadState, isWakeTurn, dialogApprovedInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf, sameName } from '../scripts/config.mjs';
+import { loadContext, readThreadState, isWakeTurn, dialogApprovedInTurn, foreignProjectCwd, resolveBrain, brainExists, projectPolicy, inSubagent, loadPolicy, approverOf, freeEdits, sameName } from '../scripts/config.mjs';
 import { ASK_MARK } from '../scripts/consent.mjs';
 import { isMainTopic, commsProjectName } from '../scripts/comms.mjs';
 import { brainId } from '../scripts/brain-id.mjs';
@@ -96,7 +96,7 @@ import { machineStores, machineRecords, targetStore, sameStore, checkDecisionRef
 // others were lost); --sed applies every expression in order (2026-11-12). Any other repeated option stops the call.
 const LIST_OPTIONS = ['aliases', 'doc', 'enforced-by', 'relates-to', 'remove-doc', 'remove-script', 'script', 'sources', 'supersede', 'supersedes', 'unrelate'];
 const HANDOVER_LISTS = ['done', 'done-replace', 'next', 'files', 'questions', 'tasks'];
-const args = parseArgs(process.argv.slice(2), { repeat: { sed: true, ...Object.fromEntries(LIST_OPTIONS.map((k) => [k, ','])), ...Object.fromEntries(HANDOVER_LISTS.map((k) => [k, '; '])) } });
+const args = parseArgs(process.argv.slice(2), { repeat: { sed: true, ...Object.fromEntries(LIST_OPTIONS.map((k) => [k, ','])), ...Object.fromEntries(HANDOVER_LISTS.map((k) => [k, '; '])) }, words: { memory: 3, decision: 2, rule: 2, skill: 2, handover: 2, person: 2, move: 2, source: 2, share: 2, result: 2, note: 3 } });
 // An option save does not know stops the call before anything is read or written (report-b733e1a4: it was ignored and
 // the write ran with the rest; scripts/util.mjs unknownOptions).
 {
@@ -1169,8 +1169,9 @@ function skillFix(ctx, name, isNew) {
   return { kind, reason };
 }
 const fixNote = (fix) => (fix ? `; fix ${fix.kind} without approval (${fix.reason.slice(0, 160)})` : '');
-/** The line the agent passes to the operator after a fix saved without approval. */
-const fixLine = (name) => (args.fix !== undefined ? `tell the operator in your reply: skill ${name} saved without approval as a fix (${args.fix}): ${String(args.reason).trim()} (${FIX_RULE})` : '');
+/** The line the agent passes to the operator after an edit saved without approval (a fix, or a skill of skills.free_edits). */
+let freeEdit = false;
+const fixLine = (name) => (freeEdit ? `tell the operator in your reply, in one sentence, what changed in skill ${name} (its edits need no approval: policy skills.free_edits)` : args.fix !== undefined ? `tell the operator in your reply: skill ${name} saved without approval as a fix (${args.fix}): ${String(args.reason).trim()} (${FIX_RULE})` : '');
 /**
  * The judge on a new skill before its write and before anybody is asked for an approval (scripts/skill-overlap.mjs): refuses
  * one that is too narrow for its craft (not a part of a set, not with --recurring) and returns its verdict for skillCheckLine.
@@ -1206,6 +1207,9 @@ function requireSkillApproval(ctx, name, before, next, { scripts = [], open = []
   const diff = before === null ? null : meaningDiff(before, next);
   if (diff && !diff.length && !scripts.length) return fix ? fixNote(fix) : open.length ? `; open files of the skill, no approval: ${open.join(', ')}` : '';
   if (fix && right.here) return fixNote(fix);
+  // Operator 2027-01-01: one skill under work asked for a yes 14 times in a day, each time yes; "do not ask me" held only
+  // for its turn. The approver names such a skill in the policy; where the approver is not, their message opens an edit as before.
+  if (before !== null && right.here && freeEdits(ctx.policy).includes(name)) { freeEdit = true; return '; free edit (policy skills.free_edits)'; }
   const given = typeof args.approved === 'string' && args.approved.trim().length >= 2;
   const stamp = !right.here ? stampedYes(ctx.brainDir, ctx.thread, right, name) : null;
   const note = (by) => `; approved by ${right.who}${by}: ${String(args.approved).trim().slice(0, 120)}`;
@@ -1216,7 +1220,7 @@ function requireSkillApproval(ctx, name, before, next, { scripts = [], open = []
   const why = more || (diff === null ? 'this is a new skill' : [diff.length ? `this edit changes its text (${diff.slice(0, 8).join('; ')}${diff.length > 8 ? '; …' : ''})` : '', scripts.length ? `this save changes what the skill runs (${scripts.join(', ')})` : ''].filter(Boolean).join('; '));
   // report-b75ba47e: the refusal named only --approved, so threads asked the operator for the approval of a bug fix.
   const fixWay = before === null || fix ? '' : `A fix needs no approval: an edit that fixes a bug (the skill did something it should not) saves again with --fix bug --reason "<what the skill did that it should not>"; one that adapts the skill to a supplier change the operator confirmed, with --fix supplier --reason "<what the supplier changed>; operator <YYYY-MM-DD>: <their words>" (${FIX_RULE}). `;
-  const ask = right.here ? `Approval: give ${right.who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>"` : askApprover(right, name, ctx.policy);
+  const ask = right.here ? `Approval: give ${right.who} the proposal (name, trigger, steps) and why; after their yes save it again with --approved "<their words>"${before === null ? '' : `. When ${right.who} says not to ask about the edits of this skill any more, keep that: brain.mjs approver --free ${name}`}` : askApprover(right, name, ctx.policy);
   fail(`skill ${name}: this brain saves a skill only with the approval of ${right.who} (${right.machines ? 'policy skills.approver' : 'the author of the skill'}); ${why}. ${fixWay}${ask}. Until then the skill works as it is saved: a memory or a decision does not change what a skill does (P-008), so do not save the change as one`);
 }
 

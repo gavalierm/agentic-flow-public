@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 import { topicLine } from '../scripts/index.mjs';
 import { snapshotTopic } from '../scripts/snapshot.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { create: 2, claim: 2, 'task-copy': 2, 'task-merge': 2, release: 2, handoff: 2, thread: 2, pause: 2, resume: 2, mode: 3, standing: 3, repos: Infinity, snapshot: 2, closed: 2, move: 2, copy: 2 } });
 const [cmd, typed] = args._;
 const id = typed?.toLowerCase();
 const out = (s) => process.stdout.write(s + '\n');

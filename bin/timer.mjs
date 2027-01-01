@@ -29,7 +29,7 @@ import { run as guard } from '../hooks/pre-tool-use.mjs';
 
 /** Longer than this without a condition is a blind wait (report-32db110e): --until, mail, or --blind. */
 const BLIND_MAX_MS = 30 * 60_000;
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { cancel: 2, clear: 2, unsettled: 2 } });
 const cmd = args._[0] || (args.in !== undefined ? 'set' : 'show');
 const out = (s) => process.stdout.write(`${s}\n`);
 const line = (t) => `timer${t.standing ? ' (standing)' : ''}: ${localTime(t.at)}; then: ${t.then}${t.until ? `; until: ${t.until} (deadline ${localTime(t.deadline)})` : ''}${t.for ? ` (reply window of ${t.for})` : ''}`;

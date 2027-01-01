@@ -166,7 +166,7 @@ export function brainInit(target, { attach = false, adopt = false, remote = null
 }
 
 if ((process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) || process.argv[1]?.endsWith('brain-init.mjs')) {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2), { words: 1 });
   const [target] = args._;
   if (!target) fail('usage: brain-init.mjs <path> [--attach [--adopt]] [--remote <url>] [--project <dir>] [--persona] [--layout 1|2.0|2.1]');
   try {

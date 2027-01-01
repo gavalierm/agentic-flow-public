@@ -45,7 +45,7 @@ import { setWizard } from '../scripts/wizard.mjs';
 import { turnLifts } from '../scripts/bypass.mjs';
 import { probe, restore, connect, create, issueMailKey, setMachineMail, inventory, formatInventory, projectRoots, machineRoot, setMachineRoot, rootFile, setDomainBrain, t3ProjectDir, rootSettings } from '../scripts/project.mjs';
 
-const args = parseArgs(process.argv.slice(2), { repeat: { root: true } });
+const args = parseArgs(process.argv.slice(2), { repeat: { root: true }, words: { probe: 2, restore: 2, connect: 2, create: 2, 'domain-brain': 2, root: 2, mail: 2, inventory: 2, t3: 2, wizard: 3 } });
 const [cmd, target] = args._;
 // Roots: every --root, WORKFLOW_PROJECTS_ROOT, the saved root of this machine, ~/agentic when it exists, the root of the
 // session project; new projects go to the first.

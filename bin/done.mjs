@@ -55,7 +55,7 @@ import { pushBranch } from '../scripts/push-hook.mjs';
  */
 const verifiedPart = (v) => ` (verified: ${String(v).slice(0, 60)})${String(v).length > 60 ? `\n\nverified: ${String(v).replace(/\s+/g, ' ').trim()}` : ''}`;
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 1 });
 const out = (s) => process.stdout.write(s + '\n');
 
 /** Since when files in scratch/ belong to this unit: the last done of the topic, else the claim (P-062). */
@@ -65,7 +65,9 @@ function unitStart(ctx, id, topic) {
 }
 
 function pickTopic(ctx) {
-  if (args['topic-id']) return args['topic-id'];
+  // A topic named in the call is that topic: `done <id>` and `--topic <id>` closed the held one, whatever they named.
+  const named = args['topic-id'] || args._[0] || (typeof args.topic === 'string' ? args.topic : null);
+  if (named) return String(named).toLowerCase();
   const all = heldTopics(ctx.brainDir, ctx.thread);
   // The persona main topic (P-045) is chosen only when the thread holds nothing else.
   const held = all.some((t) => t.kind !== 'main') ? all.filter((t) => t.kind !== 'main') : all;

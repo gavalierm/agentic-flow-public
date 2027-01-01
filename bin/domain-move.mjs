@@ -8,7 +8,7 @@
 import { fail, parseArgs, toPosix } from '../scripts/util.mjs';
 import { planMove, moveDomain, finishMove } from '../scripts/domain-move.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 2 });
 const [first, second] = args._;
 const out = (s) => process.stdout.write(`${s}\n`);
 const list = (lines) => lines.map((l) => `- ${l}`).join('\n');

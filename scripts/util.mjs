@@ -494,8 +494,12 @@ export function parseFlags(argv, valued, flags, usage) {
  * --done of one handover call, the first items were lost; before it --sed and --root, each read from argv by its command).
  * `repeat[key]`: a separator joins the values into one (a list option: ',' or '; '); `true` keeps the last one and the
  * command reads them all with optionValues. Any other repeated option stops the command before it does anything.
+ * `words`: how many words without an option the command takes: a number, or { <command>: n } with the command itself
+ * counted (a command not named there takes none besides itself). A word over it stops the call as well: it was dropped
+ * without a word (report-0d7ad912: `--script a.mjs b.mjs` saved the first file and ended as saved; a text whose own
+ * quotes ended it lost its rest). Without `words` the command takes any number (a search).
  */
-export function parseArgs(argv, { help = true, repeat = {} } = {}) {
+export function parseArgs(argv, { help = true, repeat = {}, words = Infinity } = {}) {
   const args = { _: [] };
   const values = {};
   OPTION_VALUES.set(args, values);
@@ -528,6 +532,11 @@ export function parseArgs(argv, { help = true, repeat = {} } = {}) {
     if (new Set(all).size < 2 || repeat[key] === true) continue;
     if (typeof repeat[key] === 'string' && all.every((v) => typeof v === 'string')) { args[key] = all.join(repeat[key]); continue; }
     fail(`${path.basename(process.argv[1] || '')}: option --${key} is given ${all.length} times with different values and only one would be kept; give --${key} once${typeof repeat[key] === 'string' ? ' with a value' : ''}; nothing done`);
+  }
+  const most = typeof words === 'number' ? words : Object.hasOwn(words, args._[0]) ? words[args._[0]] : 1;
+  if (args._.length > most) {
+    const shown = (w) => `"${w.length > 60 ? `${w.slice(0, 59)}…` : w}"`;
+    fail(`${path.basename(process.argv[1] || '')}: no place for ${args._.slice(most).map(shown).join(', ')}: an option takes one value (a list: a,b; a text with spaces or quotes in it: one quoted value); nothing done (usage: --help)`);
   }
   return args;
 }

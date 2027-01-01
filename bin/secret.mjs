@@ -12,7 +12,7 @@ import { parseArgs, fail } from '../scripts/util.mjs';
 import { secretText, writeSecret } from '../scripts/secrets.mjs';
 import { bitwarden, listSecrets, storeFirst, syncSecrets, secretFilesOf, skipped } from '../scripts/bitwarden.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { save: 2, renew: 2, list: 2, restore: 3 } });
 const [cmd, a, b] = args._;
 const USAGE = 'usage: secret.mjs save|renew <file in local/tajomstva/> [--key <NAME>] < <value> | list [<word>] | restore <name> <file> | sync';
 const out = (s) => process.stdout.write(`${s}\n`);

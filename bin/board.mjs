@@ -29,7 +29,7 @@ import { createBoardServer, boardConfig, writeBoardConfig, boardFile, BOARD_HOST
 import { boardLink, pageRequest, boardUrl, publicUrl, boardHost, lanLinks, pageLink, alive, flowVersion, fileOutsideLoads, outsideLine } from '../scripts/board/link.mjs';
 import { ASK_MARK } from '../scripts/consent.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { page: 2, share: 2, public: 2, lan: 2, link: 2 } });
 const cmd = args._[0];
 const root = typeof args.root === 'string' ? args.root : null;
 /** The link of this machine, then the links in the local network (`lan`), one a line. */

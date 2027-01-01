@@ -34,7 +34,7 @@ import { confirmIssue, reopenIssue, watchIssues, undeliveredIssues, undeliveredF
 // gets fixed; an error of a domain's own work, tool or skill is the scope of that skill, its lesson stays in the brain.
 const REPORT_LINE = 'an error of the workflow or the mail (script, hook, workflow skill): then report it to the workflow maintainer: error.mjs report --title "<short>" --text "chyba: ...; príčina: ...; uložené: ..." (--skill <name> when a skill works around it); only its line "reported: ..." means reported. An error of your own work, tool or domain skill: do not report it, the lesson stays in this brain (P-003)';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { check: Infinity, resolve: Infinity, restore: 2, confirm: 2, reopen: 2 } });
 const [cmd, arg] = args._;
 const out = (s) => process.stdout.write(s + '\n');
 

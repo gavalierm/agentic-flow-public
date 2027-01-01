@@ -56,7 +56,7 @@ const FINAL_STATUSES = ['done', 'discarded', 'superseded', 'undelivered'];
 /** State of a reply; one sent without a state (a client from before reply states) is final. */
 const replyStateOf = (m) => (STATES.includes(m.reply_state) ? m.reply_state : FINAL_STATE);
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { register: 2 } });
 const [cmd, positional] = args._;
 const out = (s) => process.stdout.write(s + '\n');
 const ids = () => [].concat(args.id === undefined ? [] : args.id).flatMap((v) => String(v).split(',')).filter(Boolean);

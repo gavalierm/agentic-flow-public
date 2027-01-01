@@ -179,7 +179,7 @@ test('off the machine of the approver: their dialog is no yes, a stamped message
   try {
     withApprover(fx);
     const now = new Date().toISOString();
-    const state = (stamped = []) => { const f = threadStateFile(fx.brain, 'sa3'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa3', turn_source: 'operator', turn_started_at: '2026-12-15T18:00:00.000Z', dialog_approved_at: now, dialog_lifts: [{ at: now, text: 'Zmeniť skills.approver „Jana“ „Peter“ skills.approver_machine „jana-pc“ „other-pc“?\nZmeniť' }], stamped })); };
+    const state = (stamped = []) => { const f = threadStateFile(fx.brain, 'sa3'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ thread: 'sa3', turn_source: 'operator', turn_started_at: '2026-12-15T18:00:00.000Z', dialog_approved_at: now, dialog_lifts: [{ at: now, text: 'Zmeniť skills.approver „Jana“ „Peter“ skills.approver_machine „jana-pc“ „other-pc“ skills.free_edits „sa-far“?\nZmeniť' }], stamped })); };
     const at = (machine, judge) => ({ env: { WORKFLOW_MACHINE_ID: machine, ...(judge ? { WORKFLOW_OVERLAP_JUDGE: 'on', WORKFLOW_OVERLAP_JUDGE_CMD: `cat > ${path.join(fx.root, 'asked.txt')}; echo '${JSON.stringify({ overlaps: [], ...judge })}'` } : {}) } });
     const save = (extra, opts = at('other-pc')) => fx.run('save.mjs', ['skill', 'sa-far', '--origin', 'routine', ...extra], opts);
     const fresh = ['--description', 'Použi, keď skúšaš schválenie na inom stroji.', '--content', 'Urob krok jeden.\n\nnie ručne, lebo sa zabudne krok'];
@@ -227,6 +227,18 @@ test('off the machine of the approver: their dialog is no yes, a stamped message
     // the other ways to the same file and to the policy
     assert.match(fx.run('save.mjs', ['skill', 'sa-far', '--remove', '--reason', 'netreba'], at('other-pc')).out, /its removal needs the approval of Jana/);
     assert.match(fx.run('brain.mjs', ['write', 'skills/agentic/sa-far/SKILL.md', '--message', 'x', '--content', 'x'], at('other-pc')).out, /only by save\.mjs skill/);
+    // Operator 2027-01-01: the approver leaves the edits of one skill to the agent; only on their machine, only a saved skill.
+    const edit = (machine, n) => fx.run('save.mjs', ['skill', 'sa-far', '--origin', 'routine', '--content', `Urob krok ${n} a skontroluj výsledok.\n\nnie naslepo, lebo sa stratia dáta`, '--replace'], at(machine));
+    assert.match(edit('jana-pc', 1).out, /only with the approval of Jana[\s\S]*approver --free sa-far/);
+    assert.match(fx.run('brain.mjs', ['approver', '--free', 'sa-far'], at('other-pc')).out, /only a thread on jana-pc changes it/);
+    assert.match(fx.run('brain.mjs', ['approver', '--free', 'sa-none'], at('jana-pc')).out, /no saved skill sa-none/);
+    assert.match(fx.run('brain.mjs', ['approver', '--free', 'sa-far'], { env: { ...at('jana-pc').env, WORKFLOW_THREAD_ID: 'agent' } }).out, /skills\.free_edits/, 'an agent does not free a skill by itself');
+    r = fx.run('brain.mjs', ['approver', '--free', 'sa-far'], at('jana-pc'));
+    assert.match(r.out, /edits without approval there: sa-far/, r.out);
+    r = edit('jana-pc', 2);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /tell the operator in your reply, in one sentence, what changed in skill sa-far/);
+    assert.match(edit('other-pc', 3).out, /only with the approval of Jana/, 'another machine still asks');
     const approver = (machine) => fx.run('brain.mjs', ['approver', 'Peter', '--machine', 'other-pc'], at(machine));
     assert.match(approver('other-pc').out, /only a thread on jana-pc changes it/, 'a yes in a dialog of the other machine does not hand the approval over');
     r = approver('jana-pc');

@@ -12,7 +12,7 @@ import { parseArgs, fail } from '../scripts/util.mjs';
 import { loadContext } from '../scripts/config.mjs';
 import { printedWorkDir } from '../scripts/topic-files.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: 0 });
 try {
   const ctx = loadContext({ project: typeof args.project === 'string' ? args.project : undefined, requireBrain: false });
   const dir = printedWorkDir(ctx, { main: !!args.main, helper: !!args.helper, backup: !!args.backup });

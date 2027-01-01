@@ -131,7 +131,7 @@ export function devPluginDirs(value = process.env.CLAUDE_CODE_PLUGIN_DIRS || '')
 }
 
 if (process.argv[1]?.endsWith('adapter.mjs')) {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2), { words: 1 });
   const [harness] = args._;
   if (args.version) {
     process.stdout.write(`workflow ${shortSha(PLUGIN_ROOT)}\n`);

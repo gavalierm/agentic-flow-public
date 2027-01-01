@@ -12,7 +12,7 @@ import { loadContext } from '../scripts/config.mjs';
 import { domainRootBrainDir } from '../scripts/layout.mjs';
 import { DOMAIN_ICON, ROOT_ICON, iconSvg, monogramSvg, findRepoIcon, hasDomainIcon, writeDomainIcon, syncDomainIcon, t3ProjectIcon, missingIconLine } from '../scripts/domain-icon.mjs';
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs(process.argv.slice(2), { words: { set: 2 } });
 const cmd = args._[0];
 if (!['status', 'set', 'monogram', 't3'].includes(cmd)) fail('usage: domain-icon.mjs status | set <file> | monogram [--text XY] [--color name|#hex] | t3   [--project <domain root>]');
 

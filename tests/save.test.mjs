@@ -187,6 +187,17 @@ test('handover: an unknown option or no content is refused and the current hando
     assert.equal(fx.read('topics/hh/handover.md'), before);
     assert.equal(fx.run('save.mjs', ['handover', 'hh', '--done', 'first item', '--done', 'second item']).status, 0);
     assert.match(fx.read('topics/hh/handover.md'), /first item[\s\S]*second item/);
+    // report-0d7ad912: a word the command has no place for was dropped (`--script a.mjs b.mjs` saved only a.mjs, as a success)
+    const files = ['first.mjs', 'second.mjs'].map((n) => { const f = path.join(fx.project, n); fs.writeFileSync(f, '// Prints one line: the sample script of this test, run it by hand.\nconsole.log(1);\n'); return f; });
+    r = fx.run('save.mjs', ['skill', 'two-files', '--description', 'Použi pri dvoch súboroch', '--content', 'x', '--origin', 'routine', '--script', ...files]);
+    assert.equal(r.status, 1, r.out); assert.match(r.stderr, /no place for ".*second\.mjs": .*a list: a,b.*nothing done/);
+    assert.ok(!fs.existsSync(path.join(fx.brain, 'skills', 'two-files')));
+    // The same with a topic named to done: the held one was closed whatever the call named.
+    for (const named of [['--topic', 'another'], ['another', '--topic']]) {
+      r = fx.run('done.mjs', [...named, '--verified', 'x', '--knowledge', 'nic nové']);
+      assert.notEqual(r.status, 0, r.out);
+      assert.ok(fx.exists('topics/hh/handover.md'), 'the held topic stays');
+    }
   } finally { fx.cleanup(); }
 });
 
