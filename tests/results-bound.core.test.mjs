@@ -63,7 +63,12 @@ test('a saved result follows its work file; shown, cited and older same-name wor
     write(tmp(fx, 't1', 'velkosti.html'), 'new, marked invalid\n');
     write(tmp(fx, 't1', 'stranka.html'), '<p>v2</p>\n');
     write(tmp(fx, 't1', 'pomocny.txt'), 'intermediate\n');
+    // report-ccf81a90: screenshots named as evidence, of this topic and of another one, went into git with names of customers.
+    for (const t of ['t1', 'ina']) write(tmp(fx, t, `snimky/${t}-1.png`), 'PNG\0\0');
+    write(tmp(fx, 'ina', 'zistenia.md'), 'x\n');
+    assert.equal(fx.run('save.mjs', ['handover', 't1', '--done', 'snímky tmp/snimky/*.png, topics/ina/tmp/snimky/*.png a topics/ina/tmp/zistenia.md']).status, 0);
     stop(fx);
+    for (const f of ['t1-1.png', 'ina-1.png', 'zistenia.md']) assert.ok(!fx.exists(`topics/t1/${f}`), `${f} is not put into git`);
     assert.equal(inGit(fx, 'topics/t1/register.json'), '{"types":2}');
     assert.equal(inGit(fx, 'topics/t1/stranka.html'), '<p>v2</p>', 'a republished page follows its source');
     assert.equal(inGit(fx, 'topics/t1/gen-page.mjs'), 'console.log(1)', 'a work file the handover cites is saved');
@@ -115,6 +120,7 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     assert.equal(r0.status, 0, r0.out);
     // b1 cites its own work file too, named against P-049 (a project 2026-11-18: it refused the close of a1).
     write(tmp(fx, 'b1', 'SKILL-navrh.md'), '# Návrh\n');
+    write(tmp(fx, 'a1', 'merania/m2.png'), 'PNG\0\0');
     r0 = fx.run('save.mjs', ['handover', 'b1', '--task', 'T', '--done', `podklady: ${path.basename(fx.brain)}/topics/a1/tmp/nazvoslovie/podklady.md; návrh tmp/SKILL-navrh.md; dáta tmp/data-web.json, skripty tmp/skripty/crops.mjs a tint.mjs, merania tmp/merania/*.png, pomocné tmp/_pomocne/ a tmp/prazdny/`, '--next', ''], other);
     assert.equal(r0.status, 0, r0.out);
     // report-3223e224, report-acf4fde1: b1 names folders of its own that are gone (the helper folder goes with every
@@ -145,6 +151,13 @@ test('done --topic saves before the work files end: a cited folder refuses the c
     r = fx.run('done.mjs', [...DONE, '--topic-id', 'a1']);
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /\? podklady\.md/, 'the saved result goes to the triage');
+    assert.ok(!repoFiles(fx).includes('topics/b1/m2.png') && !repoFiles(fx).includes('topics/a1/m2.png'), 'a cited image is not put into git');
+    const triage = path.join(fx.project, 'triage.txt');
+    fs.writeFileSync(triage, 'zanikne podklady.md\n');
+    r = fx.run('done.mjs', [...DONE, '--topic-id', 'a1', '--triage', triage]);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(fs.existsSync(tmp(fx, 'a1', 'merania/m2.png')), 'it stays on the machine');
+    assert.ok(!fs.existsSync(tmp(fx, 'a1', 'merania/poznamka.txt')), 'the other work files end');
   } finally { fx.cleanup(); }
 });
 

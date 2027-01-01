@@ -25,7 +25,7 @@ import { maxBytes, normalizeName } from './materialy.mjs';
 import { readArtifacts, pagePublish } from './artifacts.mjs';
 import { toPosix, git, escapeRe } from './util.mjs';
 import { resultsRepo, contentWrite } from './target.mjs';
-import { sensitiveContent } from './secrets.mjs';
+import { sensitiveContent, isBinary } from './secrets.mjs';
 
 export const RESULTS_FIELD = 'results';
 const SKIP = new Set(['node_modules', '.git', '.cache', '__pycache__', '.venv']);
@@ -278,7 +278,7 @@ export function countFiles(dir) {
  * brain ops after (the data before the record that names it); hasWrites says whether there is anything to write.
  */
 export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [], handover = null, onlyExtra = false, now = Date.now() } = {}) {
-  const empty = { ops: [], repo: null, saved: [], skipped: [], dirs: [] };
+  const empty = { ops: [], repo: null, saved: [], skipped: [], dirs: [], unread: [] };
   if (!resultsActive(brainDir) || !id || !readTopicRecord(brainDir, id)) return empty;
   const L = layoutOf(brainDir);
   const topicDir = dataPath(brainDir, 'topics', id);
@@ -291,7 +291,9 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
   const repoOps = [];
   // The ops of the results: of the project repo, or of the brain.
   const data = store.repo ? repoOps : ops;
-  const done = (rest = {}) => ({ ops, repo: store.repo ? { ...store.repo, ops: repoOps } : null, saved, skipped, ...rest });
+  // Cited files the check cannot read: done --topic leaves them on this machine for a while (shown-images.mjs).
+  const unread = () => Object.values(bindings).filter((b) => b?.from && b.refused?.unread).map((b) => path.join(brainDir, ...b.from.split('/')));
+  const done = (rest = {}) => ({ unread: unread(), ops, repo: store.repo ? { ...store.repo, ops: repoOps } : null, saved, skipped, ...rest });
   const saved = [];
   const skipped = [];
   const at = new Date(now).toISOString();
@@ -345,10 +347,13 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
       // form the content check knows (report-8ea2b716, 2026-12-31). 50 of 48 846 work files of all brains are closed.
       const closed = ((statOf(path.join(brainDir, ...b.from.split('/')))?.mode ?? 0o777) & 0o077) === 0;
       if (b.refused?.sha === h && !!b.refused.closed === closed) return;
-      const why = closed ? 'closed to its owner (mode 600)' : sensitiveContent(src);
+      // An image, a PDF or an archive is not readable for the check: screenshots of a live app with the names of customers
+      // went into git because a handover named them as evidence (report-ccf81a90, 2027-01-01; 109 such files so far).
+      const unread = !closed && isBinary(src);
+      const why = closed ? 'closed to its owner (mode 600)' : unread ? 'no text to check for personal data (an image, PDF, archive)' : sensitiveContent(src);
       if (why) {
-        bindings[n] = { ...b, refused: { sha: h, why, ...(closed ? { closed } : {}) } };
-        skipped.push({ from: b.from, reason: `${why}: not put into git; save a copy without it (save.mjs result), else it stays in tmp/` });
+        bindings[n] = { ...b, refused: { sha: h, why, ...(closed ? { closed } : {}), ...(unread ? { unread } : {}) } };
+        skipped.push({ from: b.from, reason: unread ? `${why}: stays in tmp/, evidence needs nothing more; only a result without personal data: save.mjs result` : `${why}: not put into git; save a copy without it (save.mjs result), else it stays in tmp/` });
         return;
       }
     }
@@ -388,7 +393,9 @@ export function syncResults(brainDir, id, { ctx = null, policy = {}, extra = [],
   // work (a project 2026-11-18: a downloaded page, a test CSV and a 60 MB export were copied into git). An explicit save
   // (save.mjs result) or a page shown to the operator still binds it; a binding made before stays.
   const bound = byFrom();
-  for (const f of cited.files) if (bound.has(tmpOwner(brainDir, f)?.from) || !throwawayWork(tmpOwner(brainDir, f)?.rel)) bind(f, 'handover');
+  // A work file of another topic is that topic's: its done --topic saves it here before it ends (saveBeforeClose), until
+  // then the path is good and a copy would only double it.
+  for (const f of cited.files) { const o = tmpOwner(brainDir, f); if (bound.has(o?.from) || (o?.topic === id && !throwawayWork(o.rel))) bind(f, 'handover'); }
   // Older results without a binding: the one work file of the same name is their source; none = checked (from null).
   let names = null;
   const unbound = savedNames().filter((n) => !(n in bindings));
@@ -546,7 +553,10 @@ export function shownFile(input) {
 export function savedLine(id, res) {
   const parts = [];
   if (res.saved.length) parts.push(`results of ${id} saved from the work files (P-078)${res.repo ? ` into ${res.repo.name}/${dataRel(res.repo.dir, 'topics')}/${id}/ (the repo of its project)` : ''}: ${res.saved.slice(0, 6).map((s) => `${s.name} <- ${s.from} (${s.via}${s.fresh ? ', new' : ''})`).join(', ')}${res.saved.length > 6 ? `, … (+${res.saved.length - 6})` : ''}`);
-  if (res.skipped.length) parts.push(`not saved: ${res.skipped.slice(0, 3).map((s) => `${s.from} (${s.reason})`).join(', ')}`);
+  for (const reason of [...new Set(res.skipped.map((s) => s.reason))].slice(0, 3)) {
+    const of = res.skipped.filter((s) => s.reason === reason).map((s) => s.from);
+    parts.push(`not saved: ${of.slice(0, 3).join(', ')}${of.length > 3 ? `, … (+${of.length - 3})` : ''} (${reason})`);
+  }
   if (res.moved?.length) parts.push(`${res.moved.length} result(s) of ${id} move from the brain to ${res.repo.name} (the data of a topic belongs to the repo of its project; the brain copy is removed by a later sync)`);
   if (res.byHand?.length) parts.push(`results of ${id} changed by hand are committed as they are: ${res.byHand.slice(0, 6).map((r) => `${r.name}${r.removed ? ' (removed)' : ''}`).join(', ')}; the history of git keeps the state before. Next time save a result with save.mjs result and remove one with brain.mjs remove, not with rm or cp in the topic folder (P-040)`);
   return parts.length ? parts.join('; ') : null;

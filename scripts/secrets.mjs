@@ -259,12 +259,15 @@ export function findPersonalData(text) {
   return found.iban + found.account + found.phone + found.email >= PERSONAL_MIN ? found : null;
 }
 
+/** A file without text (an image, a PDF, an archive): a NUL in its first 8 KB. No content check reads it. */
+export const isBinary = (buf) => buf.subarray(0, 8192).includes(0);
+
 /**
  * Why a file must not go into git without a decision of the agent, or null: a secret or a list of personal data. A binary
  * file (a NUL in its first 8 KB) is not read. The automatic saves of results (P-078) ask it; save.mjs result does not.
  */
 export function sensitiveContent(buf) {
-  if (!buf?.length || buf.subarray(0, 8192).includes(0)) return null;
+  if (!buf?.length || isBinary(buf)) return null;
   const text = buf.toString('utf8');
   // A token format only: an assignment (`token = '…'`) is the CSRF token or the public key of a downloaded page (11 of
   // 1094 saved results, 2026-12-15), not a credential of the operator.

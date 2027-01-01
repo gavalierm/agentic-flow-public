@@ -16,7 +16,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { PLUGIN_ROOT, machineConfigDir, readJson, writeJson, realPathLoose } from '../util.mjs';
 import { dataRel } from '../layout.mjs';
-import { sensitiveContent, findPersonalData, heldSecrets } from '../secrets.mjs';
+import { sensitiveContent, findPersonalData, heldSecrets, isBinary } from '../secrets.mjs';
 import { RASTER } from '../domain-icon.mjs';
 import { boardUrl, PAGE_FILE_RE } from './link.mjs';
 import { PAGE_CSP, htmlPage, pageText } from './page.mjs';
@@ -45,7 +45,7 @@ export const shareLink = (r, env = process.env) => { const url = boardUrl(env); 
 /** When the last share of the file was revoked: an older consent does not share it again. '' for never. */
 export const revokedAt = (file, env = process.env) => records(env).filter((r) => r.file === realPathLoose(file) && r.revoked).map((r) => r.revoked).sort().pop() || '';
 
-const isText = (buf) => !buf.subarray(0, 8192).includes(0);
+const isText = (buf) => !isBinary(buf);
 /** The content of a shared file: its file, else (a page or a text) what git keeps of it; null when it is gone. */
 function content(file, { brains, repos }) {
   try { return fs.statSync(file).size > TEXT_MAX ? { file, buf: null } : { file, buf: fs.readFileSync(file) }; } catch { /* gone or moved */ }

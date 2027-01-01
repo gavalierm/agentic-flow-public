@@ -24,7 +24,7 @@ import { domainRepos, repoWorktrees } from '../repo-knowledge.mjs';
 import { diskBytes } from '../leftovers.mjs';
 import { BACKUP_DIRS, BACKUP_KEEP } from '../work-classes.mjs';
 import { DONE, QUESTION, WAITING } from '../topic-state.mjs';
-import { IMAGE_RE, SHOWN_KEEP_DAYS } from '../shown-images.mjs';
+import { KEPT_RE, SHOWN_KEEP_DAYS } from '../shown-images.mjs';
 
 /** Work files of an open topic nobody changed for this long are to sort (the board's own threshold, no rule of the flow). */
 export const COLD_DAYS = 7;
@@ -100,7 +100,7 @@ export function scanDomain(b, { now = Date.now() } = {}) {
     const ended = !states.has(id) && id !== MAIN;
     walk(dir, (p, st, segs) => {
       const bytes = diskBytes(st, seen);
-      if (ended && tmpName && segs[0] === tmpName && IMAGE_RE.test(p)) { shown.bytes += bytes; shown.files += 1; }
+      if (ended && tmpName && segs[0] === tmpName && KEPT_RE.test(p)) { shown.bytes += bytes; shown.files += 1; }
       else if (tmpName && segs[0] === tmpName) {
         const [label, isExport, isBackup] = material(segs.slice(1), st);
         (mat[label] ||= { b: 0, n: 0 }).b += bytes; mat[label].n += 1;

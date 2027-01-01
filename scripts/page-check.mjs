@@ -155,6 +155,17 @@ function parseCss(text, rules, media = 'all') {
   }
 }
 
+const NTH = /^(first|last|only|nth)-(last-)?(child|of-type)$/;
+/** `2n+1`, `odd`, `3` as [step, offset], or null for a form not followed (`of <selector>`). */
+function nthOf(arg) {
+  const t = arg.replace(/\s+/g, '').toLowerCase();
+  if (t === 'odd') return [2, 1];
+  if (t === 'even') return [2, 0];
+  const m = /^(?:([+-]?\d*)n)?([+-]?\d+)?$/.exec(t);
+  if (!m || !t) return null;
+  return [m[1] === undefined ? 0 : /\d/.test(m[1]) ? Number(m[1]) : Number(`${m[1]}1`), Number(m[2] || 0)];
+}
+
 /** A selector as compounds from left to right, or null when it uses a form that is not followed here (the rule is left out). */
 function compileSelector(text) {
   const parts = [];
@@ -163,15 +174,15 @@ function compileSelector(text) {
   let comb = ' ';
   let i = 0;
   const sel = text.trim();
-  const compound = () => ({ comb, tag: null, id: null, classes: [], attrs: [], nots: [], root: false });
+  const compound = () => ({ comb, tag: null, id: null, classes: [], attrs: [], nots: [], any: [], nth: [], root: false });
   let cur = compound();
   let empty = true;
   const push = () => { if (!empty) { parts.push(cur); comb = ' '; cur = compound(); cur.comb = ' '; empty = true; } };
   while (i < sel.length) {
     const c = sel[i];
     if (/\s/.test(c)) { push(); i += 1; continue; }
-    if (c === '>') { push(); comb = '>'; cur.comb = '>'; i += 1; continue; }
-    if (c === '+' || c === '~' || c === '&') return null;
+    if (c === '>' || c === '+' || c === '~') { push(); comb = c; cur.comb = c; i += 1; continue; }
+    if (c === '&') return null;
     cur.comb = comb;
     const word = /^[\w-]+/.exec(sel.slice(i + 1))?.[0] || '';
     if (c === '*') { empty = false; i += 1; }
@@ -196,7 +207,20 @@ function compileSelector(text) {
       }
       if (double || name === 'before' || name === 'after') { if (name !== 'before' && name !== 'after') return null; pseudoEl = name; spec += 1; }
       else if (name === 'root') { cur.root = true; spec += 10; }
-      else if (name === 'not') { const inner = compileSelector(arg || ''); if (!inner || inner.parts.length !== 1 || inner.pseudoEl) return null; cur.nots.push(inner.parts[0]); spec += inner.spec; }
+      else if (['not', 'is', 'where', 'matches'].includes(name)) {
+        const list = splitTop(arg || '', ',').map(compileSelector);
+        // A form not followed inside :is() matches nothing (a state as :hover is not on); inside :not() the rule is left out.
+        const known = list.filter((x) => x && !x.pseudoEl);
+        if (name === 'not' && known.length !== list.length) return null;
+        if (name === 'not') cur.nots.push(...known.map((x) => x.parts)); else cur.any.push(known.map((x) => x.parts));
+        if (name !== 'where') spec += Math.max(0, ...known.map((x) => x.spec));
+      } else if (NTH.test(name)) {
+        const [, only, last, type] = NTH.exec(name);
+        const f = arg === null ? [0, 1] : nthOf(arg);
+        if (!f) return null;
+        for (const end of only === 'only' ? [false, true] : [!!last || only === 'last']) cur.nth.push({ f, end, type: type === 'of-type' });
+        spec += 10;
+      }
       // What a row holds is not followed: for the text a rule adds (::after) it counts as holding.
       else if (name === 'has') { cur.has = true; spec += 10; }
       else return null;
@@ -226,13 +250,24 @@ const matchCompound = (el, c, root) => {
     if (a.op === '*=' && !v.includes(a.value)) return false;
     if (a.op === '|=' && v !== a.value && !v.startsWith(`${a.value}-`)) return false;
   }
-  return !c.nots.some((n) => matchCompound(el, n, root));
+  if (c.nots.some((parts) => matches(el, parts, root))) return false;
+  if (!c.any.every((list) => list.some((parts) => matches(el, parts, root)))) return false;
+  return c.nth.every(({ f: [step, offset], end, type }) => {
+    const all = siblings(el).filter((e) => !type || e.tag === el.tag);
+    const at = (end ? all.length - all.indexOf(el) : all.indexOf(el) + 1) - offset;
+    return step ? at % step === 0 && at / step >= 0 : at === 0;
+  });
 };
+const siblings = (el) => (el.parent ? el.parent.children.filter((e) => typeof e !== 'string') : [el]);
 
 function matches(el, parts, root, at = parts.length - 1) {
   if (!matchCompound(el, parts[at], root)) return false;
   if (!at) return true;
   if (parts[at].comb === '>') return matches(el.parent, parts, root, at - 1);
+  if (parts[at].comb === '+' || parts[at].comb === '~') {
+    const before = siblings(el).slice(0, siblings(el).indexOf(el));
+    return (parts[at].comb === '+' ? before.slice(-1) : before).some((e) => matches(e, parts, root, at - 1));
+  }
   for (let up = el.parent; up; up = up.parent) if (matches(up, parts, root, at - 1)) return true;
   return false;
 }

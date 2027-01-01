@@ -6,7 +6,7 @@
 // The brain itself is no such repo: its checkout is the clone of the workflow (O8), brainWrite keeps writing it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, gitRetry, gitRemote, gitRemoteStart, toPosix, dropStaleGitLocks, SETTLE_CONFLICT } from './util.mjs';
+import { git, gitRemote, gitRemoteStart, toPosix, dropStaleGitLocks, SETTLE_CONFLICT } from './util.mjs';
 import { WORKTREES_DIR, mainCheckout } from './config.mjs';
 import { withLock } from './brain.mjs';
 
@@ -147,7 +147,7 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
     rels.push(rel);
   }
   const result = { committed: false, sha: null, pushed: false, branch, clone: dir, notes: [] };
-  const add = gitRetry(['add', '-A', '--', ...rels], { cwd: dir, env });
+  const add = git(['add', '-A', '--', ...rels], { cwd: dir, env });
   if (!add.ok) { drop(); throw new Error(`${name}: git add failed: ${firstLine(add.stderr)}`); }
   try { if (index) index(dir); } catch (err) { drop(); throw err; }
   if (git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) {
@@ -157,7 +157,7 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
     return overlap ? Promise.resolve(result) : result;
   }
   // `message` as a function: read after `ops`, which may set what it names (the number of a decision, repo-knowledge.mjs).
-  const commit = gitRetry(['commit', '--quiet', '-m', typeof message === 'function' ? message() : message], { cwd: dir, env });
+  const commit = git(['commit', '--quiet', '-m', typeof message === 'function' ? message() : message], { cwd: dir, env });
   if (!commit.ok) {
     // The repo refused the commit (its own pre-commit hook, mostly): the same tree is refused again, so `refused` tells the
     // caller not to write it a second time (report-b06e5017, 2026-12-22: the second run of a 22 s hook of the repo's tests
@@ -181,7 +181,7 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
       f = fetch();
       if (!f.ok) { drop(); throw remoteError(`${name}: pull after a refused push failed, nothing written: ${firstLine(f.stderr)}`); }
       const renv = { ...env, GIT_EDITOR: 'true' };
-      let rebase = gitRetry(['rebase', '--quiet', `origin/${start()}`], { cwd: dir, env: renv });
+      let rebase = git(['rebase', '--quiet', `origin/${start()}`], { cwd: dir, env: renv });
       for (let step = 0; !rebase.ok && step < 20; step++) {
         const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: dir }).stdout.split('\n').filter(Boolean);
         const other = unmerged.filter((u) => !indexFiles.includes(u));
@@ -195,13 +195,13 @@ function cloneWriteLocked(repoDir, dir, { branch, base, ops, message, env, index
         if (index) index(dir);
         result.notes.push(`${unmerged.join(', ')}: conflict with origin, generated again`);
         const empty = git(['diff', '--cached', '--quiet'], { cwd: dir }).ok;
-        rebase = gitRetry(['rebase', empty ? '--skip' : '--continue'], { cwd: dir, env: renv });
+        rebase = git(['rebase', empty ? '--skip' : '--continue'], { cwd: dir, env: renv });
       }
       if (!rebase.ok) { git(['rebase', '--abort'], { cwd: dir }); drop(); throw new Error(`${name}: rebase onto origin failed, nothing written: ${firstLine(rebase.stderr)}`); }
       // A rebase that merged the index by lines without a conflict: written again from the merged files.
       if (index) {
         index(dir);
-        if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) gitRetry(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
+        if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) git(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
       }
     }
     result.pushed = true;
@@ -285,7 +285,7 @@ function cloneMergeLocked(repoDir, dir, { branch, from, message, env, index, ind
     const co = resetClone(dir, branch);
     if (!co.ok) throw new Error(`${name}: own clone not on origin/${branch}, nothing merged: ${firstLine(co.stderr)}`);
     if (git(['merge-base', '--is-ancestor', `origin/${from}`, 'HEAD'], { cwd: dir }).ok) return { merged: false, already: true, sha: git(['rev-parse', '--short', 'HEAD'], { cwd: dir }).stdout, notes };
-    const merge = gitRetry(['merge', '--no-ff', '--quiet', '-m', message, `origin/${from}`], { cwd: dir, env: { ...env, GIT_EDITOR: 'true' } });
+    const merge = git(['merge', '--no-ff', '--quiet', '-m', message, `origin/${from}`], { cwd: dir, env: { ...env, GIT_EDITOR: 'true' } });
     if (!merge.ok) {
       const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: dir }).stdout.split('\n').filter(Boolean);
       const other = unmerged.filter((u) => !indexFiles.includes(u));
@@ -296,11 +296,11 @@ function cloneMergeLocked(repoDir, dir, { branch, from, message, env, index, ind
       }
       index(dir);
       notes.push(`${unmerged.join(', ')}: conflict, generated again`);
-      const done = gitRetry(['commit', '--quiet', '--no-edit'], { cwd: dir, env });
+      const done = git(['commit', '--quiet', '--no-edit'], { cwd: dir, env });
       if (!done.ok) { git(['merge', '--abort'], { cwd: dir }); resetClone(dir, branch); throw new Error(`${name}: merge commit refused, nothing merged: ${firstLine(done.stderr || done.stdout)}`); }
     } else if (index) {
       index(dir);
-      if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) gitRetry(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
+      if (!git(['diff', '--cached', '--quiet'], { cwd: dir }).ok) git(['commit', '--quiet', '--amend', '--no-edit'], { cwd: dir, env });
     }
     const push = gitRemote(['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { cwd: dir, env });
     if (push.ok) break;

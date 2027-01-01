@@ -299,3 +299,36 @@ test('the removal of a closed topic that a stopped close left uncommitted is com
     assert.equal(fs.readFileSync(path.join(fx.brain, 'other.txt'), 'utf8'), 'by hand\n', 'the file by hand is not touched');
   } finally { fx.cleanup(); }
 });
+
+test('the git index held by another git: the write waits; one that fails leaves disk and index alike, and what it could not put back the next write settles', () => {
+  const fx = setup3({ thread: 'b3' });
+  try {
+    const lock = path.join(fx.brain, '.git', 'index.lock');
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const bin = path.join(fx.root || path.dirname(fx.brain), 'shim');
+    fs.mkdirSync(bin);
+    // HELD_MODE: `once` = the add of INDEX.md finds the lock and it is gone right after; `on` = the lock stays.
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$HELD_MODE $*" in\n  once*"add -- INDEX.md") echo "fatal: Unable to create '${lock}': File exists." >&2; exit 128;;\n  on*"add -- INDEX.md") : > '${lock}';;\nesac\nexec '${real}' "$@"\n`);
+    fs.chmodSync(path.join(bin, 'git'), 0o755);
+    const write = (n, mode = '') => fx.run('brain.mjs', ['write', `decisions/d-000${n}.md`, '--message', `D-000${n}`, '--content', `---\nkey: d-000${n}\nrelates_to: [d-0001]\n---\n# Rozhodnutie ${n}\n`], { env: { PATH: `${bin}:${process.env.PATH}`, HELD_MODE: mode } });
+    const status = () => fx.git(fx.brain, 'status', '--porcelain');
+
+    spawn('sh', ['-c', `: > '${lock}'; sleep 0.5; rm -f '${lock}'`], { stdio: 'ignore' });
+    let r = write(1);
+    assert.equal(r.status, 0, r.out);
+
+    r = write(2, 'once');
+    assert.equal(r.status, 1, r.out);
+    assert.equal(status(), '', 'nothing left, neither on disk nor in the index');
+
+    r = write(3, 'on');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stderr, /not put back yet/);
+    assert.ok(fx.exists('decisions/d-0003.md'), 'the file stays while the index lists it');
+    fs.rmSync(lock);
+    r = write(4);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(status(), '');
+    assert.doesNotMatch(fx.git(fx.brain, 'show', '--name-only', '--format=', 'HEAD'), /d-0003/);
+  } finally { fx.cleanup(); }
+});

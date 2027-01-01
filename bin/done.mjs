@@ -41,7 +41,7 @@ import { PROJECT_KNOWLEDGE, REPO_HANDOVER } from '../scripts/repo-knowledge.mjs'
 import { scratchReminder, citedScratch, topicResultsLabel } from '../scripts/materialy.mjs';
 import { resultsActive, syncResults, citedWork, tmpOwner, savedLine, countFiles, hasWrites, writeRepoResults, resultsHome } from '../scripts/results.mjs';
 import { readTopics } from '../scripts/records.mjs';
-import { shownImages, shownTargets } from '../scripts/shown-images.mjs';
+import { shownImages, shownTargets, recordShown } from '../scripts/shown-images.mjs';
 import { handoverTask, confirmRefusal, bellRefusal, ownStepRequested, removeTopicTmp, parseTypeTriage, typeTriageListing, UNCLEAR, NEW_TYPE } from '../scripts/triage.mjs';
 import { hasTypeTriage, targetRepos, targetRepoDir, targetBranch, targetProtected, topicBranch, contentBranch, contentWrite, contentWhere, outputTypes, withTopicHeader, onOrigin, mergedInto, mergeRequest } from '../scripts/target.mjs';
 import { cloneMerge, fastForwardCheckout } from '../scripts/own-clone.mjs';
@@ -346,10 +346,13 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
   const mine = (abs) => tmpOwner(ctx.brainDir, abs)?.topic === id;
   const writes = [];
   const dirs = [];
+  // Cited files the check for personal data cannot read (images) are not in git: they stay on this machine for a while.
+  const keep = [];
   if (own) {
     const res = syncResults(ctx.brainDir, id, { ctx, policy: ctx.policy });
     if (hasWrites(res)) writes.push({ id, res });
     for (const d of res.dirs.filter(mine)) dirs.push({ by: id, dir: d });
+    keep.push(...res.unread.filter(mine));
   }
   for (const t of readTopics(ctx.brainDir).filter((x) => x.id !== id && x.state !== 'closed')) {
     // A `tmp/…` path the other topic has no file for names a work file of this one when its handover names this topic
@@ -360,7 +363,9 @@ function saveBeforeClose(ctx, id, { own = true } = {}) {
     if (!files.length) continue;
     const res = syncResults(ctx.brainDir, t.id, { ctx, policy: ctx.policy, handover: t.handover, extra: files.map((abs) => ({ abs, via: 'handover' })), onlyExtra: true });
     if (hasWrites(res)) writes.push({ id: t.id, res });
+    keep.push(...res.unread.filter(mine));
   }
+  recordShown(ctx.brainDir, ctx.thread, keep);
   if (writes.length) {
     const message = `done --topic ${id}: results saved from the work files before they end (P-078)`;
     // The results of a topic with a project repo go into that repo first; a failure stops the close (the work files end with it).

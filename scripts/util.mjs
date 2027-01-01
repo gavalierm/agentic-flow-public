@@ -214,7 +214,7 @@ export function git(args, { cwd, env, input, maxBuffer } = {}) {
   const memo = !env && input === undefined && stableQuery(args) ? `${path.resolve(cwd || process.cwd())}\0${args.join('\0')}` : null;
   if (memo && gitMemo.has(memo)) return { ...gitMemo.get(memo) };
   if (GIT_CHANGES.has(args[0])) gitMemo.clear();
-  const res = spawnSync('git', [...GIT_NO_QUOTE, ...args], {
+  const run = () => spawnSync('git', [...GIT_NO_QUOTE, ...args], {
     cwd,
     env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' },
     encoding: 'utf8',
@@ -223,6 +223,12 @@ export function git(args, { cwd, env, input, maxBuffer } = {}) {
     // In a hook (hooks/run.mjs): git ends before the harness kills the hook; git removes its lock files when it is ended.
     timeout: globalThis.workflowHookDeadline ? Math.max(1000, globalThis.workflowHookDeadline - Date.now()) : undefined,
   });
+  // Another git holds the index for a moment (P-040 item 4): the call did nothing, so it runs again, about 1 s in all.
+  let res = run();
+  for (let i = 0; i < 5 && res.status !== 0 && /index\.lock/.test(res.stderr || '') && !(globalThis.workflowHookDeadline - Date.now() < 2000); i++) {
+    sleepSync(50 + Math.floor(Math.random() * 250));
+    res = run();
+  }
   const out = {
     status: res.status,
     stdout: (res.stdout || '').trim(),
@@ -321,19 +327,6 @@ export function gitLockHint(stderr) {
     : '; another git command runs in that repo, or one was killed a moment ago: run the step again in a minute';
 }
 
-/** Retry a git call while it fails on index.lock (P-040 item 4). Synchronous with a short random wait. */
-export function gitRetry(args, opts = {}, attempts = 6) {
-  let res;
-  for (let i = 0; i < attempts; i++) {
-    res = git(args, opts);
-    if (res.ok || !/index\.lock/.test(res.stderr)) return res;
-    const wait = 50 + Math.floor(Math.random() * 250);
-    const end = Date.now() + wait;
-    while (Date.now() < end) { /* busy wait, keep synchronous */ }
-  }
-  return res;
-}
-
 // Remote failures that pass on a later try: flaky ssh auth or network, and "cannot lock ref … is at A but expected B",
 // where another git of the machine moved the same remote ref during this fetch (two threads at once; done --topic left the
 // topic open on it, report-21a57cfb, 2026-12-07). Retried with a short wait.
@@ -369,14 +362,14 @@ export const PUSH_REFUSED = /rejected|fetch first|non-fast-forward|failed to pus
 /** git fetch/push over the shared ssh connection: retries transient remote failures (ssh auth, network) after short waits. */
 export function gitRemote(args, opts = {}, waits = [500, 1500, 3000]) {
   const share = sshShareEnv(opts);
-  let res = gitRetry(args, share ? { ...opts, env: { ...opts.env, ...share } } : opts);
+  let res = git(args, share ? { ...opts, env: { ...opts.env, ...share } } : opts);
   // A failure over the shared connection (a socket path too long, an old ssh, a connection that died) is tried at once on a
   // connection of its own; the waits below are for the remote.
-  if (share && !res.ok && !PUSH_REFUSED.test(res.stderr)) res = gitRetry(args, opts);
+  if (share && !res.ok && !PUSH_REFUSED.test(res.stderr)) res = git(args, opts);
   for (const wait of waits) {
     if (res.ok || !TRANSIENT_REMOTE.test(res.stderr)) return res;
     sleepSync(wait);
-    res = gitRetry(args, opts);
+    res = git(args, opts);
   }
   return res;
 }

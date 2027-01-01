@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { git, gitRetry, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
+import { git, gitRemote, PUSH_REFUSED, remoteDiagnosis, readJson, toPosix, removeTree, removeTreeExcept, dropStaleGitLocks, gitLockHint, cutShort, PLUGIN_ROOT, escapeRe, SETTLE_CONFLICT } from './util.mjs';
 import { BRAIN_COMMIT_TAG, BRAIN_SCRIPT_ENV, brainScriptEnv, inSubagent, machineName, sameMachine, policyOver, approverOf, readThreadState, loadPolicy } from './config.mjs';
 import { rightsChanges, rightsRefusal, approverRefusal } from './policy-layers.mjs';
 import { turnLifts } from './bypass.mjs';
@@ -131,9 +131,23 @@ function keepTime(brainDir, rel, ms) {
 }
 const timesOf = (brainDir, rels) => Object.fromEntries(rels.map((rel) => { try { const st = fs.statSync(path.join(brainDir, rel)); return st.isFile() ? [rel, st.mtimeMs] : null; } catch { return null; } }).filter(Boolean));
 
+/** A git call that takes paths of a failed write out of the index; throws `indexHeld` when another git still holds it. */
+function releaseIndex(brainDir, args) {
+  const r = git(args, { cwd: brainDir });
+  if (!r.ok && /index\.lock/.test(r.stderr)) throw Object.assign(new Error(`the write is not put back yet (${firstLine(r.stderr)}); the next brain write does it`), { indexHeld: true });
+}
+
+/** Puts a failed write back and throws its error; when the index is held, that is told with it and the note stays. */
+function putBackAndThrow(err, back) {
+  try { back(); } catch (e) { throw e.indexHeld ? Object.assign(e, { message: `${err.message}; ${e.message}` }) : e; }
+  throw err;
+}
+
 /**
  * Makes paths what HEAD says, the index too: a tracked one is restored (a removed file comes back), one HEAD does not
- * hold goes. Returns the paths whose files a program still holds.
+ * hold goes. Returns the paths whose files a program still holds. When git cannot change the index (another git holds it),
+ * it throws (`indexHeld`) and the files stay: a file that went while the index still listed it was committed by the next
+ * writer and then missing on disk, one step from being removed for good (2026-12-31).
  */
 function backToHead(brainDir, rels, mtimes = {}) {
   const all = [...new Set(rels)];
@@ -143,9 +157,10 @@ function backToHead(brainDir, rels, mtimes = {}) {
   const inHead = new Set(chunks(all).flatMap((part) => git(['ls-tree', '-r', '--name-only', 'HEAD', '--', ...part], { cwd: brainDir }).stdout.split('\n').filter(Boolean)));
   const tracked = all.filter((rel) => inHead.has(rel) || [...inHead].some((f) => f.startsWith(`${rel}/`)));
   const other = all.filter((rel) => !tracked.includes(rel));
-  for (const part of chunks(tracked)) git(['checkout', '--quiet', 'HEAD', '--', ...part], { cwd: brainDir });
+  const index = (args) => releaseIndex(brainDir, args);
+  for (const part of chunks(tracked)) index(['checkout', '--quiet', 'HEAD', '--', ...part]);
   for (const rel of tracked) keepTime(brainDir, rel, mtimes[rel]);
-  for (const part of chunks(other)) git(['rm', '-r', '--quiet', '--cached', '--ignore-unmatch', '--', ...part], { cwd: brainDir });
+  for (const part of chunks(other)) index(['rm', '-r', '--quiet', '--cached', '--ignore-unmatch', '--', ...part]);
   for (const rel of other) if (removeTree(path.join(brainDir, rel))) held.push(rel);
   return held;
 }
@@ -176,7 +191,8 @@ function recoverWrite(brainDir, orphan = null) {
   const notes = [syncNotePath(brainDir), journalPath(brainDir)].filter((file) => fs.existsSync(file)).map((file) => ({ file, note: readJson(file, null) }));
   // Our own note (the lock is re-entrant) or a live writer under a lock taken over as stale: left alone.
   if (notes.some((n) => n.note?.pid === process.pid || live(n.note))) return;
-  if (orphan || notes.length) {
+  // A note with `held` is of a writer that ended well while another, living git held the index: its lock is not ours.
+  if (orphan || notes.some((n) => !n.note?.held)) {
     // The lock files of the dead process's git, not older ones (a person's commit with its editor open in a code checkout).
     const since = Math.min(...[orphan, ...notes.map((n) => n.note)].map((n) => Date.parse(n?.at || '')).filter(Number.isFinite), Date.now()) - 2000;
     const gone = dropStaleGitLocks(brainDir, { staleMs: GIT_LOCK_MS, since, wait: true });
@@ -194,8 +210,11 @@ function recoverWrite(brainDir, orphan = null) {
     } else if (note && Array.isArray(note.paths) && note.paths.length) {
       const keep = Array.isArray(note.keep) ? note.keep : [];
       if (git(['status', '--porcelain', '--', ...note.paths], { cwd: brainDir }).stdout.trim()) {
-        later(brainDir, backToHead(brainDir, note.paths.filter((rel) => !keep.includes(rel)), note.mtimes || {}));
-        if (keep.length) git(['reset', '--quiet', '--', ...keep], { cwd: brainDir });
+        // The index is held: the note stays, the next lock holder tries again.
+        try {
+          later(brainDir, backToHead(brainDir, note.paths.filter((rel) => !keep.includes(rel)), note.mtimes || {}));
+          if (keep.length) releaseIndex(brainDir, ['reset', '--quiet', '--', ...keep]);
+        } catch (err) { if (!err.indexHeld) throw err; continue; }
         say(`an interrupted brain write was settled (${String(note.message).slice(0, 120)}; ${note.paths.slice(0, 3).join(', ')}${note.paths.length > 3 ? ', …' : ''}): its paths are as the last commit says${keep.length ? `, the file(s) written in place stay as they are (${keep.slice(0, 3).join(', ')})` : ''}; a step that did not finish runs again`);
       }
     }
@@ -447,7 +466,7 @@ function keepWhole(brainDir, files, { base, local, remote, env }) {
     // Past the pre-commit check: each version passed it on the machine that wrote it (the removal of a decision needs the
     // name of its writer there). A step that fails leaves the files as the commit before holds them.
     const done = off.every((f) => (blobOf(brainDir, rev, f) ? git(['checkout', rev, '--', f], { cwd: brainDir, env }).ok : git(['rm', '--quiet', '--', f], { cwd: brainDir, env }).ok))
-      && gitRetry(['commit', '--quiet', '--no-verify', '-m', `${BRAIN_COMMIT_TAG} ${message}`, '--', ...off], { cwd: brainDir, env }).ok;
+      && git(['commit', '--quiet', '--no-verify', '-m', `${BRAIN_COMMIT_TAG} ${message}`, '--', ...off], { cwd: brainDir, env }).ok;
     if (!done) { git(['reset', '--quiet', '--', ...off], { cwd: brainDir, env }); git(['checkout', 'HEAD', '--', ...off], { cwd: brainDir, env }); }
     return done;
   };
@@ -525,7 +544,7 @@ function finishTopicRemovals(brainDir, dirty) {
     if (!git(['rm', '-r', '--quiet', '--cached', '--ignore-unmatch', '--', dir], { cwd: brainDir, env }).ok) continue;
     const paths = [dir];
     try { if (refreshIndex(brainDir, env)) paths.push(INDEX_FILE); } catch { /* the sync writes the index again */ }
-    const commit = gitRetry(['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} topic ${id}: the removal a close that stopped left uncommitted is finished`, '--', ...paths], { cwd: brainDir, env });
+    const commit = git(['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} topic ${id}: the removal a close that stopped left uncommitted is finished`, '--', ...paths], { cwd: brainDir, env });
     if (!commit.ok) { git(['reset', '--quiet', '--', ...paths], { cwd: brainDir, env }); continue; }
     // No sha: the sync rebases this commit onto origin right after.
     notices.push(`topic ${id}: its removal, left uncommitted by a close that stopped, is committed; its history keeps it (the commit to revert: git log -1 --grep "topic ${id}: the removal")`);
@@ -605,7 +624,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
           }
         }
         const env = { ...brainScriptEnv(), GIT_EDITOR: 'true' };
-        let rebase = gitRetry(['rebase', '--quiet', ...(dirty.length ? ['--autostash'] : []), `origin/${branch}`], { cwd: brainDir, env });
+        let rebase = git(['rebase', '--quiet', ...(dirty.length ? ['--autostash'] : []), `origin/${branch}`], { cwd: brainDir, env });
         for (let step = 0; !rebase.ok && step < 100; step++) {
           // INDEX.md last: it is generated from the other files of the commit once they are resolved.
           const unmerged = git(['diff', '--name-only', '--diff-filter=U'], { cwd: brainDir }).stdout.split('\n').filter(Boolean)
@@ -624,7 +643,7 @@ function syncSteps(brainDir, { attempts = 3, resolutions = {}, recent = false, a
           result.notices.push(...notes.filter(Boolean));
           // A commit that became empty (our claim replaced by origin's holder) is dropped, not committed empty.
           const empty = git(['diff', '--cached', '--quiet'], { cwd: brainDir }).ok;
-          rebase = gitRetry(['rebase', empty ? '--skip' : '--continue'], { cwd: brainDir, env });
+          rebase = git(['rebase', empty ? '--skip' : '--continue'], { cwd: brainDir, env });
         }
         if (!rebase.ok) {
           git(['rebase', '--abort'], { cwd: brainDir });
@@ -938,7 +957,15 @@ function brainWriteUnlocked(ctx, { ops, message, internal = false, sync = true, 
 
   const restore = snapshot(brainDir, ops);
   // A failed write leaves nothing behind: removed and moved paths come back from HEAD, written files from the snapshot.
-  const undo = () => { backToHead(brainDir, ops.filter((op) => op.remove || op.from).flatMap((op) => (op.from ? [op.from, op.to] : [op.path]))); restore(); };
+  // `staged`: the paths are in the index already, so they leave it first (backToHead tells why).
+  const undo = (staged = false) => {
+    if (staged) {
+      for (let i = 0; i < rels.length; i += 200) releaseIndex(brainDir, ['reset', '--quiet', '--', ...rels.slice(i, i + 200)]);
+      if (hasDataIndex(brainDir)) backToHead(brainDir, [INDEX_FILE]);
+    }
+    backToHead(brainDir, ops.filter((op) => op.remove || op.from).flatMap((op) => (op.from ? [op.from, op.to] : [op.path])));
+    restore();
+  };
   const journal = journalPath(brainDir);
   // A path whose file already holds the content (save.mjs docs, a result in place: the agent wrote it by hand and the op
   // only commits it) is the only copy of that content: no failure and no recovery removes it or puts it back to HEAD.
@@ -949,13 +976,17 @@ function brainWriteUnlocked(ctx, { ops, message, internal = false, sync = true, 
   // A note the recovery left belongs to a writer that still runs (this lock was taken over as stale): its staged
   // changes must not go into this commit and its note must not be lost.
   const other = readJson(journal, null);
+  if (other?.held) throw new Error(`an earlier failed write still waits to be put back: git cannot change the index${gitLockHint(`Unable to create '${path.join(brainDir, '.git', 'index.lock')}'`)}`);
   if (other && other.pid !== process.pid) throw new Error(`another brain write is in progress (pid ${other.pid}, since ${other.at}: ${String(other.message).slice(0, 80)}); run the step again in a moment`);
   note([...rels, ...(hasDataIndex(brainDir) ? [INDEX_FILE] : [])]);
   try {
     return applyWrite(ctx, { ops, message, sync, extraEnv, touched, undo, note, keep, journal, mtimes });
-  } finally {
-    // Through (committed, or put back): no note. A killed process leaves it for the next lock holder (recoverWrite).
-    fs.rmSync(journal, { force: true });
+  } catch (err) {
+    // The index could not be released: the note stays for the next lock holder, without the pid of this process, which
+    // may live on (a server) and would look like a writer at work.
+    if (err.indexHeld) fs.writeFileSync(journal, JSON.stringify({ ...readJson(journal, {}), pid: null, held: true }));
+    else fs.rmSync(journal, { force: true });
+    throw err;
   }
 }
 
@@ -967,11 +998,10 @@ function applyWrite(ctx, { ops, message, sync, extraEnv, touched, undo, note, ke
   try { applyOps(brainDir, ops, touched, deferred); } catch (err) { undo(); throw err; }
   const env = { ...brainScriptEnv(), ...extraEnv };
   const now = touched.filter((rel) => !deferred.includes(rel));
-  const add = now.length ? gitRetry(['add', '-A', '--', ...now], { cwd: brainDir, env }) : { ok: true };
-  const drop = add.ok && deferred.length ? gitRetry(['rm', '-r', '--quiet', '--cached', '--ignore-unmatch', '--', ...deferred], { cwd: brainDir, env }) : { ok: true };
+  const add = now.length ? git(['add', '-A', '--', ...now], { cwd: brainDir, env }) : { ok: true };
+  const drop = add.ok && deferred.length ? git(['rm', '-r', '--quiet', '--cached', '--ignore-unmatch', '--', ...deferred], { cwd: brainDir, env }) : { ok: true };
   if (!add.ok || !drop.ok) {
-    undo();
-    throw new Error(`git add failed: ${firstLine((add.ok ? drop : add).stderr)}${gitLockHint((add.ok ? drop : add).stderr)}`);
+    putBackAndThrow(new Error(`git add failed: ${firstLine((add.ok ? drop : add).stderr)}${gitLockHint((add.ok ? drop : add).stderr)}`), () => undo(add.ok));
   }
   // Layout 2: INDEX.md of the staged files goes into the same commit.
   // Deploy ignore files of the repository (.assetsignore ...) get the internal folders and INDEX.md in the same commit.
@@ -980,7 +1010,7 @@ function applyWrite(ctx, { ops, message, sync, extraEnv, touched, undo, note, ke
     if (refreshIndex(brainDir, env)) touched.push(INDEX_FILE);
     deployIgnores = refreshDeployIgnores(brainDir, env);
     if (deployIgnores.length) { touched.push(...deployIgnores.map((x) => x.file)); note(touched); }
-  } catch (err) { undo(); throw err; }
+  } catch (err) { putBackAndThrow(err, () => undo(true)); }
   return commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred, spare: ops.flatMap((op) => (op.remove && op.spare) || []), keep, journal, mtimes });
 }
 
@@ -1023,13 +1053,14 @@ function commitWrite(ctx, { message, sync, env, touched, deployIgnores, deferred
   const result = { committed: false, sha: null, brain: brainName(brainDir), sync: null, unpushed: unpushedCount(brainDir), warnings: [], deployIgnores };
   if (deployIgnores.length) result.warnings.push(formatDeployIgnores(deployIgnores));
   if (!staged.ok) {
-    const commit = gitRetry(['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} ${message}`], { cwd: brainDir, env });
+    const commit = git(['commit', '--quiet', '-m', `${BRAIN_COMMIT_TAG} ${message}`], { cwd: brainDir, env });
     if (!commit.ok) {
       // A refused commit (pre-commit check) leaves nothing behind: the touched paths go back to HEAD; a file written in
       // place only leaves the index.
-      backToHead(brainDir, touched.filter((rel) => !keep.includes(rel)), mtimes);
-      if (keep.length) git(['reset', '--quiet', '--', ...keep], { cwd: brainDir });
-      throw new Error(`commit failed: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}${gitLockHint(commit.stderr)}`);
+      putBackAndThrow(new Error(`commit failed: ${String(commit.stderr || commit.stdout).trim().split('\n').slice(0, 6).join('\n')}${gitLockHint(commit.stderr)}`), () => {
+        backToHead(brainDir, touched.filter((rel) => !keep.includes(rel)), mtimes);
+        if (keep.length) releaseIndex(brainDir, ['reset', '--quiet', '--', ...keep]);
+      });
     }
     result.committed = true;
     result.sha = git(['rev-parse', '--short', 'HEAD'], { cwd: brainDir }).stdout;

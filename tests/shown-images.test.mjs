@@ -64,7 +64,7 @@ test('done --topic (layout 3) keeps the images a thread showed and removes the r
     fx.thread({ shown_images: [shot, helper] });
     const r = fx.run('done.mjs', ['--topic', '--verified', 'observed', '--knowledge', 'nic nové']);
     assert.equal(r.status, 0, r.out);
-    assert.match(r.out, /2 image\(s\) shown in T3 stay 30 days/);
+    assert.match(r.out, /2 file\(s\) shown in T3 or cited and not checked stay 30 days/);
     assert.ok(fs.existsSync(shot) && fs.existsSync(helper), 'the shown images stay');
     assert.ok(!fs.existsSync(tmp('t1', 'tmp', 'v1', 'b.log')) && !fs.existsSync(tmp('t1', '.tema.json')), 'the rest of the topic ends');
     assert.ok(!fs.existsSync(old) && fs.existsSync(fresh), 'a kept image of a gone topic goes after 30 days');

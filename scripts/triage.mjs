@@ -151,7 +151,7 @@ export function removeTopicTmp(brainDir, projectDir, id, extra = []) {
     // settle come after this). What stays is outside git.
     const kept = shownTargets(shown, [dir]);
     const left = removeTreeExcept(dir, kept);
-    const notes = [left && `${left} file(s) stay: a program holds them open`, kept.length && `${kept.length} image(s) shown in T3 stay ${SHOWN_KEEP_DAYS} days`].filter(Boolean);
+    const notes = [left && `${left} file(s) stay: a program holds them open`, kept.length && `${kept.length} file(s) shown in T3 or cited and not checked stay ${SHOWN_KEEP_DAYS} days`].filter(Boolean);
     removed.push(notes.length ? `${dir} (${notes.join('; ')})` : dir);
   }
   sweepShown(brainDir, projectDir);

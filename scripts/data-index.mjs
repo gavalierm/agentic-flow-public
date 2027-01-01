@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { git } from './util.mjs';
 import { layoutOf } from './layout.mjs';
 import { parseFrontmatter, asList } from './frontmatter.mjs';
 import { HANDOVER_SECTIONS, HANDOVER_FREE_TEXT, REPORTS_SECTION } from './brain-checks.mjs';
@@ -246,8 +247,8 @@ export function refreshIndex(root, env = {}) {
   try { disk = fs.readFileSync(file, 'utf8'); } catch { disk = null; }
   if (disk !== text) fs.writeFileSync(file, text);
   if (staged === text) return false;
-  const add = spawnSync('git', ['add', '--', INDEX_FILE], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
-  if (add.status !== 0) throw new Error(`git add ${INDEX_FILE} failed: ${String(add.stderr).split('\n')[0]}`);
+  const add = git(['add', '--', INDEX_FILE], { cwd: root, env });
+  if (!add.ok) throw new Error(`git add ${INDEX_FILE} failed: ${add.stderr.split('\n')[0]}`);
   return true;
 }
 
@@ -355,8 +356,8 @@ export function refreshDeployIgnores(root, env = {}, { map } = {}) {
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const head = text ? '' : `# not deployed: files of the workflow (agentic-flow)${eol}`;
     fs.writeFileSync(abs, `${text}${text && !text.endsWith('\n') ? eol : ''}${head}${added.join(eol)}${eol}`);
-    const add = spawnSync('git', ['add', '--', f], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
-    if (add.status !== 0) throw new Error(`git add ${f} failed: ${String(add.stderr).split('\n')[0]}`);
+    const add = git(['add', '--', f], { cwd: root, env });
+    if (!add.ok) throw new Error(`git add ${f} failed: ${add.stderr.split('\n')[0]}`);
     out.push({ file: f, added });
   }
   return out;
@@ -419,8 +420,8 @@ export function commitIndexAfterMerge(root, { env = {}, message = 'regenerate IN
   if (!changed) return false;
   const head = spawnSync('git', ['diff', '--cached', '--quiet', 'HEAD', '--', INDEX_FILE], { cwd: root });
   if (head.status === 0) return false;
-  const c = spawnSync('git', ['commit', '--quiet', '-m', message, '--', INDEX_FILE], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
-  if (c.status !== 0) throw new Error(`commit of ${INDEX_FILE} failed: ${String(c.stderr || c.stdout).trim().split('\n')[0]}`);
+  const c = git(['commit', '--quiet', '-m', message, '--', INDEX_FILE], { cwd: root, env });
+  if (!c.ok) throw new Error(`commit of ${INDEX_FILE} failed: ${String(c.stderr || c.stdout).trim().split('\n')[0]}`);
   return true;
 }
 

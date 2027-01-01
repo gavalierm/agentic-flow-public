@@ -22,6 +22,8 @@ export const SHOWN_MAX = 200;
 /** A kept image of a topic that is no longer open goes this many days after its last change. */
 export const SHOWN_KEEP_DAYS = 30;
 export const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+/** What stays after a topic ends: a shown image, and a cited file no check can read (results.mjs `unread`). */
+export const KEPT_RE = new RegExp(`${IMAGE_RE.source}|\\.(pdf|mp4|mov|webm|docx?|xlsx?|pptx?|zip)$`, 'i');
 const MD_IMAGE_RE = /!\[[^\]\n]*\]\(\s*<?((?:[A-Za-z]:)?[\\/][^)>\n]+?)>?\s*\)/g;
 
 const decode = (p) => { try { return decodeURI(p); } catch { return p; } };
@@ -79,7 +81,7 @@ export function sweepShown(brainDir, projectDir, now = Date.now()) {
         for (const e of entries) {
           const p = path.join(dir, e.name);
           if (e.isDirectory()) walk(p);
-          else if (IMAGE_RE.test(e.name)) { try { if (fs.statSync(p).mtimeMs < limit) { fs.rmSync(p); removed.push(p); } } catch { /* stays */ } }
+          else if (KEPT_RE.test(e.name)) { try { if (fs.statSync(p).mtimeMs < limit) { fs.rmSync(p); removed.push(p); } } catch { /* stays */ } }
         }
       };
       walk(tmp);
