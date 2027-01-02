@@ -84,7 +84,7 @@ export const START_FLAGS = ['--json', '--title', '--provider', '--model', '--opt
 
 /** `t3 thread start --help` must list every flag the flow passes; an unknown one starts no thread. */
 export function checkCliStart(t3Bin, run = spawnSync) {
-  const r = run(t3Bin, ['thread', 'start', '--help'], { encoding: 'utf8', timeout: 15000 });
+  const r = run(t3Bin, ['thread', 'start', '--help'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   if (r.error || r.status !== 0) return ['FAIL', `${t3Bin} thread start --help: ${(r.error?.message || r.stderr || `exit ${r.status}`).trim().split('\n')[0]}`];
   const help = `${r.stdout || ''}${r.stderr || ''}`;
   const missing = START_FLAGS.filter((f) => !new RegExp(`${f}\\b`).test(help));

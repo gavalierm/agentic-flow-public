@@ -12,6 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // An interactive program in the terminal of the person who ran the command: its window is the point.
 const INTERACTIVE = new Set(['bin/thread.mjs']);
 const START = /(?<![.\w'"`])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\(/g;
+// A start passed in for the tests (`run = spawnSync`) is the same start under another name.
+const INJECTED = /(?<![.\w'"`])(?:run|spawn|spawnSync|execFile|execFileSync|execSync|fork)\(/g;
 
 /** The text of a call up to its closing bracket; brackets inside a string do not count. */
 function callText(text, from) {
@@ -35,7 +37,7 @@ test('every program the workflow starts hides its console window', () => {
       if (!/\.[mc]?js$/.test(name) || name.includes('node_modules/') || INTERACTIVE.has(name)) continue;
       const text = fs.readFileSync(path.join(ROOT, name), 'utf8');
       if (!text.includes('child_process')) continue;
-      for (const m of text.matchAll(START)) {
+      for (const m of text.matchAll(/\brun = spawnSync/.test(text) ? INJECTED : START)) {
         if (/^\s*(\/\/|\/?\*)/.test(text.slice(text.lastIndexOf('\n', m.index) + 1))) continue;
         const call = callText(text, m.index);
         // Options built before the call (`opts`) carry the field there.

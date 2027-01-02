@@ -3,11 +3,12 @@
 // of a turn, not `save handover` and then the reply).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readText } from './util.mjs';
+import { readText, nowIso } from './util.mjs';
 import { mergeHandover, checkHandover, handoverNextStep, handoverItems, withReports } from './brain-checks.mjs';
 import { openReportLines, baseOf } from './issue-watch.mjs';
-import { setTopicState, readTopic, topicRel, isDiscussionMode, DISCUSSION_NEXT_REFUSAL } from './topic.mjs';
+import { readTopic, topicRel, isDiscussionMode, DISCUSSION_NEXT_REFUSAL } from './topic.mjs';
 import { brainWrite, syncAndCheckHolder, checkHolder } from './brain.mjs';
+import { fieldsOp } from './topic-files.mjs';
 import { checkDecisionRefs, targetStore } from './stores.mjs';
 
 export const HANDOVER_FIELDS = ['task', 'done', 'next', 'files', 'questions', 'tasks'];
@@ -48,7 +49,8 @@ export function writeHandover(ctx, topic, { fields = null, file = null, lenient 
   if (steps.length && isDiscussionMode(readTopic(ctx.brainDir, topic))) return { error: DISCUSSION_NEXT_REFUSAL(topic, steps) };
   const holderError = ctx.presynced ? checkHolder(ctx.brainDir, handoverRel, ctx.thread) : syncAndCheckHolder(ctx.brainDir, handoverRel, ctx.thread);
   if (holderError) return { error: holderError };
-  const ops = [{ path: handoverRel, content }, setTopicState(ctx, topic, readTopic(ctx.brainDir, topic)?.state === 'paused' ? 'paused' : 'working')];
+  if (!readTopic(ctx.brainDir, topic)) return { error: `topic ${topic} does not exist or is closed; nothing written` };
+  const ops = [{ path: handoverRel, content }, fieldsOp(ctx.brainDir, topic, { updated: nowIso() })];
   let lastHandover = 0;
   try { lastHandover = fs.statSync(abs).mtimeMs; } catch { /* first handover */ }
   const oldHandover = readText(abs, '');

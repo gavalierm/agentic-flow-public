@@ -105,7 +105,7 @@ export function version() {
  */
 export function reportMeta(ctx = {}, env = process.env, { run = spawnSync, platform = process.platform } = {}) {
   const out = (cmd, args) => {
-    try { const r = run(cmd, args, { encoding: 'utf8', timeout: 5000, env }); return r.status === 0 ? String(r.stdout || '').trim().split('\n')[0] : null; } catch { return null; }
+    try { const r = run(cmd, args, { encoding: 'utf8', timeout: 5000, env, windowsHide: true }); return r.status === 0 ? String(r.stdout || '').trim().split('\n')[0] : null; } catch { return null; }
   };
   let settings = null;
   try { settings = JSON.parse(fs.readFileSync(path.join(ctx.projectDir || '.', '.claude', 'settings.json'), 'utf8')); } catch { /* no claude settings */ }

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { findBrowser } from '../scripts/browser.mjs';
 import { PLUGIN_ROOT, setup } from './helpers.mjs';
@@ -39,6 +40,26 @@ test('layout: finds overlap, covered button, cut-off text and sideways scroll; n
     assert.match(good, /no findings at 9 window sizes/);
     assert.match(slow, /no findings at 9 window sizes/);
     assert.equal(fs.readdirSync(path.join(dir, 'out')).length, 6);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The same loading screen in a picture (2027-01-01): `layout` waited for it, a script of the agent did not. And a
+// server has no mouse: every width was drawn as a touch screen.
+test('a script of run waits for the loading screen too; a desktop window has a mouse, a phone window has touch', { skip: !findBrowser().path && 'no browser on this machine' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-'));
+  try {
+    const [page, script] = [path.join(dir, 'slow.html'), path.join(dir, 's.mjs')];
+    fs.writeFileSync(page, SLOW);
+    fs.writeFileSync(script, `export default async ({ page, args, ready, windowOf }) => {
+  const seen = [];
+  for (const [w, h] of [[390, 844], [1280, 800]]) {
+    await page.setViewport(windowOf(w, h)); await page.goto(args[0]); await ready(page);
+    seen.push(await page.evaluate(() => [Boolean(document.getElementById('load')), matchMedia('(hover: hover)').matches]));
+  }
+  return JSON.stringify(seen);
+};`);
+    const r = spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'bin/browser.mjs'), 'run', script, pathToFileURL(page).href], { encoding: 'utf8' });
+    assert.equal(r.stdout.trim(), '[[false,false],[false,true]]', r.stderr);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

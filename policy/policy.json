@@ -54,7 +54,6 @@
     "thread_start_command": "t3 thread start --json",
     "brain_path_default": "../<brain-name>",
     "code_copy_path": "../<project>-topics/<id>/",
-    "stale_machine_hours": 12,
     "continue_max": 3,
     "remind_days": [1, 3, 7],
     "thread_send_command": "t3 thread send",

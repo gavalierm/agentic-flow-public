@@ -140,7 +140,7 @@ function crontabSkillPaths(crontab, projectDir, names) {
 
 /** The OS user's crontab (`crontab -l`), or null when it has none (Windows, no crontab). */
 function readCrontab(run = spawnSync) {
-  const r = run('crontab', ['-l'], { encoding: 'utf8' });
+  const r = run('crontab', ['-l'], { encoding: 'utf8', windowsHide: true });
   return r.error || r.status !== 0 ? null : r.stdout;
 }
 
@@ -175,7 +175,9 @@ export function crontabDropWarnings(crontab, { root, repoDirs, dropped, harness 
     if (!names.length) continue;
     const named = new RegExp(`(?:^|[\\s/"'=])${escapeRe(repo)}(?=[/\\s"';&|)]|$)`);
     for (const h of crontabSkillPaths(crontab, dir, names).filter((x) => named.test(x.text))) {
-      const now = path.join(root, rel, h.name);
+      // A persona brain held its copies as <persona>-<name>; the root has the plain name.
+      const own = brainRepoSkillPrefix(dir);
+      const now = path.join(root, rel, own && h.name.startsWith(own) ? h.name.slice(own.length) : h.name);
       out.push(`crontab line ${h.line}: ${h.path}/ of ${repo} is gone -> ${fs.existsSync(now) ? `${now.split(path.sep).join('/')}/` : `no copy of that name in ${path.join(root, rel)}`}; the domain root deploys the skills of its repos and a repo copy no sync renewed for a day goes (report-547bb76c); crontab not changed`);
     }
   }
@@ -396,6 +398,10 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
   // The repos of the domain: folders of the root with git. A repo named like the root is left out (its paths are the root's).
   const rootRepos = atRoot ? fs.readdirSync(projectDir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== path.basename(projectDir) && fs.existsSync(path.join(projectDir, e.name, '.git'))).map((e) => e.name) : [];
   const brainPrefix = prefix || atRoot ? '' : brainRepoSkillPrefix(brainDir);
+  // A persona brain in a domain: once a session at the domain root deployed its copies there, the ones in the brain repo go
+  // (dropRepoCopies).
+  const brainRoot = brainPrefix ? path.dirname(path.resolve(brainDir)) : '';
+  const copiesAtRoot = Boolean(brainRoot && fs.existsSync(path.join(brainRoot, h.dir, GENERATED_MARKER)) && domainRootBrainDir(brainRoot) && path.resolve(domainRootBrainDir(brainRoot)) === path.resolve(brainDir));
   const ownFiles = prefix ? new Map(own.map((s) => [s.name, new Set(skillFiles(s.dir))])) : null;
   // A part is deployed as one only when its root is deployed too: else nobody would name its guide.
   const rootNames = new Set(skills.map((s) => s.name));
@@ -405,7 +411,7 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
     src: s.dir,
     part: partOf(s),
     rewrite: s.deployed ? (dest) => prefixSkillDir(dest, { projectDir, prefix, names: ownNames, self: s.name, files: ownFiles })
-      : brainPrefix && own.includes(s) ? (dest) => rewriteSkillDir(dest, (text) => brainSkillPathText(text, { brainDir, prefix: brainPrefix, names: ownNames }))
+      : brainPrefix && own.includes(s) ? (dest) => rewriteSkillDir(dest, (text) => (copiesAtRoot ? rootSkillPathText(text, { repos: [path.basename(path.resolve(brainDir))], names: ownNames, prefix: brainPrefix }) : brainSkillPathText(text, { brainDir, prefix: brainPrefix, names: ownNames })))
         : null,
   }));
   if (atRoot) {
@@ -415,7 +421,7 @@ export function syncBrainSkills({ projectDir, brainDir, harness = 'claude-code',
   if (h.withWorkflowSkills) for (const name of workflowNames) items.push({ name, src: path.join(PLUGIN_ROOT, 'skills', name), rewrite: substitutePluginRoot });
   const generated = items.map((it) => it.name);
   // What the text of a copy depends on besides its source: a change of it deploys every skill again.
-  const context = JSON.stringify([readJson(path.join(PLUGIN_ROOT, 'package.json'), {}).version || '', PLUGIN_ROOT, prefix, brainPrefix, prefix || brainPrefix ? ownNames : [], rootRepos, ownFiles ? [...ownFiles].map(([n, f]) => [n, [...f]]) : []]);
+  const context = JSON.stringify([readJson(path.join(PLUGIN_ROOT, 'package.json'), {}).version || '', PLUGIN_ROOT, prefix, brainPrefix, copiesAtRoot, prefix || brainPrefix ? ownNames : [], rootRepos, ownFiles ? [...ownFiles].map(([n, f]) => [n, [...f]]) : []]);
   fs.mkdirSync(target, { recursive: true });
   const lock = path.join(target, SYNC_LOCK);
   const { previous, inUse } = withLock(lock, { ...SYNC_WAIT, busy: (dir, age) => `skills: another process deploys them into ${target} for ${Math.round(age / 1000)} s; nothing deployed by this one, the next session start or save.mjs skill deploys them` }, () => {

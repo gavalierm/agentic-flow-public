@@ -1,5 +1,5 @@
 // One call of a small model: no tools, no settings, no history, one JSON object back. The judges (overlap.mjs,
-// rule-gate.mjs, drift.mjs) and the records check and scout (recall.mjs) start `claude -p` with these arguments.
+// rule-gate.mjs) and the records check and scout (recall.mjs) start `claude -p` with these arguments.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +32,7 @@ function answerOf(stdout) {
 }
 
 /**
- * The object a judge answered (`claude -p --json-schema`, overlap.mjs, rule-gate.mjs, drift.mjs): its structured output,
+ * The object a judge answered (`claude -p --json-schema`, overlap.mjs, rule-gate.mjs): its structured output,
  * else the object in its text (a judge that wrote a sentence before the JSON lost its answer; 2026-12-21), else the object
  * a test command printed. Throws when there is none.
  */

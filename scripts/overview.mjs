@@ -27,7 +27,6 @@ import { DONE, QUESTION, WAITING } from './topic-state.mjs';
 export const OVERVIEW_INTERVAL_MIN = 30;
 export const STALE_HOURS = 12;
 export const overviewIntervalMs = (policy) => (Number(policy?.overview?.interval_min) > 0 ? Number(policy.overview.interval_min) : OVERVIEW_INTERVAL_MIN) * 60_000;
-export const staleHours = (policy) => (Number(policy?.topics?.stale_machine_hours) > 0 ? Number(policy.topics.stale_machine_hours) : STALE_HOURS);
 /**
  * Operator 2026-11-19: the overview reports a topic idle for 30 days (policy overview.idle_days), not for hours: an idle
  * lock, and a topic hotovo without work counted from the last push of its state, so work on it starts the count again
@@ -68,7 +67,7 @@ export function lockIdleSince({ state = null, alarmAt = null, lastPush = null, n
   return push;
 }
 
-/** Inactivity of a lock in hours when it reaches `hours` (policy topics.stale_machine_hours): { since, hours } or null. */
+/** Inactivity of a lock in hours when it reaches `hours` (the overview: overview.idle_days): { since, hours } or null. */
 export function lockInactivity(facts, hours = STALE_HOURS) {
   const since = lockIdleSince(facts);
   if (since === null) return null;
@@ -113,7 +112,8 @@ export function topicFindings(rec, { now = Date.now(), hours = STALE_HOURS, last
   }
   const owes = owed.some((w) => w && w.from_topic === rec.id);
   const doneFor = ms(lastPush) === null ? Infinity : (ms(now) - ms(lastPush)) / 3600_000;
-  if (turn.state === DONE && topic.mode !== 'discussion' && !owes && doneFor >= hours) out.push({ kind: 'done', since: lastPush, machine: holder.machine || null });
+  // A standing topic has no end and a paused one was put aside on purpose (P-036): neither is proposed for closing.
+  if (turn.state === DONE && !topic.standing && topic.state !== 'paused' && topic.mode !== 'discussion' && !owes && doneFor >= hours) out.push({ kind: 'done', since: lastPush, machine: holder.machine || null });
   return out;
 }
 

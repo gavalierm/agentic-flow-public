@@ -161,6 +161,15 @@ export function installBrowser(env = process.env) {
   return findBrowser(env);
 }
 
+/**
+ * A mouse. A server has none, so its browser said `hover: none` at every width and a page drew its touch form on a desktop too
+ * (every browser of this server, 2027-01-02). Chrome has no command of its driver for it. Valid from the first page load; a
+ * window with touch (windowOf) turns it off. A machine with a mouse says the same without it.
+ */
+const MOUSE = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
+/** The window of a page at this size: a phone or a tablet has touch and no mouse, a desktop the other way round. */
+export const windowOf = (width, height) => ({ width, height, hasTouch: width < 1024 });
+
 /** puppeteer-core of the cache folder and the launch options of this machine's browser. */
 export function loadPuppeteer(env = process.env) {
   const found = findBrowser(env);
@@ -168,7 +177,7 @@ export function loadPuppeteer(env = process.env) {
   const { dir } = ensureDriver(env);
   const puppeteer = createRequire(path.join(dir, 'package.json'))(DRIVER.name);
   // Chrome refuses its sandbox for root; a server agent that runs as root has no other way to start it.
-  const args = typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : [];
+  const args = [MOUSE, ...(typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : [])];
   return { puppeteer, launchOptions: { executablePath: found.path, args }, browser: found, driverDir: dir };
 }
 

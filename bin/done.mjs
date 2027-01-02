@@ -27,15 +27,16 @@ import path from 'node:path';
 import { parseArgs, fail, nowIso, readText, git, gitRemote, removeTree, toPosix, escapeRe, SETTLE_CONFLICT } from '../scripts/util.mjs';
 import { loadContext, isWakeTurn, supervisorTurn, dialogApprovedInTurn, inSubagent, foreignProjectCwd, resolveBrain, threadId, loadPolicy, brainScriptEnv, mainCheckout } from '../scripts/config.mjs';
 import { ASK_MARK } from '../scripts/consent.mjs';
-import { brainWrite, brainSync, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
+import { brainWrite, brainSync, withBrainLock, formatWriteResult, readHolder, isHolderOf } from '../scripts/brain.mjs';
 import { unitHandover, renderHandover, sectionItems, QUESTIONS_SECTION, TASKS_SECTION } from '../scripts/brain-checks.mjs';
 import { mergeWithIndex, INDEX_FILE, refreshIndex } from '../scripts/data-index.mjs';
 import { closedTopicsPlan, archiveClosed, formatClosedPlan } from '../scripts/archive-closed.mjs';
-import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, topicOp, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW, isStanding } from '../scripts/topic.mjs';
+import { heldTopics, readTopic, freePointMail, hasCodeCopy, codeCopyPath, topicRel, holderOp, closedTopicDir, topicRepoContext, isDiscussionMode, removeTaskCopies, worktreeEntry, finishWorktree, SETTLE_OWN_HOW, isStanding } from '../scripts/topic.mjs';
+import { fieldsOp } from '../scripts/topic-files.mjs';
 import { dataPath, dataRel, layoutOf, topicHome, topicWorkLabel, hasData } from '../scripts/layout.mjs';
 import { closeTopicInMail } from '../scripts/comms.mjs';
 import { buildIndexes } from '../scripts/index.mjs';
-import { bellContinuation } from '../scripts/waker.mjs';
+import { bellContinuation, clearTimer } from '../scripts/waker.mjs';
 import { asList } from '../scripts/frontmatter.mjs';
 import { PROJECT_KNOWLEDGE, REPO_HANDOVER } from '../scripts/repo-knowledge.mjs';
 import { scratchReminder, citedScratch, topicResultsLabel } from '../scripts/materialy.mjs';
@@ -133,7 +134,7 @@ function doneUnit(ctx, id) {
   // Read after the merge, which can take long: the current handover, not the one from its start.
   const handoverRel = topicRel(ctx.brainDir, id, 'handover');
   ops.push({ path: handoverRel, content: unitHandover(readText(path.join(ctx.brainDir, handoverRel), ''), String(args.verified).replace(/\s+/g, ' ').trim()) });
-  if (topic) ops.push(topicOp(ctx.brainDir, id, { ...topic, last_done: nowIso() }));
+  if (topic) ops.push(fieldsOp(ctx.brainDir, id, { last_done: nowIso() }));
   const res = brainWrite(ctx, { ops, message: `done ${id}: unit of work done${verifiedPart(args.verified)}` });
   out(formatWriteResult(res, [topicRel(ctx.brainDir, id, 'handover'), topicRel(ctx.brainDir, id, 'topicFile')]));
   if (merge) out(merge.note);
@@ -299,6 +300,8 @@ function mergeCode(ctx, id, topic, { keepCopy = !!args['keep-copy'], label = `do
   }
   let held = '';
   if (!keepCopy) {
+    const lost = lockLost(ctx, id);
+    if (lost) fail(lost);
     // The task worktrees and local task branches end with the topic (spec 3.7); pushed ones stay on origin.
     for (const line of removeTaskCopies(worktree ? ctx.projectDir : copy, id)) out(line);
     // A worktree (v3) is removed through git, so the repo forgets it; its merged branch goes too. A legacy clone is a dir.
@@ -470,20 +473,21 @@ function doneTopic(ctx, id) {
   const holder = readHolder(ctx.brainDir, id);
   let merge = { merged: false, note: 'discussion topic, no code' };
   if (hasCodeCopy(topic)) merge = cancel ? leaveCode(ctx, id, topic) : mergeCode(ctx, id, topic, { close: true });
-  const closed = { ...topic, state: 'closed', closed: nowIso(), closed_by: ctx.thread, merged: merge.merged, ...(cancel ? { cancelled: true } : { verified: String(args.verified), knowledge }) };
+  const end = { state: 'closed', closed: nowIso(), closed_by: ctx.thread, merged: merge.merged, ...(cancel ? { cancelled: true } : { verified: String(args.verified), knowledge }) };
+  const closed = { ...topic, ...end };
   const L = layoutOf(ctx.brainDir);
   // Layout 1: the topic folder moves to the archive. Layout 2: the topic stays in temy/<id>/ with state closed and a free
   // holder in its .tema.json (one op: topic and holder merge into one file).
   const inPlace = !L.topicArchive;
   const archived = inPlace ? topicRel(ctx.brainDir, id) : dataRel(ctx.brainDir, 'topicArchive', id);
   const ops = inPlace
-    ? [topicOp(ctx.brainDir, id, closed), holderOp(ctx.brainDir, id, {})]
+    ? [fieldsOp(ctx.brainDir, id, end), holderOp(ctx.brainDir, id, {})]
     : [
       { from: topicRel(ctx.brainDir, id), to: archived },
       { path: `${archived}/${L.topicFile}`, content: JSON.stringify(closed, null, 2) + '\n' },
       { path: `${archived}/${L.holderFile}`, content: '{}\n' },
     ];
-  const res = brainWrite(ctx, { ops, internal: true, message: cancel ? `done --topic --cancel ${id}: cancelled on the operator's instruction, ${inPlace ? 'closed' : 'archived'}` : `done --topic ${id}: ${inPlace ? 'closed' : 'archived'}${verifiedPart(args.verified)}` });
+  const res = closeWrite(ctx, id, () => brainWrite(ctx, { ops, internal: true, message: cancel ? `done --topic --cancel ${id}: cancelled on the operator's instruction, ${inPlace ? 'closed' : 'archived'}` : `done --topic ${id}: ${inPlace ? 'closed' : 'archived'}${verifiedPart(args.verified)}` }));
   out(formatWriteResult(res, [inPlace ? topicRel(ctx.brainDir, id, 'topicFile') : `${archived}/`]));
   if (!cancel) out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
@@ -494,6 +498,43 @@ function doneTopic(ctx, id) {
   const cited = citedResults(ctx, id);
   if (cited) out(cited);
   closedTail(ctx, id, holder, topic);
+}
+
+/**
+ * Another thread took the topic over while this command merged (the holder is checked at its start, the merge and its push
+ * take seconds to minutes): the topic and its code copy belong to that thread now. The reason to stop, or null.
+ */
+function takenOver(ctx, id) {
+  const holder = readHolder(ctx.brainDir, id);
+  return isHolderOf(holder, ctx.thread) ? null : `done --topic ${id}: lock lost, ${holder.thread || 'nobody'} holds the topic now (P-037): the topic stays open, nothing more is removed; what was merged before stays merged`;
+}
+
+/**
+ * takenOver with the takeovers of other machines: without the fetch the close went out over them (review 2027-01-02). Not
+ * `recent`: the sync at the start of the command is older than the merge, and one fetch a close is cheaper than a lost topic.
+ */
+function lockLost(ctx, id) {
+  brainSync(ctx.brainDir);
+  return takenOver(ctx, id);
+}
+
+/**
+ * The last write of done on a topic, under one lock with the last look at its holder. In layout 3 the code copies go only
+ * after it: a topic that stays open keeps its copy. The push may bring the topic back with the holder of another machine.
+ */
+function closeWrite(ctx, id, write) {
+  // fail() ends the process, so it waits until the lock is free.
+  const before = lockLost(ctx, id);
+  if (before) fail(before);
+  const res = withBrainLock(ctx.brainDir, () => { const refused = takenOver(ctx, id); return refused ? { refused } : write(); });
+  if (res.refused) fail(res.refused);
+  const back = hasTypeTriage(ctx.brainDir) && readTopic(ctx.brainDir, id) ? takenOver(ctx, id) : null;
+  if (back) {
+    const rel = topicRel(ctx.brainDir, id, 'handover');
+    const sha = git(['log', '-1', '--diff-filter=D', '--format=%h', '--', rel], { cwd: ctx.brainDir }).stdout;
+    fail(`${back}${sha && !fs.existsSync(path.join(ctx.brainDir, rel)) ? `; its handover went with the close: git -C ${toPosix(ctx.brainDir)} show ${sha}^:${rel}, and tell the holder` : ''}`);
+  }
+  return res;
 }
 
 /** After a topic closed: the mail service closes it, the thread is settled (P-036, P-045), the previous holders named. */
@@ -507,6 +548,9 @@ function closedTail(ctx, id, holder, topic) {
   // The thread is settled only when it holds no other open topic after this one.
   const held = heldTopics(ctx.brainDir, ctx.thread);
   const holdsMain = held.some((t) => t.kind === 'main');
+  // A timer set for the closed topic rang the thread later for work that had ended. A thread with another topic keeps its timers.
+  const timers = held.length ? [] : clearTimer(ctx.brainDir, ctx.thread, (t) => !t.standing);
+  if (timers.length) out(`timers: ${timers.length} timer(s) of this thread ended with the topic: ${timers.map((t) => `"${String(t.then || '').slice(0, 120)}" (${t.at})`).join(', ')}; still needed: timer.mjs set again`);
   if (holdsMain) out('thread: this thread holds the persona main topic, so it stays open: do not settle or archive it (P-045)');
   else if (held.length) out(`thread: this thread still holds topic ${held.map((t) => t.id).join(', ')}, so it stays open: do not settle or archive it (P-036)`);
   else if (process.env.T3CODE_THREAD_ID) out(SETTLE_THREAD);
@@ -773,7 +817,7 @@ function doneTopic3(ctx, id, topic, knowledge) {
   if (settled.failures.length || settled.requests.length) {
     // The topic stays open: the sorted files leave it (they are in the target repo or end), the handover says what is left.
     const handover = { path: topicRel(ctx.brainDir, id, 'handover'), content: openHandover(ctx, id, { done: triageDone, files: triage.moves.map((m) => `${main.name}/${m.to}`), failures: settled.failures, requests: settled.requests }) };
-    const res = brainWrite(ctx, { ops: [...removals, handover], internal: true, message: `done --topic ${id}: stays open (${settled.failures.length ? `merge failed in ${settled.failures.map((f) => f.repo).join(', ')}` : `merge requested in ${[...new Set(settled.requests.map((r) => r.repo))].join(', ')}`})` });
+    const res = closeWrite(ctx, id, () => brainWrite(ctx, { ops: [...removals, handover], internal: true, message: `done --topic ${id}: stays open (${settled.failures.length ? `merge failed in ${settled.failures.map((f) => f.repo).join(', ')}` : `merge requested in ${[...new Set(settled.requests.map((r) => r.repo))].join(', ')}`})` }));
     out(formatWriteResult(res, [handover.path, ...removals.map((r) => r.path)]));
     for (const f of settled.failures) out(`merge: ${f.repo} failed: ${f.error}`);
     if (settled.requests.length) out(`topic ${id} stays open (state otázka): the merge request(s) are in Úlohy pre operátora of its handover; once the operator merged them and wrote into this thread, run done --topic again (spec 4.1)`);
@@ -781,9 +825,9 @@ function doneTopic3(ctx, id, topic, knowledge) {
     return;
   }
   // 3. Closed: topics/<id>/ ends (removed in git, no archive, spec 5), the worktrees go, the branch stays on origin.
-  for (const line of args['keep-copy'] ? [] : removeCopies(ctx, id, topic, targets.list)) out(line);
-  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic ${id}: closed, topic removed${verifiedPart(args.verified)}` });
+  const res = closeWrite(ctx, id, () => brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic ${id}: closed, topic removed${verifiedPart(args.verified)}` }));
   out(formatWriteResult(res, [`${base}/`]));
+  for (const line of args['keep-copy'] ? [] : removeCopies(ctx, id, topic, targets.list)) out(line);
   for (const line of triageDone) out(line);
   out(`knowledge: ${knowledge}`);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed (outside git, work files of the closed topic)`);
@@ -829,6 +873,8 @@ function leaveCode(ctx, id, topic) {
   const lost = names.find((name) => !targetRepoDir(ctx, name) && copyIn(ctx, id, own, name));
   if (lost) fail(`done --topic --cancel ${id}: the repo ${lost} of its copy is not on this machine; nothing removed`);
   const local = leaveBranches(ctx, id, own, names);
+  const gone = lockLost(ctx, id);
+  if (gone) fail(gone);
   for (const line of removeCopies(ctx, id, own, names, local)) out(line);
   return { merged: false, note: `cancelled (spec 5.4): nothing merged, ${branchStays(id, local)}` };
 }
@@ -846,24 +892,27 @@ function cancelTopic3(ctx, id, topic) {
   for (const line of settled.lines.filter((l) => !/nothing to merge/.test(l))) out(line);
   if (settled.failures.length || settled.requests.length) {
     const handover = { path: topicRel(ctx.brainDir, id, 'handover'), content: openHandover(ctx, id, { done: ['zrušenie témy na pokyn operátora: čaká na zlúčenie zdrojov'], failures: settled.failures, requests: settled.requests }) };
-    const res = brainWrite(ctx, { ops: [handover], internal: true, message: `done --topic --cancel ${id}: waits for the merge of its sources` });
+    const res = closeWrite(ctx, id, () => brainWrite(ctx, { ops: [handover], internal: true, message: `done --topic --cancel ${id}: waits for the merge of its sources` }));
     out(formatWriteResult(res, [handover.path]));
     for (const f of settled.failures) out(`cancel: ${f.repo}: ${f.error}`);
     out(`topic ${id} stays open until the sources on ${contentBranch(id)} are merged (spec 5.4); then done --topic --cancel again`);
     if (settled.failures.length) process.exitCode = 1;
     return;
   }
-  for (const line of removeCopies(ctx, id, topic, targets.list, local)) out(line);
   const base = topicRel(ctx.brainDir, id);
   // The results of the topic in the repo of its project end with it, as topics/<id>/ of the brain does.
   const home = resultsHome(ctx, id);
   const there = home.repo ? home.files().filter((r) => home.inRepo(r)) : [];
   if (there.length) {
+    // Before the brain lock: this write fetches, commits with the hooks of that repo and pushes.
+    const lost = lockLost(ctx, id);
+    if (lost) fail(lost);
     try { out(`cancel: ${there.length} result(s) of the topic removed from ${home.label()} [${contentWhere(contentWrite(ctx, home.repo.dir, id, { ops: [{ path: home.rel('').replace(/\/$/, ''), remove: true }], message: `done --topic --cancel ${id}: results of the topic end` }))}]`); }
     catch (err) { fail(`done --topic --cancel ${id}: the results of the topic in ${home.label()} were not removed, nothing removed in brain: ${err.message}`); }
   }
-  const res = brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` });
+  const res = closeWrite(ctx, id, () => brainWrite(ctx, { ops: [topicRemoval(ctx, base)], internal: true, message: `done --topic --cancel ${id}: cancelled on the operator's instruction, topic removed` }));
   out(formatWriteResult(res, [`${base}/`]));
+  for (const line of removeCopies(ctx, id, topic, targets.list, local)) out(line);
   for (const dir of removeTopicTmp(ctx.brainDir, ctx.projectDir, id)) out(`tmp: ${dir} removed`);
   out(`topic ${id} cancelled (spec 5.4): no triage, no merge; ${base}/ removed in git, ${branchStays(id, local)}; saved sources and facts stay.`);
   closedTail(ctx, id, holder, topic);

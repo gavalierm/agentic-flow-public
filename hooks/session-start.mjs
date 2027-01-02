@@ -33,7 +33,7 @@ export async function run(input) {
   } catch (err) {
     return contextOutput('SessionStart', `## Workflow\nworkflow: cannot load context (${err.message})`);
   }
-  exportProjectDir(ctx.projectDir);
+  exportProjectDir(ctx.harnessDir);
   started = { brainDir: ctx.brainDir, session: input.session_id, written: false };
   // The results of the held topics lie in the repos of their projects: their fetch starts here and runs beside the brain
   // pull (child processes; the pull below is synchronous), so the start waits for the slower exchange, not for both.

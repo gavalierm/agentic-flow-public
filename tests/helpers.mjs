@@ -205,7 +205,7 @@ export function setup({ thread = 'a1', remote = true, second = false, brainName 
     git(cwd, ...args) { return gitq(cwd, ...args); },
     read(rel, base = brain) { return fs.readFileSync(path.join(base, rel), 'utf8'); },
     exists(rel, base = brain) { return fs.existsSync(path.join(base, rel)); },
-    cleanup() { fs.rmSync(root, { recursive: true, force: true }); },
+    cleanup() { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); },
   };
   if (second) {
     fx.projectB = path.join(root, 'project-b');

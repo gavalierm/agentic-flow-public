@@ -5,7 +5,7 @@
 // cannot judge (text on a photo, empty places, the look) is for the eye: two sheets of screenshots show it in two reads.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CRASH_RE } from './browser.mjs';
+import { CRASH_RE, windowOf } from './browser.mjs';
 
 export const SIZES = [[360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 /** The sheets: screenshots of these widths side by side. */
@@ -194,12 +194,20 @@ async function shifts() {
  * Runs in the page: waits until the app is there, at most `limit` ms; true when it is. An idle network is not enough: an app
  * starts after it and takes its loading screen away later still, so the measure read the screen over the page (report-b9ff2404).
  * A loading screen is known by what it does: it takes the whole window, has no control of its own, and lies over the controls
- * of the page or the page has none yet. `at`: the changed part, which has to be drawn.
+ * of the page or the page has none yet. A page that never has one (a poster) looks the same: when its DOM stands still for
+ * 5 s and nothing in it turns without end, the answer is 'still' and the caller says so (STILL_NOTE). `at`: the changed part,
+ * which has to be drawn.
  */
 async function ready(at, limit) {
   const controls = () => [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button]')].filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   const hit = (x, y) => document.elementFromPoint(x, y);
+  let changed = performance.now();
+  const watch = new MutationObserver(() => { changed = performance.now(); });
+  watch.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+  const still = () => performance.now() - changed > 5000 && !document.querySelector('animate, animateTransform, animateMotion') && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity);
+  let covered = false;
   const loading = () => {
+    covered = false;
     const [W, H] = [innerWidth, innerHeight];
     let n = hit(W / 2, H / 2);
     for (; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
@@ -210,11 +218,29 @@ async function ready(at, limit) {
     if (![[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].every(([x, y]) => n.contains(hit(W * x, H * y)))) return false;
     const all = controls();
     if (all.some((e) => n.contains(e))) return false;
-    return !all.length || all.some((e) => { const r = e.getBoundingClientRect(); return n.contains(hit((r.left + r.right) / 2, (r.top + r.bottom) / 2)); });
+    covered = !all.length;
+    return all.length ? all.some((e) => { const r = e.getBoundingClientRect(); return n.contains(hit((r.left + r.right) / 2, (r.top + r.bottom) / 2)); }) : !still();
   };
   const drawn = () => !at || (document.querySelector(at)?.getBoundingClientRect().height || 0) >= 1;
-  for (const end = performance.now() + limit; performance.now() < end; await new Promise((r) => setTimeout(r, 100))) if (drawn() && !loading()) return true;
-  return false;
+  try {
+    for (const end = performance.now() + limit; performance.now() < end; await new Promise((r) => setTimeout(r, 100))) if (drawn() && !loading()) return covered ? 'still' : true;
+    return false;
+  } finally { watch.disconnect(); }
+}
+
+export const STILL_NOTE = 'one element without a control covers the whole window and stands still: look at the picture, a page like a poster is fine, a loading screen is not';
+
+/**
+ * Waits until the app is drawn and its loading screen is gone; false when it is not after `limit` ms. For every picture of a
+ * page. An app that goes to another address meanwhile (its login) takes the waiting away with the old page: wait on the new one.
+ */
+export async function pageReady(page, at = null, limit = READY_MS) {
+  for (const end = Date.now() + limit; ;) {
+    try { return await page.evaluate(ready, at, Math.max(0, end - Date.now())); } catch (err) {
+      if (!/context was destroyed|cannot find context/i.test(err.message) || Date.now() > end) throw err;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
 }
 
 /** Scrolls the page through once, so lazy images and parts that appear on scroll are there. */
@@ -243,13 +269,16 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
       const crash = new Promise((_, fail) => { page.once('error', (err) => fail(err)); });
       crash.catch(() => {});
       const load = async () => {
-        await page.setViewport({ width, height });
+        await page.setViewport(windowOf(width, height));
         const res = await page.goto(r.url, nav);
         if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()}`);
+        // A page that did not get ready (a wrong selector, a cover by design) gets the long wait once, not at every size.
+        const got = await pageReady(page, at, r.notReady ? READY_MS / 5 : READY_MS);
+        if (!got) r.notReady = true;
+        if (got === 'still') r.still = true;
+        // After the wait: with this style no spinner turns without end, and the wait knows a loading screen by that.
         // One pass, not only a short one: an endless animation (a flipping logo) would be measured at a random moment (report-96d6fd88).
         await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}' });
-        // A page that did not get ready (a wrong selector, a cover by design) gets the long wait once, not at every size.
-        if (!await page.evaluate(ready, at, r.notReady ? READY_MS / 5 : READY_MS)) r.notReady = true;
         await page.evaluate(reveal);
         const shift = await page.evaluate(shifts);
         r.shift = Math.max(r.shift, shift.value);
@@ -292,5 +321,5 @@ export async function pageLayout(browser, urls, { dir, at = null, nav = {} }) {
       r.sheets.push(file);
     }
   }
-  return result.map(({ url, found, errors, sheets, shift }) => ({ url, shift, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
+  return result.map(({ url, found, errors, sheets, shift, still }) => ({ url, shift, still, findings: [...found].map(([text, sizes]) => ({ text, sizes })), errors, sheets }));
 }

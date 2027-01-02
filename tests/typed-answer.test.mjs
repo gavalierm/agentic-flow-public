@@ -9,7 +9,7 @@ import { typedAnswer } from '../scripts/consent.mjs';
 const question = 'The test site keeps one file for four hours. Should the server rule win, only on the test site?';
 const options = [{ label: 'Change it (Recommended)', description: 'One rule for the test site, it can be removed.' }, { label: 'Leave it', description: 'Nothing changes on any site.' }];
 const dialog = (source) => ({ questions: [{ question, header: 'Cache', multiSelect: false, options }], ...(source ? { metadata: { source } } : {}) });
-const ask = (fx, input) => fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: input, tool_use_id: 't1' }, { env: { WORKFLOW_DRIFT_JUDGE: 'off' } }).json?.hookSpecificOutput || {};
+const ask = (fx, input) => fx.hook('pre-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: input, tool_use_id: 't1' }).json?.hookSpecificOutput || {};
 const answer = (fx, text) => fx.hook('post-tool-use.mjs', { tool_name: 'AskUserQuestion', tool_input: dialog(), tool_use_id: 't1', tool_response: { answers: { [question]: text } } });
 
 test('a typed answer ends the dialogs of the turn, a chosen option and the next turn do not; a consent passes at the second call', () => {

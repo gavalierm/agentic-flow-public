@@ -185,6 +185,11 @@ export function holderOp(brainDir, id, holder) {
  */
 export const V2_FIELDS = ['turn', 'mode', 'repos', 'results', 'standing'];
 export const TURN_FIELDS = ['state', 'alarm_at', 'stuck', 'continues'];
+/** The other fields a command changes in a record that exists. All of them go through fieldsOp: a command that wrote back
+ * the whole record it had read took away what another thread set meanwhile (audit 2027-01-01: done of a unit, which
+ * merges code for minutes, removed `standing` and overwrote a new holder's fields). topicOp only makes or moves a record. */
+export const RECORD_FIELDS = ['state', 'updated', 'task', 'rights', 'thread_requested_by', 'repo', 'copy', 'copy_approved', 'implementations', 'last_done',
+  'paused_at', 'paused_until', 'paused_reason', 'closed', 'closed_by', 'merged', 'cancelled', 'verified', 'knowledge'];
 export const MODES = ['discussion', 'off'];
 
 /**
@@ -204,14 +209,14 @@ export function withFields(topic, fields) {
 }
 
 /**
- * Write op of fields of flow v2 (V2_FIELDS, `turn` key by key) into the topic record, merged with the record on disk at
+ * Write op of fields (V2_FIELDS, `turn` key by key, and RECORD_FIELDS) into the topic record, merged with the record on disk at
  * write time (mergeTopicOps), so it goes in one op with a holder op of the same write (layout 2: one .tema.json) and
  * keeps every other field (withFields). A field or turn key outside the lists is refused (a typo would write a field nobody reads).
  */
 export function fieldsOp(brainDir, id, fields) {
   const f = obj(fields);
-  const bad = Object.keys(f).filter((k) => !V2_FIELDS.includes(k));
-  if (bad.length) throw new Error(`unknown topic field ${bad.join(', ')} (fields of flow v2: ${V2_FIELDS.join(', ')})`);
+  const bad = Object.keys(f).filter((k) => !V2_FIELDS.includes(k) && !RECORD_FIELDS.includes(k));
+  if (bad.length) throw new Error(`unknown topic field ${bad.join(', ')} (fields: ${[...V2_FIELDS, ...RECORD_FIELDS].join(', ')})`);
   const badTurn = Object.keys(obj(f.turn)).filter((k) => !TURN_FIELDS.includes(k));
   if (badTurn.length) throw new Error(`unknown turn field ${badTurn.join(', ')} (turn: ${TURN_FIELDS.join(', ')})`);
   if (f.mode !== undefined && f.mode !== null && !MODES.includes(f.mode)) throw new Error(`mode ${f.mode}: expected ${MODES.join(' or ')}`);

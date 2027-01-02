@@ -129,15 +129,13 @@ const CODED_ITEM_RE = /^\s*(?:[-*]\s+|\d+\.\s+|#{1,4}\s+)?(?:🔥\s*)?\*{0,2}[A-
 /** The result (text above the blocks and the state) lists two or more things by their internal code. */
 export const codedOverview = (text) => (String(text || '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```/g, ' ').split(/^\*\*(?:Otázky na operátora|Úlohy pre operátora|Stav):\*\*/m)[0].match(CODED_ITEM_RE) || []).length >= 2;
 export const CODED_OVERVIEW_NOTE = 'the last reply listed things by their internal codes: write an overview as "### <name of the thing in words>" (🔥 before it only for a priority), one bold line with its state, then short bullets; the code says nothing to the operator (P-061)';
-export const LEGACY_HEADING_REASON = 'the reply uses the old heading **Operátor:**: split it into **Otázky na operátora:** (decisions and confirmations only the operator has) and **Úlohy pre operátora:** (steps only the operator does: login, install, a click in a UI); omit the heading that has no item (P-061)';
 // An empty heading loses nothing (no item to save), so it never blocks: the block cost one more round and the operator got
 // the end of the reply twice (31 blocks in 7 days, operator 2026-12-21). The next turn gets the line.
 export const EMPTY_SECTION_NOTE = (heading) => `the last reply had the heading ${heading} with no item: omit a section that has nothing in it, and write it only with numbered items "1. <…>" (P-061)`;
-export const HANDOVER_SECTIONS_REASON = (id) => `the handover of topic ${id} lacks the section "## Otvorené otázky" or "## Úlohy pre operátora": save it again with save.mjs handover (six sections, P-011); the state of the topic is computed from them (spec 10.2)`;
 const quoted = (items) => items.map((i) => `"${String(i).slice(0, 120)}"`).join(', ');
 const factsText = (facts, alarms) => [
   ...facts.map(({ topic, facts: f }) => `topic ${topic.id}: ${f.next.length} next step(s), ${f.questions ?? 0} open question(s), ${f.tasks ?? 0} task(s) for the operator${f.alarms.length ? `, alarm ${f.alarms.map((a) => a.kind).join('+')}` : ''}`),
-  ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + alarms.background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
+  ...(facts.length ? [] : [`no held topic, ${alarms.timers.length + withoutSchedules(alarms).background.length + alarms.awaiting.length ? 'an alarm runs' : 'no alarm'}`]),
 ].join('; ');
 export const STATE_FACTS_REASON = (declared, actual, facts, alarms) => `the reply declares "**Stav:** ${declared}" but the facts give "${actual}" (${factsText(facts, alarms)}): end with "**Stav:** ${actual === WAITING ? 'čakám (na <what>)' : actual}", or change the facts (next: / questions: / tasks: in the handover block of the reply, timer.mjs for an alarm) (spec 10.2, 10.3 item 2). ${STATES_HELP}`;
 /** The text of the reply already names one of these items (most of its words), only not in a block: writing it again repeats it. */
@@ -213,11 +211,8 @@ export function violationOf({ msg, reply, facts, alarms, factsState, unreadRepli
   if (unreadReplies.length) return UNREAD_REPLY_REASON(unreadReplies);
   // A turn told to end with only the state line (wake without mail, paused topic) has no answer to hide.
   if (reply.onlyProtocol && !protocolOnly) return STATE_ONLY_REASON;
-  if (reply.legacyOperator) return LEGACY_HEADING_REASON;
   const phones = barePhones(msg);
   if (phones.length) return BARE_PHONE_REASON(phones);
-  const broken = facts.find((f) => f.facts.questions === null || f.facts.tasks === null);
-  if (broken) return HANDOVER_SECTIONS_REASON(broken.topic.id);
   // Operator 2026-12-11: the items of the reply are not counted. The items live in the handover and the reply names them
   // by a line with a link (topic-turn.mjs itemsLine); an item the reply adds is saved (replyHandovers). The checks of the
   // items were the most frequent block: the fold 139 of 241 Stop blocks of 8 days (12.8 % of replies blocked on the items),

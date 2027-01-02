@@ -101,7 +101,7 @@ try {
       newThread: !!args['new-thread'] && !args.here && !args['no-claim'] && !args['for-thread'] });
     for (const l of res.overlap || []) out(l);
     out(`topic ${id} created (class ${res.topic.class}, ${res.topic.kind}${res.topic.rights ? ', rights: strongest model' : ''})`);
-    if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}" on ${res.model} (class ${res.topic.class}); it holds the topic (this thread does not)`);
+    if (res.thread) out(`thread ${res.thread} started with title "${topicTitle(res.topic)}" on ${res.model} (class ${res.topic.class})${res.claim && !res.claim.ok ? '' : '; it holds the topic (this thread does not)'}`);
     const link = res.thread ? namedThreadLink(res.thread, topicTitle(res.topic)) : null;
     if (link) out(passedLine(link));
     if (res.claim) out(res.claim.ok ? `${res.claim.assigned ? `assigned to ${res.claim.holder.thread}` : `claimed by ${ctx.thread}`}${res.claim.pushed ? ', pushed' : ''}` : res.claim.reason);

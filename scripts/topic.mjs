@@ -18,7 +18,7 @@ import { readTopics } from './records.mjs';
 import { isValidId, plainName } from './keys.mjs';
 import { dataPath, dataRel, layoutOf, topicWorkDir, domainRootBrainDir } from './layout.mjs';
 import { ASSIGNED_OPERATOR, ASSIGNED_TECHNICAL, hasTriage } from './triage.mjs';
-import { topicOp, holderOp, fieldsOp, MODES, openTopicExists, closedTopicExists, closedTopicDir, readTopicRecord, holderFromText, workDir, workTopic } from './topic-files.mjs';
+import { topicOp, holderOp, fieldsOp, withFields, MODES, openTopicExists, closedTopicExists, closedTopicDir, readTopicRecord, holderFromText, workDir, workTopic } from './topic-files.mjs';
 import { registerTopic, releaseTopicInMail, mailCount, mailLines, isMainTopic, MAIN_TOPIC, runClient, commsConfigured, commsProjectName, commsSettings, readObligations, topicProject, supervisorOf } from './comms.mjs';
 import { brainIdOrNull } from './brain-id.mjs';
 import { checkOverlap, topicScopeText } from './overlap.mjs';
@@ -130,19 +130,6 @@ function idleHours(since) {
 export function heldBy(holder) {
   const idle = idleHours(holder.since);
   return `held by thread ${holder.thread}${holder.machine ? ` on ${holder.machine}` : ''}${idle !== null ? ` (since ${holder.since}, idle ${idle}h)` : ''}`;
-}
-
-const staleHours = (ctx) => ctx.policy?.topics?.stale_machine_hours ?? 12;
-
-/** Hours without activity (claim or a commit in topics/<id>/) of a holder on another machine, when over the limit; else null. */
-export function staleOnOtherMachine(ctx, id, holder) {
-  if (!holder?.thread || !holder.machine || sameMachine(holder.machine)) return null;
-  const claimed = Date.parse(holder.since || '') || 0;
-  const commit = Number(git(['log', '-1', '--format=%ct', '--', topicRel(ctx.brainDir, id)], { cwd: ctx.brainDir }).stdout || 0) * 1000;
-  const last = Math.max(claimed, commit);
-  if (!last) return null;
-  const idle = Math.floor((Date.now() - last) / 36e5);
-  return idle >= staleHours(ctx) ? idle : null;
 }
 
 /**
@@ -379,7 +366,7 @@ function createTopicUnlocked(ctx, { id, subject, title = null, here = false, cla
   }
   if (topicExists(ctx.brainDir, id) || closedTopicExists(ctx.brainDir, id)) throw new Error(`topic ${id} already exists`);
   const topic = { id, subject: String(subject).trim(), ...(title && String(title).trim() ? { title: String(title).trim() } : {}), class: String(cls), kind, state: 'working', created: nowIso() };
-  // flow-public#87: the task is kept with the topic, so the drift judge compares new work with it, not only with the subject.
+  // flow-public#87: the task is kept with the topic, not only its subject.
   if (task && String(task).trim()) topic.task = String(task).trim();
   if (rights || rightsSubject(topic.subject, topic.title)) topic.rights = true;
   if (forNewThread) topic.thread_requested_by = requestedBy;
@@ -627,29 +614,43 @@ export function startThreadForTopic(ctx, id, { task = null, rights = false, mode
   if (holder.thread) return { ok: false, reason: `topic ${id} ${heldBy(holder)}; a new thread needs a free topic: write to the holder (comms send --to ${topicMailProject(ctx.brainDir, id) || commsProjectName(ctx)}/${id}) or ask the operator about a takeover (P-037)` };
   // The class comes from topic.json (D-0021); a topic from before the classes starts on the project's default model.
   let topic = readTopic(ctx.brainDir, id);
-  // flow-public#87: a new task for the thread is kept with the topic (drift judge).
+  // flow-public#87: a new task for the thread is kept with the topic.
   const newTask = task && String(task).trim();
   // flow-public#87 and spec 3.4: the new task and who asked for the thread are kept with the topic.
   if ((newTask && topic.task !== newTask) || (rights && !topic.rights) || topic.thread_requested_by !== requestedBy) {
-    topic = { ...topic, ...(newTask ? { task: newTask } : {}), ...(rights ? { rights: true } : {}), thread_requested_by: requestedBy };
-    brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, topic)], message: `topic thread ${id} (requested by ${requestedBy})` });
+    const fields = { ...(newTask ? { task: newTask } : {}), ...(rights ? { rights: true } : {}), thread_requested_by: requestedBy };
+    topic = { ...topic, ...fields };
+    brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, fields)], message: `topic thread ${id} (requested by ${requestedBy})` });
   }
   // The thread of a repo topic starts in the repo's T3 project, as create --project does (D-0035).
   ctx = topicRepoContext(ctx, topic);
   // --for-thread: the thread was started by the T3 tool (fallback of a failed CLI start); it only gets the topic.
-  if (forThread) return { ok: true, thread: String(forThread), claim: assignTopic(ctx, id, String(forThread), { mode }) };
+  if (forThread) {
+    const claim = assignTopic(ctx, id, String(forThread), { mode });
+    return claim.ok ? { ok: true, thread: String(forThread), claim } : claim;
+  }
   const started = startTopicThread(ctx, topic, run, { task, report });
   if (!started.ok) return { ok: false, reason: `no thread was started (${started.reason}); ${started.fallback}` };
   const claim = assignTopic(ctx, id, started.thread, { mode, model: started.model, effort: started.effort });
-  return { ok: true, thread: started.thread, model: modelText(started), claim };
+  return claim.ok ? { ok: true, thread: started.thread, model: modelText(started), claim } : claim;
 }
 
 /**
  * Holder of a just-created topic is another (new) thread; the topic has no holder yet, so no takeover is possible.
- * `model` and `effort` are the ones passed to the T3 CLI, else null.
+ * `model` and `effort` are the ones passed to the T3 CLI, else null. The start of the thread takes seconds, and another
+ * thread may claim the topic meanwhile: the holder is read again under the brain lock, as claimTopic does, and a topic
+ * somebody holds stays theirs (audit 2027-01-01: the assignment overwrote the new holder without a word).
  */
-function assignTopic(ctx, id, thread, { mode, model = null, effort = null } = {}) {
+function assignTopic(ctx, id, thread, opts = {}) {
+  return withBrainLock(ctx.brainDir, () => assignTopicUnlocked(ctx, id, thread, opts));
+}
+
+const lostAssign = (id, holder, thread) => ({ ok: false, holder, reason: `topic ${id} ${heldBy(holder)}: it was claimed while thread ${thread} started, and it stays with its holder (P-037). Thread ${thread} runs without a topic: tell the operator, and give it a topic of its own or stop it` });
+
+function assignTopicUnlocked(ctx, id, thread, { mode, model = null, effort = null } = {}) {
   if (!/^[A-Za-z0-9._:-]{1,200}$/.test(thread)) throw new Error(`--for-thread "${thread}" is not a thread id`);
+  const now = readHolder(ctx.brainDir, id);
+  if (now.thread && now.thread !== thread) return lostAssign(id, now, thread);
   const policyMode = ctx.policy?.topics?.default_holder_mode || 'operator';
   const holder = { thread, machine: machineName(), mode: mode || policyMode, since: nowIso(), assigned_by: ctx.thread, model, effort };
   const res = brainWrite(ctx, {
@@ -657,6 +658,9 @@ function assignTopic(ctx, id, thread, { mode, model = null, effort = null } = {}
     ops: [holderOp(ctx.brainDir, id, holder)],
     message: `topic assign ${id} to ${thread} by ${ctx.thread}`,
   });
+  // The push may bring the holder of another machine, and the sync keeps origin's (P-040).
+  const after = readHolder(ctx.brainDir, id);
+  if (after.thread && after.thread !== thread) return lostAssign(id, after, thread);
   const comms = registerTopic(ctx, id, { holder: thread, takeover: onOrigin(res.sync) });
   return { ok: true, assigned: true, holder, pushed: !!res.pushed, sha: res.sha, comms };
 }
@@ -683,8 +687,6 @@ function claimTopicUnlocked(ctx, id, { force = false, operatorApproved = false, 
   let holder = readHolder(ctx.brainDir, id);
   if (holder.thread && !isHolderOf(holder, ctx.thread)) {
     if (!force) {
-      const stale = staleOnOtherMachine(ctx, id, holder);
-      if (stale !== null) return { ok: false, reason: `topic ${id} ${heldBy(holder)}; no activity for ${stale}h on another machine (limit ${staleHours(ctx)}h): offer the operator a takeover in one question (blocker, P-059); after their yes: topic.mjs claim ${id} --force --operator-approved (P-037)`, holder, stale };
       return { ok: false, reason: `topic ${id} ${heldBy(holder)}; not taken. An instruction to claim it is not an instruction to take it over: tell the operator who holds it and ask (blocker, P-059) whether to take it over; only after an explicit yes: --force --operator-approved (P-037)`, holder };
     }
     if (!operatorApproved && !ownTopic(ctx, id)) throw new Error('--force requires --operator-approved: takeover is allowed only on explicit operator instruction (P-037); a topic this thread created is its own to clean up (P-018)');
@@ -1002,9 +1004,9 @@ export function pauseTopic(ctx, id, { until = null, reason = null } = {}) {
   if (holder.thread && !isHolderOf(holder, ctx.thread)) throw new Error(`topic ${id} ${heldBy(holder)}; only the holder pauses it (P-037)`);
   const at = until ? Date.parse(until) : null;
   if (until && !(at > Date.now())) throw new Error('--until must be a future time (ISO 8601 or <n>d / <n>h)');
-  const { paused_until: _u, paused_reason: _r, ...rest } = topic;
-  const next = { ...rest, state: 'paused', paused_at: nowIso(), ...(at ? { paused_until: new Date(at).toISOString() } : {}), ...(reason ? { paused_reason: String(reason).slice(0, 200) } : {}), updated: nowIso() };
-  const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic pause ${id}${at ? ` until ${next.paused_until}` : ''}` });
+  const fields = { state: 'paused', paused_at: nowIso(), paused_until: at ? new Date(at).toISOString() : null, paused_reason: reason ? String(reason).slice(0, 200) : null, updated: nowIso() };
+  const next = withFields(topic, fields);
+  const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, fields)], message: `topic pause ${id}${at ? ` until ${next.paused_until}` : ''}` });
   return { ok: true, topic: next, write };
 }
 
@@ -1012,22 +1014,16 @@ export function resumeTopic(ctx, id) {
   guardThread(ctx, 'resume');
   const topic = readTopic(ctx.brainDir, id);
   if (!topic) throw new Error(`topic ${id} does not exist`);
+  const holder = readHolder(ctx.brainDir, id);
+  if (holder.thread && !isHolderOf(holder, ctx.thread)) throw new Error(`topic ${id} ${heldBy(holder)}; only the holder resumes it (P-037)`);
   if (topic.state !== 'paused') return { ok: true, already: true, topic };
-  const { paused_at: _a, paused_until: _u, paused_reason: _r, ...rest } = topic;
-  const next = { ...rest, state: 'working', updated: nowIso() };
-  const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic resume ${id}` });
+  const fields = { state: 'working', paused_at: null, paused_until: null, paused_reason: null, updated: nowIso() };
+  const next = withFields(topic, fields);
+  const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, fields)], message: `topic resume ${id}` });
   return { ok: true, topic: next, write };
 }
 
 export const isPaused = (t) => t?.state === 'paused';
-
-export function setTopicState(ctx, id, state) {
-  const topic = readTopic(ctx.brainDir, id);
-  if (!topic) throw new Error(`topic ${id} does not exist`);
-  topic.state = state;
-  topic.updated = nowIso();
-  return topicOp(ctx.brainDir, id, topic);
-}
 
 /**
  * Start point of a new topic branch: the checked-out branch as on origin when the local one is not ahead of it. HEAD of a
@@ -1382,7 +1378,7 @@ function setTopicReposUnlocked(ctx, id, names, { main }) {
   // The copies first: a copy that fails leaves the record as it was.
   const copies = coded ? repos.list.map((name) => ensureCodeCopy(ctx, id, { repo: name })) : [];
   const fields = { repos, ...(coded ? { repo: first, copy: relPosix(ctx.projectDir, copies[0].path) } : {}) };
-  const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, { ...topic, ...fields, updated: nowIso() })], message: `topic repos ${id} ${repos.list.join(',')} by ${ctx.thread}` });
+  const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, { ...fields, updated: nowIso() })], message: `topic repos ${id} ${repos.list.join(',')} by ${ctx.thread}` });
   return { topic: { ...topic, ...fields }, repos, copies, write };
 }
 
@@ -1510,8 +1506,8 @@ function copyTopicUnlocked(ctx, id, { operatorApproved = false, explicitProject 
   const copy = ensureCodeCopy(ctx, id, explicitProject && ctx.domain ? { repo: path.basename(mainCheckout(ctx.projectDir)) } : {});
   const rel = relPosix(ctx.projectDir, copy.path);
   if (topic.copy === rel && topic.repo === copy.repo) return { ...copy, recorded: false };
-  const next = { ...topic, copy: rel, repo: copy.repo, ...(discussion ? { copy_approved: { by: 'operator', at: nowIso(), thread: ctx.thread } } : {}), updated: nowIso() };
-  const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic copy ${id}${discussion ? ' (operator approved)' : ''} by ${ctx.thread}` });
+  const fields = { copy: rel, repo: copy.repo, ...(discussion ? { copy_approved: { by: 'operator', at: nowIso(), thread: ctx.thread } } : {}), updated: nowIso() };
+  const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, fields)], message: `topic copy ${id}${discussion ? ' (operator approved)' : ''} by ${ctx.thread}` });
   return { ...copy, recorded: true, write };
 }
 
@@ -1556,8 +1552,8 @@ export function recordImplementation(ctx, id, { cls, model, rights = false }) {
     const topic = readTopic(ctx.brainDir, id);
     if (!topic) throw new Error(`topic ${id} does not exist (archived or never created)`);
     const entry = { at: nowIso(), class: cls, model };
-    const next = { ...topic, ...(rights ? { rights: true } : {}), implementations: [...(Array.isArray(topic.implementations) ? topic.implementations : []), entry] };
-    const write = brainWrite(ctx, { internal: true, ops: [topicOp(ctx.brainDir, id, next)], message: `topic implement ${id}: class ${cls}, model ${model} by ${ctx.thread}` });
+    const fields = { ...(rights ? { rights: true } : {}), implementations: [...(Array.isArray(topic.implementations) ? topic.implementations : []), entry] };
+    const write = brainWrite(ctx, { internal: true, ops: [fieldsOp(ctx.brainDir, id, fields)], message: `topic implement ${id}: class ${cls}, model ${model} by ${ctx.thread}` });
     return { entry, write };
   });
 }

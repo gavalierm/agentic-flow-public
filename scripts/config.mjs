@@ -227,6 +227,18 @@ export function domainRootProject(dir) {
 }
 
 /**
+ * The folder the harness of this session runs in: it reads `.claude/skills` and settings there. The same as projectDir,
+ * but for a session at the root of a persona domain, whose project is the brain (domainRootProject). The skills were
+ * deployed into the brain then, and the sessions of two personas read copies from 2026-12-21 (audit 2027-01-01). Both
+ * variables hold the folder before domainRootProject; a command for another project (--project) works in that project.
+ */
+export function harnessDir(projectDir, env = process.env) {
+  const raw = env.WORKFLOW_PROJECT_DIR || env.CLAUDE_PROJECT_DIR;
+  const dir = raw ? path.resolve(raw) : projectDir;
+  return domainRootProject(dir) === projectDir ? dir : projectDir;
+}
+
+/**
  * The T3 project of a repository: the root of its domain when the repo lies in one (operator 2026-12-21: one T3 project
  * per domain, the operator writes to the domain and the agent picks the repo; T3 finds the repos inside on its own),
  * else the repository itself (a project outside a domain). A persona domain too (operator 2026-12-21, Bob: "presli sme
@@ -746,6 +758,7 @@ export function loadContext({ project, requireBrain = true } = {}) {
   }
   return {
     projectDir,
+    harnessDir: harnessDir(projectDir),
     projectName: path.basename(projectDir),
     brainDir: ok ? brainDir : null,
     brainInfo,

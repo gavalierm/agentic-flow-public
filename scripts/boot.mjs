@@ -437,12 +437,12 @@ export function buildBootContext(ctx, { source = 'startup', harness = 'claude-co
   // skills of the brain into the project (P-017)
   if (ctx.brainDir) {
     try {
-      notices.push(...syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, harness, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse);
+      notices.push(...syncBrainSkills({ projectDir: ctx.harnessDir, brainDir: ctx.brainDir, harness, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse);
       // The domain root deploys the skills of all repos: an old copy in a repo root goes (dropRepoCopies, report-547bb76c),
       // and a crontab line that ran it gets a warning with the new path (report-162928c4).
-      if (ctx.domain?.root && path.resolve(ctx.projectDir) === path.resolve(ctx.domain.root)) {
+      if (ctx.domain?.root && path.resolve(ctx.harnessDir) === path.resolve(ctx.domain.root)) {
         const repoDirs = [...new Set([ctx.brainDir, ...domainRepos(ctx.domain, ctx.brainDir).map((r) => r.dir)].map((d) => path.resolve(d)))];
-        notices.push(...crontabDropNotes(ctx.projectDir, repoDirs, dropRepoCopies(repoDirs, { harness }), { harness }).map((w) => `warning: ${w}`));
+        notices.push(...crontabDropNotes(ctx.harnessDir, repoDirs, dropRepoCopies(repoDirs, { harness }), { harness }).map((w) => `warning: ${w}`));
       }
     } catch (err) {
       notices.push(err.message);
@@ -529,9 +529,10 @@ export function dataMapLines(ctx) {
   // for a pull request refused there 32 times in 5 days, each a lost step (2026-12-25).
   // A save deploys a skill only into the domain root: with „projekt“ = the work repo the path of a script led to a missing file
   // or to an older copy in the repo, which then ran (report-fbc8c998, 2026-12-27).
+  const skillRoot = ctx.harnessDir || proj;
   const head = rootOfDomain
     ? `Dáta domény (dáta ${dataName(pv)}; projekt = koreň domény ${toPosix(proj)}, nie repo; brain = repo ${toPosix(brain)}; ${pick}; skripty skillov spúšťaj z koreňa repa práce, ale vždy z nasadenej kópie v koreni domény (\`cd <repo> && node ${toPosix(proj)}/.claude/skills/<skill>/<skript>\`): \`<projekt>/.claude/skills/\` v skille je ${toPosix(proj)}/.claude/skills/ (kópia v repe chýba alebo je staršia), inak je „projekt“ v skille repo práce, nie koreň domény ani brain; pull request: \`cd <worktree> && gh pr create …\` a potom \`link_pull_request\`, lebo \`pull_request_create\` nástroja T3 koreň s viacerými repami odmietne; cesta nižšie je od koreňa repa, ktoré riadok menuje):`
-    : `Dáta tohto repa (dáta ${dataName(pv)}${brain && !same && bv !== pv ? `, brain dáta ${dataName(bv)}` : ''}; ${same ? `brain = projekt = repo ${toPosix(proj)}${repoNames.length ? `; ${pick}` : ''}` : `projekt = repo ${toPosix(proj)}${brain ? `, brain = repo ${toPosix(brain)}` : ''}`}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`;
+    : `Dáta tohto repa (dáta ${dataName(pv)}${brain && !same && bv !== pv ? `, brain dáta ${dataName(bv)}` : ''}; ${same ? `brain = projekt = repo ${toPosix(proj)}${repoNames.length ? `; ${pick}` : ''}` : `projekt = repo ${toPosix(proj)}${brain ? `, brain = repo ${toPosix(brain)}` : ''}`}${skillRoot === proj ? '' : `; \`<projekt>/.claude/skills/\` v skille je ${toPosix(skillRoot)}/.claude/skills/`}; cesta nižšie je od koreňa repa, ktoré riadok menuje):`;
   const index = [[P, proj], ...(brain && !same ? [['brain', brain]] : [])].filter(([, root]) => hasData(root, 'index')).map(([who]) => `${who} INDEX.md (generuje workflow pri zápise, ručne nie)`);
   // D-0056: a brain without scratch/ holds the whole topic (work, tmp/), also beside a project repo in layout 1.
   const inBrain = !!brain && !hasScratch(brain);

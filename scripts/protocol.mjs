@@ -27,8 +27,6 @@ export const QUESTIONS_MARK = '**Otázky na operátora:**';
 export const TASKS_MARK = '**Úlohy pre operátora:**';
 const QUESTIONS_BLOCK = /(^|\n)[ \t]*[*_]*(?:Otázky|Otazky|Otázka|Otazka)[ \t]+na[ \t]+(?:operátora|operatora)[*_]*[ \t]*:[*_]*[ \t]*/iu;
 const TASKS_BLOCK = /(^|\n)[ \t]*[*_]*(?:Úlohy|Ulohy|Úloha|Uloha)[ \t]+pre[ \t]+(?:operátora|operatora)[*_]*[ \t]*:[*_]*[ \t]*/iu;
-// The single heading before the split (P-061 until 2026-11-11); "Pre teba" is the marker before v0.9.43. Both still parse.
-const LEGACY_BLOCK = /(^|\n)[ \t]*[*_]*(?:Operátor|Operator|Pre teba)[*_]*[ \t]*:[*_]*[ \t]*/iu;
 const ITEM = /^[ \t]*(?:[-*+][ \t]+(?:\[[ xX]?\][ \t]*)?|\d+[.)][ \t]+|\[[ xX]?\][ \t]*)(.*)$/;
 const NUMBERED = /^[ \t]*\d+[.)][ \t]+/;
 
@@ -156,7 +154,7 @@ export function handoverBlocks(text) {
 /**
  * The declared state of a reply ('hotovo' | 'otázka' | 'čakám') or null; `questions` and `tasks`, the items under
  * **Otázky na operátora:** and **Úlohy pre operátora:** (null without the heading); `operator`, all of them together
- * (plus the items of the old **Operátor:** heading, `legacyOperator: true`; null without any heading); `emptySection`,
+ * (null without any heading); `emptySection`,
  * the heading that has no item or null; `question`, the first question (else the first task) item, up to its question
  * mark when it has one, or null; for `čakám`
  * what it waits for (`waitFor`, null when the line does not say it). Only `čakám` may carry text after the word; other text
@@ -178,7 +176,7 @@ function stateOf(line) {
 }
 
 export function parseReply(text) {
-  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, legacyOperator: false, emptySection: null, handoverBlocks: [], headTopic: null };
+  const out = { state: null, handover: null, oldForm: [], onlyProtocol: false, question: null, waitFor: null, operator: null, questions: null, tasks: null, emptySection: null, handoverBlocks: [], headTopic: null };
   if (typeof text !== 'string' || !text.trim()) return out;
   // The hidden handover blocks are no part of the answer: the skeleton is read without them.
   out.handoverBlocks = handoverBlocks(text);
@@ -209,10 +207,8 @@ export function parseReply(text) {
   const numbering = {};
   out.questions = blockItems(prose, QUESTIONS_BLOCK, numbering);
   out.tasks = blockItems(prose, TASKS_BLOCK, numbering);
-  const legacy = blockItems(prose, LEGACY_BLOCK);
-  out.legacyOperator = !!legacy;
-  if (out.questions || out.tasks || legacy) out.operator = [...(out.questions || []), ...(out.tasks || []), ...(legacy || [])];
-  for (const [items, mark] of [[out.questions, QUESTIONS_MARK], [out.tasks, TASKS_MARK], [legacy, '**Operátor:**']]) {
+  if (out.questions || out.tasks) out.operator = [...(out.questions || []), ...(out.tasks || [])];
+  for (const [items, mark] of [[out.questions, QUESTIONS_MARK], [out.tasks, TASKS_MARK]]) {
     if (items && !items.length) { out.emptySection = mark; break; }
   }
   if (numbering.unnumbered) out.oldForm.push('items');

@@ -529,7 +529,10 @@ export function brainPush(brainDir, { attempts = 6 } = {}) {
   let refused = '';
   const end = (r) => ({ pushed: false, conflict: null, error: null, remoteAhead: false, ...r, notices: [...notices, ...(r.notices || [])] });
   let at = look();
-  for (let attempt = 0; attempt < attempts; attempt++) {
+  // Only rounds in a row without progress count: a push that went out while other threads kept writing ended here as "not
+  // pushed" and left the agent a false task (2027-01-02). A push that passed and moved nothing (git could not write its
+  // origin ref) is no progress.
+  for (let inRow = 0; inRow < attempts;) {
     if (at.left) return end({ unpushed: 0, error: at.left });
     if (!at.unpushed) return end({ unpushed: 0, pushed: true });
     const push = gitRemote(['push', '--quiet', 'origin', `${at.sha}:refs/heads/${at.branch}`], { cwd: brainDir });
@@ -542,9 +545,11 @@ export function brainPush(brainDir, { attempts = 6 } = {}) {
       if (res.conflict || res.error) return end(res);
       notices.push(...res.notices);
     }
-    at = look();
+    const next = look();
+    inRow = push.ok && next.sha !== at.sha ? 0 : inRow + 1;
+    at = next;
   }
-  return at.unpushed ? end({ unpushed: at.unpushed, error: refusedText(refused) }) : end({ unpushed: 0, pushed: true });
+  return at.unpushed ? end({ unpushed: at.unpushed, error: refused ? refusedText(refused) : 'the push passed, but the clone does not see its commits on origin' }) : end({ unpushed: 0, pushed: true });
 }
 
 /**

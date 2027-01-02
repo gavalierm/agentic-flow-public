@@ -386,8 +386,6 @@ export function removeSecretFiles(files) {
  * ("@persona has none") passes: only then the operator is the one who has it. No `server_persona`: nothing is checked.
  */
 const SERVER_RE = /(?<![a-z0-9])(?:s?ftp|ssh|cloudflare|wrangler|hosting[a-z]*|dns)(?![a-z0-9])/;
-const ACCESS_RE = /(?<![a-z])(?:pristup|token|hesl|kluc|prihlas|ucet|access|password|credential|login)/;
-const ASK_RE = /(?<![a-z])(?:da[jt]|dajte|dodaj|dodat|posl[iae]|poslat|posles|odkial|zariad|zriad|dostat|mas tam|potrebujem|treba|prihlas sa|zaloz|vytvor|vypyt|give|send|provide)(?![a-z]{4})/;
 export function serverPersona(env = process.env) {
   const name = readJson(installConfigFile(env), null)?.server_persona;
   return typeof name === 'string' && /^[a-z0-9][\w-]*$/i.test(name) ? name.toLowerCase() : null;

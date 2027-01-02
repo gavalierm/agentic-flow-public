@@ -689,7 +689,7 @@ export function setMachineMail({ url = null, instance = null, instanceId, keyFil
   fs.writeFileSync(file, `${JSON.stringify({ ...(url ? { url } : { instance }), key, instance_id: instanceId }, null, 2)}\n`, { mode: 0o600 });
   try { fs.chmodSync(file, 0o600); } catch { /* Windows */ }
   if (!exists(client)) return `mail: machine config written (${toPosix(file)}); not checked (mail client ${toPosix(client)} not found)`;
-  const h = run(process.execPath, [client, 'health', '--config', file], { encoding: 'utf8', timeout: 15000 });
+  const h = run(process.execPath, [client, 'health', '--config', file], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   let got = null; try { got = JSON.parse(String(h.stdout || '')).instance_id; } catch { got = null; }
   return got === instanceId
     ? `mail: machine config written (${toPosix(file)}), the server answers (instance ${instanceId}); brains without their own <brain>/local/comms.json use it`
@@ -713,13 +713,13 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   if (!src) return `mail: not set up (this session has no mail config with instance and instance_id): ${how}`;
   if (!exists(client)) return `mail: not set up (mail client ${toPosix(client)} not found): ${how}`;
   const json = (text) => { try { return JSON.parse(String(text || '')); } catch { return null; } };
-  const r = run(process.execPath, [client, 'key', 'add', '--instance', src.instance, '--sender', sender], { encoding: 'utf8', timeout: 15000 });
+  const r = run(process.execPath, [client, 'key', 'add', '--instance', src.instance, '--sender', sender], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   let res = json(r.stdout);
   if (r.status !== 0 || !res?.key) {
     // A run that stopped after the key was issued, before the config below: the mail has the key of this sender, no
     // file has it. A second "key add" is refused, and so was the command this message named (audit 2026-11-22). The
     // mail lists its keys: the one of this sender is taken.
-    const list = json(run(process.execPath, [client, 'key', 'list', '--instance', src.instance], { encoding: 'utf8', timeout: 15000 }).stdout);
+    const list = json(run(process.execPath, [client, 'key', 'list', '--instance', src.instance], { encoding: 'utf8', timeout: 15000, windowsHide: true }).stdout);
     const own = (list?.keys || []).find((k) => k?.sender === sender && k.key);
     if (own) res = { key: own.key };
   }
@@ -731,7 +731,7 @@ export function issueMailKey({ projectDir, brainDir, sessionBrain, client = serv
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(`${target}.tmp`, `${JSON.stringify({ instance: src.instance, key: res.key, instance_id: src.instance_id }, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(`${target}.tmp`, target);
-  const h = run(process.execPath, [client, 'health', '--config', target], { encoding: 'utf8', timeout: 15000 });
+  const h = run(process.execPath, [client, 'health', '--config', target], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   const ok = h.status === 0 && json(h.stdout)?.instance_id === src.instance_id;
   return `mail: key issued for sender ${sender} (<brain>/local/comms.json)${ok ? ', service answers' : '; the service did not answer: run comms.mjs status in the project'}`;
 }

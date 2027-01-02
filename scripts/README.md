@@ -57,7 +57,7 @@ Politika: `topics.continue_max` (predvolene 3) je strop zobudení pokračovaním
 | `pre-release.mjs` | `preRelease({ root, ctx, brains, mail })`, `preReleaseLines(res)` | kontrola pripravenosti pred vydaním 2.0 (spec 11.4, plán B19, O22) nad všetkými brainmi stroja, iba čítanie (`ls-remote`, bez fetch): živá téma bez kroku a otázky, vetva `topic/<t>` či `topic/<t>--*` bez commitov na origin, necommitnutý worktree, otvorená správa P-075 (téma s `fix_gate`/`orchestrator`) či P-055 (`handoffs.json`) z `comms obligations` každej témy, nedostupná pošta, brain v dátach 1; poznámky (handover bez šiestej sekcie, `topics.auto.projects`) a domény mimo dát 2.1 s príkazmi `migrate --to 2.1`; postup v `docs/release-2.0.md` |
 | `overlap.mjs` | `checkOverlap(ctx, { scope, repo, project, exclude })` | prekryv novej témy s otvorenými témami pri `topic create`: iba riadky `overlap:`, nič neodmieta |
 
-Politika: `overview.interval_min` (predvolene 30) je interval úlohy `overview`; prah nečinnosti zámku `topics.stale_machine_hours` (12).
+Politika: `overview.interval_min` (predvolene 30) je interval úlohy `overview`; prah nečinnosti zámku `overview.idle_days` (30).
 
 ## Migrácia dát 2.0 → 2.1 (spec 11)
 

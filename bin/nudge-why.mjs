@@ -90,7 +90,7 @@ try {
   try { const p = mailProjectName(ctx); topics = heldTopics(brainDir, thread).map((x) => `${p}/${x.id}`); } catch { /* labels only filter the log */ }
   const nudges = ctx.policy?.prompt?.nudge_prompts;
   const res = diagnose({ thread, state, turn, wakeState, wakeLog: log, transcript, prevTranscript, mail, now, since, topics, ...(Array.isArray(nudges) ? { nudges } : {}) });
-  process.stdout.write(`${format({ thread, ...res, fixSkill: deployedSkillName(ctx.projectDir, 'fix') })}\n`);
+  process.stdout.write(`${format({ thread, ...res, fixSkill: deployedSkillName(ctx.harnessDir, 'fix') })}\n`);
 } catch (err) {
   fail(err.message);
 }

@@ -274,7 +274,7 @@ if (process.argv[1]?.endsWith('delegate.mjs')) try {
     if (bundled.length) {
       parts.push('## Pribalené skilly');
       // D-0065: in a persona the deployed copies are <persona>-<name>; the bundled text calls their scripts the same way.
-      const prefix = personaSkillPrefix(ctx.projectDir);
+      const prefix = personaSkillPrefix(ctx.harnessDir);
       const names = readSkills(ctx.brainDir).map((s) => s.skillName);
       for (const { skill, body } of bundled) parts.push(`### ${skill.skillName} (${skill.path})`, prefixSkillText(body, { projectDir: ctx.projectDir, prefix, names }), '');
     } else {

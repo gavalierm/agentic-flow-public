@@ -2,7 +2,7 @@
 // UserPromptSubmit: status line (P-023 e, 1 line, only when it changed or in a bell turn) + at most one signal line
 // (P-023 c): wake flag (P-047; the waiting mail as mechanical `<id> <category>` lines when new mail waits), no-reply/undelivered line for the sender (P-042, P-046),
 // keepalive resume (P-043), the mail line once per change of the count (P-044, no bodies), error/save hint
-// (P-003, P-013), the brain-first line in a turn with the operator's own text (P-019), queued Stop signals, topic drift judge started detached for an operator task (P-012), thread title after a topic change (P-036). Bells are recognised only as the exact whole prompt. Opens the turn record (P-043).
+// (P-003, P-013), the brain-first line in a turn with the operator's own text (P-019), queued Stop signals, thread title after a topic change (P-036). Bells are recognised only as the exact whole prompt. Opens the turn record (P-043).
 // Flow v2: the lock of each held topic is checked after the pull (spec 4.2.4); a continuation bell is counted in .tema.json
 // with the cap topics.continue_max and the stuck mark (spec 10.2, plan B4, scripts/topic-turn.mjs).
 import path from 'node:path';
@@ -20,7 +20,6 @@ import { PLUGIN_ROOT, toPosix, localTime, escapeRe, plainText as plain, withoutU
 import { operatorLog, keptLine, PROMPT_MAX } from '../scripts/compact.mjs';
 import { threadTitleSignal } from '../scripts/thread-title.mjs';
 import { updateNotice } from '../scripts/update-notice.mjs';
-import { startDriftJudge, ownWords, driftJob } from '../scripts/drift.mjs';
 import { startScout } from '../scripts/scout.mjs';
 import { listTopics, heldTopics, mailboxTopics, topicPromptPatch } from '../scripts/topic.mjs';
 import { t3Leads } from '../scripts/t3-projects.mjs';
@@ -472,7 +471,7 @@ export async function run(input) {
   else if (stuck.length) { /* the stuck line leads the turn */ }
   else if (kind === 'continue' && paused && !(info.held || []).some((t) => !isMainTopic(t) && t.state !== 'paused' && t.next)) { protocolOnly = true; extras.unshift(`topic ${paused.id} is still paused${paused.paused_until ? ` until ${paused.paused_until}` : ''}: nothing to do, end the turn with only "**Stav:** čakám (na koniec pauzy témy ${paused.id})" (P-061)`); }
   else if (kind === 'continue') extras.unshift('turn ended with a next step in the handover: do that step now (P-026); end only with a true state line (P-061)');
-  if (kind === 'nudge') extras.unshift(nudgeLine(ctx.thread, input?.transcript_path, deployedSkillName(ctx.projectDir, 'fix')));
+  if (kind === 'nudge') extras.unshift(nudgeLine(ctx.thread, input?.transcript_path, deployedSkillName(ctx.harnessDir, 'fix')));
   if (kind === 'keepalive') { if (!bellLost) extras.unshift('turn resumed after interruption (server restart): continue the interrupted work from your context/handover'); }
   else if (kind === 'error') extras.unshift('error reported: use skill workflow:error (P-003)');
   else if (kind === 'save' && parsed.like) extras.unshift(`the operator likes something: save what they like (skill workflow:save, P-013, P-007); ${DIRECTION_LINE}`);
@@ -542,19 +541,10 @@ export async function run(input) {
   // a turn the operator did not start repeats the open questions (operator 2026-12-28). Every turn that ends with a reply gets the line (a bell turn too); nothing checks it at Stop.
   const itemsNamed = state && !protocolOnly ? itemsLine(ctx.brainDir, workTopics) : null;
   if (itemsNamed) extras.push(`${ITEMS_FORM(itemsNamed, repeatedQuestions(workTopics, turnSource === 'operator' && !!ownPlain(input.prompt)))} (P-061)`);
-  // P-012: an operator task (no bell, no question, no done/nudge/save/error phrase) while the thread holds a work topic: a judge
-  // compares the task with the topic subject in the background; PreToolUse refuses the first write of the turn once on a mismatch.
-  // flow-public#72: a thread holding several work topics: the task is judged against all of them, not only the first.
-  const heldWork = (info.held || []).filter((t) => t && !isMainTopic(t) && t.subject);
-  const heldTopic = heldWork[0];
-  if (state && turnSource === 'operator' && kind === null && heldTopic) {
-    // flow-public#87: the topic's own task goes to the judge.
-    startDriftJudge({ brainDir: ctx.brainDir, thread: ctx.thread, startedAt, task: ownWords(input.prompt), ...driftJob(heldWork, listTopics(ctx.brainDir).filter((t) => !isMainTopic(t))) });
-  }
   // Operator 2026-12-20: the sentences of the records that decide the message come to the first tool call (scripts/scout.mjs).
   if (state && turnSource === 'operator') startScout(ctx, { prompt: input.prompt, plainText: ownPlain(input.prompt), transcript: input.transcript_path, startedAt });
   // Operator 2026-12-06: the one topic of the thread is finished (status mark "owes nothing"): the next subject replaces it
-  // here. The judge is off (P-079) and the rule alone did not hold: a pilot turn worked on in the finished topic. One line,
+  // here. The rule alone did not hold: a pilot turn worked on in the finished topic. One line,
   // only in such a thread.
   if (state && turnSource === 'operator' && kind === null && info.finished && ownPlain(input.prompt)) extras.push(`topic: ${info.finished.id} is finished (owes nothing): if this message starts work on another subject, first create its topic here (topic.mjs create <id> --subject "..." --class ... --title "...", no --new-thread, no dialog), the flow replaces ${info.finished.id}; the same subject goes on in ${info.finished.id} (P-012)`);
   // P-012 (operator 2026-11-17): in a thread that holds no topic (not the persona main thread) the first step that starts

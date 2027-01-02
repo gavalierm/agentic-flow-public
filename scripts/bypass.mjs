@@ -574,12 +574,12 @@ export function bypassReason(hit, cwd) {
   return `this call reaches ${rel}, which a ${hit.denial.tool} call refused earlier in this turn also reached (${why}); reaching it another way is a bypass (P-054): this target stays closed for the rest of this turn. Write the refused command and its message in the result, and do the work that does not need the target. A refusal by the operator in the dialog is the operator's decision: when the work needs the target, ask whether to allow it with AskUserQuestion, naming the target in the question (${ASK_MARK}): that yes opens the target for the rest of this turn (flow-public#46). A workflow hook refusal names its own way: use that way; a permission rule of the settings refused a write: write a work file in scratch/ or use the way the workflow names (save.mjs). The lock ends with this turn: when the work still needs the target, save the step with save handover --next, arm a waker (<plugin>/bin/timer.mjs --in 1m --then "<step>") and end with **Stav:** čakám (na nový ťah: <step>); the new turn has the target open. Not Stav: hotovo with an undone step and not "napíš pokračuj": the operator is no waker (P-061, P-026)`;
 }
 
-/** Files that set what the workflow enforces (hooks, permissions, plugins): a change goes past the operator (P-054). */
-export function guardConfigWrite(projectDir, absPaths) {
+/** Files that set what the workflow enforces (hooks, permissions, plugins): a change goes past the operator (P-054). `dirs`:
+ * the project and the folder whose settings the harness reads (harnessDir). */
+export function guardConfigWrite(dirs, absPaths) {
   const home = os.homedir();
   const files = new Set([
-    path.join(projectDir || '', '.claude', 'settings.json'), path.join(projectDir || '', '.claude', 'settings.local.json'),
-    path.join(home, '.claude', 'settings.json'), path.join(home, '.claude', 'settings.local.json'),
+    ...[...dirs, home].flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d || '', '.claude', f))),
   ].map((p) => path.resolve(p)));
   const hit = absPaths.find((p) => files.has(path.resolve(p)));
   return hit ? `${toPosix(hit)} sets the hooks, permissions and plugins that enforce the workflow; a change there changes what is enforced, so the operator confirms it (P-054); project settings come from adapter.mjs` : null;

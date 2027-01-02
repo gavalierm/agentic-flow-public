@@ -12,8 +12,9 @@
 //       a page of your own before the operator sees it: overlaps, covered buttons, cut-off text, text run out of its box and sideways scroll at 9 window
 //       sizes, and sheets of screenshots (mobile, desktop; the whole page without --at); exit 1 with a finding (scripts/page-layout.mjs, skill web)
 //   browser.mjs run [--profile <service>] <script.mjs> [args ...]
-//       the script is `export default async ({ browser, page, puppeteer, args }) => result`; the browser is started
-//       and closed here, a returned value is printed as JSON
+//       the script is `export default async ({ browser, page, puppeteer, args, ready, windowOf }) => result`; the browser is
+//       started and closed here, a returned value is printed as JSON. Before each picture or measure: `await ready(page)`
+//       (its loading screen is gone); `page.setViewport(windowOf(390, 844))`: under 1024 px a touch window, else one with a mouse
 //   browser.mjs path              the browser, the driver folder and its version, as JSON (for a tool of your own)
 //   browser.mjs install-browser   only for a machine with no browser: downloads chrome-headless-shell (about 100 MB)
 import fs from 'node:fs';
@@ -21,7 +22,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fail, parseFlags } from '../scripts/util.mjs';
 import { mainCheckout, resolveProject } from '../scripts/config.mjs';
-import { CRASH_RE, DRIVER, allBrowsers, browserDir, findBrowser, installBrowser, pageFileName, profileDir, withProfile } from '../scripts/browser.mjs';
+import { CRASH_RE, DRIVER, allBrowsers, browserDir, findBrowser, installBrowser, pageFileName, profileDir, windowOf, withProfile } from '../scripts/browser.mjs';
+import { SHIFT_GOOD, SIZES, STILL_NOTE, pageLayout, pageReady } from '../scripts/page-layout.mjs';
 import { projectRoot } from '../scripts/site-session.mjs';
 import { browserVisit, createPace, isLocalUrl, stopOf } from '../scripts/web.mjs';
 
@@ -98,8 +100,11 @@ async function shot(argv) {
   if (pos.length !== 2) fail(USAGE);
   await withBrowser(async (browser) => {
     const page = await browser.newPage();
-    await page.setViewport({ width: Number(opts.width) || 1280, height: Number(opts.height) || 800 });
+    await page.setViewport(windowOf(Number(opts.width) || 1280, Number(opts.height) || 800));
     await page.goto(asUrl(pos[0]), NAV);
+    const got = await pageReady(page);
+    if (got === 'still') out(STILL_NOTE);
+    if (!got) out('NOT ready: a loading screen still covers the page, the picture shows it and not the page');
     await page.screenshot({ path: pos[1], fullPage: Boolean(opts.full) });
   }, opts.profile);
   out(`${pos[1]} (${fs.statSync(pos[1]).size} bytes)`);
@@ -110,17 +115,20 @@ async function layout(argv) {
   if (!pos.length || !opts.out) fail(USAGE);
   // T3 draws a shown screenshot from its file: a new run never writes over an older one (scripts/shown-images.mjs).
   if (fs.existsSync(opts.out) && fs.readdirSync(opts.out).length) fail(`${opts.out} is not empty: give a new folder for each run`);
-  const { pageLayout, SIZES, SHIFT_GOOD } = await import('../scripts/page-layout.mjs');
   const pages = await withBrowser((browser) => pageLayout(browser, pos.map(asUrl), { dir: opts.out, at: opts.at, nav: NAV }), opts.profile);
   for (const p of pages) {
     out(`## ${p.url}: ${p.findings.length ? `${p.findings.length} finding(s)` : p.errors.length ? 'NOT measured whole' : `no findings at ${SIZES.length} window sizes`}`);
     for (const f of p.findings) out(`- ${f.text} [${f.sizes.join(' ')}]`);
     for (const e of p.errors) out(`- FAILED ${e}`);
+    if (p.still) out(STILL_NOTE);
     out(`layout shift while loading: ${p.shift.toFixed(3)} (good up to ${SHIFT_GOOD})`);
     if (p.sheets.length) out(`look at each (Read), the look and text on a photo are not measured; then show them to the operator in the reply: ${p.sheets.join(' ')}`);
   }
   if (pages.some((p) => p.findings.length || p.errors.length)) process.exitCode = 1;
 }
+
+// For the script: no picture of a loading screen, an error instead (an app starts after the network is idle, 2027-01-01).
+const ready = async (page, at) => { const got = await pageReady(page, at); if (got === 'still') process.stderr.write(`${STILL_NOTE}\n`); if (!got) throw new Error(`the page is not ready: ${at ? `no visible ${at}, or ` : ''}a loading screen still covers it`); };
 
 async function run(argv) {
   // --profile only before the script: the arguments after it belong to the script.
@@ -129,7 +137,7 @@ async function run(argv) {
   if (!script || !fs.existsSync(script)) fail(`browser.mjs run: no script ${script || ''}\n${USAGE}`);
   const mod = await import(pathToFileURL(path.resolve(script)).href);
   if (typeof mod.default !== 'function') fail(`browser.mjs run: ${script} has no default export; write it as: export default async ({ browser, page, puppeteer, args }) => { await page.goto(args[0]); return await page.title(); }`);
-  const result = await withBrowser(async (browser, puppeteer) => mod.default({ browser, page: await browser.newPage(), puppeteer, args }), profile, { again: false });
+  const result = await withBrowser(async (browser, puppeteer) => mod.default({ browser, page: await browser.newPage(), puppeteer, args, ready, windowOf }), profile, { again: false });
   if (result !== undefined) out(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
 }
 

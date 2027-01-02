@@ -191,7 +191,7 @@ export function scriptRunner(base, platform = process.platform, content = '') {
 function deploySkills(ctx) {
   if (!ctx.brainDir || !ctx.projectDir) return 'no brain or project';
   // A copy the sync could not update is said, never "deployed" (report-a297087e).
-  try { return syncBrainSkills({ projectDir: ctx.projectDir, brainDir: ctx.brainDir, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse.join('; ') || null; }
+  try { return syncBrainSkills({ projectDir: ctx.harnessDir, brainDir: ctx.brainDir, repoSources: skillSources(ctx), domainBrainDir: ctx.layers?.projectBrain ? ctx.layers.domainBrain : null }).inUse.join('; ') || null; }
   catch (err) { return err.message; }
 }
 
@@ -917,7 +917,7 @@ function enforcementOf(ctx, existing, opts = args, extraRoots = []) {
   if (!given && !why) {
     if (existing.enforced_by?.length) return { enforced_by: existing.enforced_by };
     if (existing.unenforced) return { unenforced: existing.unenforced };
-    fail(`a rule needs --enforced-by <file>[:<symbol>] (the hook, script or test that blocks the violation; write that code first, skill ${deployedSkillName(ctx.projectDir, 'fix')}) or --unenforced "<why code cannot check it>"; a rule only in text is not reliable (operator 2026-11-02)`);
+    fail(`a rule needs --enforced-by <file>[:<symbol>] (the hook, script or test that blocks the violation; write that code first, skill ${deployedSkillName(ctx.harnessDir, 'fix')}) or --unenforced "<why code cannot check it>"; a rule only in text is not reliable (operator 2026-11-02)`);
   }
   if (why) {
     if (why.length < 20) fail('--unenforced needs the reason why code cannot check the rule (at least 20 characters)');
@@ -954,7 +954,7 @@ function ruleGate(ctx, name, content, oldBody, isNew, enforcedBy, target = null)
   if (!isNew) return;
   const open = unanswered(verdict.overlaps, args.distinct);
   if (open.length) fail(`rule ${name} overlaps ${list(verdict.overlaps.filter((o) => open.includes(o.id)))}: extend or narrow the existing rule instead of a new one (${open.map(fix).join('; ')}); only when it truly is another subject: --distinct "<id>: <how it differs and why it does not conflict>; …" for each [${verdict.by}]`);
-  if (verdict.code_instead && !(typeof args['needs-text'] === 'string' && args['needs-text'].trim().length >= 20)) fail(`rule ${name} can be enforced by code alone: ${verdict.code_instead} Do that (skill ${deployedSkillName(ctx.projectDir, 'fix')}, or report it to the workflow maintainer: error.mjs report) and drop the rule; the code's own message teaches the agent. Only when the agent must know it before acting: --needs-text "<why>" [${verdict.by}]`);
+  if (verdict.code_instead && !(typeof args['needs-text'] === 'string' && args['needs-text'].trim().length >= 20)) fail(`rule ${name} can be enforced by code alone: ${verdict.code_instead} Do that (skill ${deployedSkillName(ctx.harnessDir, 'fix')}, or report it to the workflow maintainer: error.mjs report) and drop the rule; the code's own message teaches the agent. Only when the agent must know it before acting: --needs-text "<why>" [${verdict.by}]`);
 }
 
 /**
@@ -1439,7 +1439,7 @@ function saveSkill(ctx) {
   const rotation = hit ? skillTestRotation(skillDir, path.posix.dirname(toPosixPath(rel)), fullText, scriptTexts, removeList) : NO_ROTATION;
   const expired = rotation.ops;
   ops.push(...expired);
-  const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)).filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts, docs: pendingDocs, before: sizesBefore(skillDir, oldText, pendingDocs), ...skillBudget(ctx) });
+  const found = checkSkill({ name: path.basename(path.dirname(rel)), dir: skillDir, text: ops[0].content, owner: rel.split('/')[1], projectDir: ctx.harnessDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.map((s) => path.posix.basename(s)).filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts, docs: pendingDocs, before: sizesBefore(skillDir, oldText, pendingDocs), ...skillBudget(ctx) });
   const errors = found.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
@@ -1468,12 +1468,12 @@ function saveSkill(ctx) {
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (brain and deployed copy; save.mjs share removes them in the other brain too)`);
   if (rotation.line) out(rotation.line);
   // D-0065: in a persona its own skill is deployed as <persona>-<name>; the brain keeps the name.
-  const deployedName = deployedSkillName(ctx.projectDir, name);
-  out(notDeployed ? `not deployed to the project (${notDeployed}); it reaches the project at the next session start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}${deployedName !== name ? ` as skill ${deployedName}` : ''}`);
+  const deployedName = deployedSkillName(ctx.harnessDir, name);
+  out(notDeployed ? `not deployed to the project (${notDeployed}); it reaches the project at the next session start` : `deployed to ${toPosixPath(path.join(ctx.harnessDir, PROJECT_SKILLS_DIR))}${deployedName !== name ? ` as skill ${deployedName}` : ''}`);
   const savedPart = parseFrontmatter(ops[0].content).data.part_of;
-  if (savedPart && !notDeployed) out(`part of skill ${savedPart}: the harness does not list it and the Skill tool does not load it; its deployed guide is ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR, deployedName, PART_GUIDE))}, named in skill ${savedPart}`);
+  if (savedPart && !notDeployed) out(`part of skill ${savedPart}: the harness does not list it and the Skill tool does not load it; its deployed guide is ${toPosixPath(path.join(ctx.harnessDir, PROJECT_SKILLS_DIR, deployedName, PART_GUIDE))}, named in skill ${savedPart}`);
   // P-052: the skill text calls its script in the deployed folder from the project root, never relative to the cwd or from scratch.
-  for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), ctx.projectDir, path.join(PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s))));
+  for (const s of scripts) out(fileLine(path.posix.basename(s), runners.get(s), ctx.harnessDir, path.join(PROJECT_SKILLS_DIR, deployedName, path.posix.basename(s))));
   // Report 2026-11-17: the skill was called consistent with the decisions it cites; a valid decision of another topic it does not cite set its output.
   try { const line = uncitedLine(uncitedDecisions(ctx.brainDir, fullText)); if (line) out(line); } catch { /* a hint never fails the save */ }
 }
@@ -1549,7 +1549,7 @@ function saveRepoSkill(ctx, repo, name) {
   const rotation = hit ? skillTestRotation(dirAbs, path.posix.dirname(rel), fullText, scriptTexts2, removeList) : NO_ROTATION;
   const expired = rotation.ops;
   ops.push(...expired);
-  const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.projectDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts: scriptTexts2, docs: pendingDocs, before: sizesBefore(dirAbs, oldText, pendingDocs), ...skillBudget(ctx) });
+  const found2 = checkSkill({ name, dir: dirAbs, text, owner: 'agentic', projectDir: ctx.harnessDir, limit: ctx.policy?.limits?.skill_description_chars ?? 300, pendingScripts: scripts.filter((b) => !SKILL_DOC.test(b)), removedScripts: [...removeList, ...expired.map((o) => path.posix.basename(o.path))], layout: workLayout(ctx), scriptTexts: scriptTexts2, docs: pendingDocs, before: sizesBefore(dirAbs, oldText, pendingDocs), ...skillBudget(ctx) });
   const errors = found2.filter((x) => x.level === 'error');
   if (errors.length) fail(`skill check: ${errors.map((x) => `${x.line ? `line ${x.line} ` : ''}${x.message}`).join('; ')}; nothing saved (workflow:skill-check)`);
   for (const w of found2.filter((x) => x.level === 'warn')) out(`skill check warn: ${w.line ? `line ${w.line} ` : ''}${w.message}`);
@@ -1559,14 +1559,14 @@ function saveRepoSkill(ctx, repo, name) {
   const checked = fullText === oldFull ? () => {} : checkRecord(ctx, { kind: 'skill', rel: docRel, content: fullText, labelContent: text, before: oldFull, brainStore: false });
   out(formatRepoWrite(repoWrite(ctx, repo, { ops, message: `save skill ${name} (${hit ? `${sed !== null ? 'edit' : 'refactor'}, ${basis}` : origin}${approval})${rotation.note}` })));
   checked();
-  const notDeployed = deploySkills(ctx) || staleScripts(ctx.projectDir, name, ops, scripts.filter((b) => !SKILL_DOC.test(b)));
+  const notDeployed = deploySkills(ctx) || staleScripts(ctx.harnessDir, name, ops, scripts.filter((b) => !SKILL_DOC.test(b)));
   out(hit ? `${sed !== null ? 'edited' : 'extended'} skill ${name} of repo ${repo}` : `new skill ${name} of repo ${repo} (origin: ${origin})`);
   if (hit && fixLine(name)) out(fixLine(name));
   if (skillCheckLine(judged, name)) out(skillCheckLine(judged, name));
   if (removeList.length) out(`removed from skill ${name}: ${removeList.join(', ')} (repo and deployed copy)`);
   if (rotation.line) out(rotation.line);
-  out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.projectDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);
-  for (const base of scripts) out(fileLine(base, runners.get(base), ctx.projectDir, path.join(PROJECT_SKILLS_DIR, name, base)));
+  out(notDeployed ? `not deployed to this project (${notDeployed}); other sessions of the repo get it at their next start` : `deployed to ${toPosixPath(path.join(ctx.harnessDir, PROJECT_SKILLS_DIR))}; other sessions of the repo get it at their next start`);
+  for (const base of scripts) out(fileLine(base, runners.get(base), ctx.harnessDir, path.join(PROJECT_SKILLS_DIR, name, base)));
 }
 
 /** State of a repo for whoever takes it over (`<repo>/agentic/HANDOVER.md`); the handover of a topic stays in brain (P-011). */

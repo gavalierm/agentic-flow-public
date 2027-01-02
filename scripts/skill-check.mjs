@@ -9,7 +9,7 @@ import { sameName } from './config.mjs';
 import { PLUGIN_ROOT, readJson, escapeRe } from './util.mjs';
 import { parseFrontmatter, asList } from './frontmatter.mjs';
 import { readSkills } from './records.mjs';
-import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix, PART_GUIDE, SKILL_GUIDE, skillPartOf } from './skills-sync.mjs';
+import { workflowSkillNames, GENERATED_MARKER, PROJECT_SKILLS_DIR, personaSkillPrefix, brainRepoSkillPrefix, PART_GUIDE, SKILL_GUIDE, skillPartOf } from './skills-sync.mjs';
 import { dataLayoutVersion, topicHome, layoutFor, layoutVersions } from './layout.mjs';
 import { isTestFile, header, today, addDays, DEFAULT_TTL_DAYS, skillPlan, budgetLine } from './test-header.mjs';
 import { sharedBrain } from './stores.mjs';
@@ -411,7 +411,7 @@ export function loginFindings(dir, own, scriptTexts = {}) {
 /** Skills of the project: brain skills and hand-written ones in <project>/.claude/skills (not generated, not workflow). */
 export function projectSkills(ctx) {
   const out = readSkills(ctx.brainDir).map((s) => ({ name: path.basename(path.dirname(s.path)), owner: s.owner, dir: path.dirname(path.join(ctx.brainDir, s.path)), file: path.join(ctx.brainDir, s.path) }));
-  const target = path.join(ctx.projectDir, PROJECT_SKILLS_DIR);
+  const target = path.join(ctx.harnessDir, PROJECT_SKILLS_DIR);
   const generated = new Set(readJson(path.join(target, GENERATED_MARKER), { generated: [] }).generated || []);
   const known = new Set([...out.map((s) => s.name), ...workflowSkillNames()]);
   if (fs.existsSync(target)) {
@@ -426,7 +426,9 @@ export function projectSkills(ctx) {
 /** Skill names a project skill may refer to: its brain and hand-written skills, skills deployed into the project (also from the domain brain), workflow skills and user-level skills. */
 function knownSkillNames(ctx, skills) {
   const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
-  return new Set([...skills.map((s) => s.name), ...dirs(path.join(ctx.projectDir, PROJECT_SKILLS_DIR)), ...workflowSkillNames(), ...dirs(path.join(os.homedir(), '.claude', 'skills'))]);
+  // A text may name a skill as the persona deploys it in its own repo, <persona>-<name>.
+  const persona = brainRepoSkillPrefix(ctx.brainDir);
+  return new Set([...skills.flatMap((s) => (persona ? [s.name, `${persona}${s.name}`] : [s.name])), ...dirs(path.join(ctx.harnessDir, PROJECT_SKILLS_DIR)), ...workflowSkillNames(), ...dirs(path.join(os.homedir(), '.claude', 'skills'))]);
 }
 
 /** Data layout of the topic home whose work files the skills of this project use (topicHome: a brain in layout 2, else the project). */
@@ -441,7 +443,7 @@ export function checkProject(ctx, only = null) {
   const known = knownSkillNames(ctx, skills);
   return skills.filter((s) => !only || sameName(s.name, only)).map((s) => ({
     ...s,
-    findings: [...checkSkill({ name: s.name, dir: s.dir, text: fs.readFileSync(s.file, 'utf8'), owner: s.owner, projectDir: ctx.projectDir, limit, known, layout: workLayout(ctx) }), ...testRotation(s.dir, withDocs(fs.readFileSync(s.file, 'utf8'), skillDocs(s.dir)))],
+    findings: [...checkSkill({ name: s.name, dir: s.dir, text: fs.readFileSync(s.file, 'utf8'), owner: s.owner, projectDir: ctx.harnessDir, limit, known, layout: workLayout(ctx) }), ...testRotation(s.dir, withDocs(fs.readFileSync(s.file, 'utf8'), skillDocs(s.dir)))],
   }));
 }
 
